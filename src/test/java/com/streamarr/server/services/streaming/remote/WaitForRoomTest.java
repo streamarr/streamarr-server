@@ -1,0 +1,105 @@
+package com.streamarr.server.services.streaming.remote;
+
+import static com.streamarr.server.services.streaming.remote.FakeWorkerPlayback.BOUND;
+import static org.assertj.core.api.Assertions.assertThat;
+
+import com.streamarr.server.services.streaming.delivery.SegmentDelivery;
+import java.time.Duration;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Tag;
+import org.junit.jupiter.api.Test;
+
+/** Workers without support, which can be full with the encodes of another server instance. */
+@Tag("UnitTest")
+@DisplayName("Wait for Room Tests")
+class WaitForRoomTest {
+
+  // The stall threshold plus one target segment duration.
+  private static final Duration LONGEST_WAIT = Duration.ofSeconds(16);
+
+  private final FakeWorkerPlayback playback = new FakeWorkerPlayback();
+  private final StartedJobAttempts starts =
+      new StartedJobAttempts(
+          playback.connectUndescribedWorker(1),
+          playback.connectUndescribedWorker(1),
+          playback.connectUndescribedWorker(1));
+
+  @Test
+  @DisplayName(
+      "Should end the request 16 s after the first refusal when a later start gets no answer")
+  void shouldEndTheRequestAfterTheLongestWaitWhenALaterStartGetsNoAnswer() throws Exception {
+    var session = playback.watching480p();
+    try (var request = playback.requesting(session, "480p/segment0.m4s")) {
+      starts.next().refuse();
+      var second = starts.next();
+      playback.clock().advance(LONGEST_WAIT.minusSeconds(1));
+      second.refuse();
+      var unanswered = starts.next();
+
+      playback.clock().advance(Duration.ofSeconds(1));
+      playback.wake(session);
+
+      assertThat(request.await(BOUND)).isInstanceOf(SegmentDelivery.Unrecoverable.class);
+      assertThat(starts.stopped()).containsExactly(unanswered.jobAttemptId());
+    }
+  }
+
+  @Test
+  @DisplayName(
+      "Should wait for the first segment beyond 16 s when a worker started the job attempt in"
+          + " time")
+  void shouldWaitForTheFirstSegmentWhenAWorkerStartedTheJobAttemptInTime() throws Exception {
+    var session = playback.watching480p();
+    try (var request = playback.requesting(session, "480p/segment0.m4s")) {
+      starts.next().refuse();
+      var second = starts.next();
+      playback.clock().advance(LONGEST_WAIT.minusSeconds(1));
+      second.refuse();
+      var started = starts.next();
+      started.reportStarted();
+
+      playback.clock().advance(Duration.ofSeconds(1));
+      playback.wake(session);
+      started.store("segment0.m4s");
+
+      assertThat(request.await(BOUND)).isInstanceOf(SegmentDelivery.Ready.class);
+    }
+  }
+
+  @Test
+  @DisplayName("Should end every request that waited when the wait for room has passed")
+  void shouldEndEveryRequestThatWaitedWhenTheWaitForRoomHasPassed() throws Exception {
+    var session = playback.watching480p();
+    try (var first = playback.requesting(session, "480p/init.mp4");
+        var second = playback.requesting(session, "480p/segment0.m4s")) {
+      starts.next().refuse();
+      starts.next();
+
+      playback.clock().advance(LONGEST_WAIT);
+      playback.wake(session);
+
+      assertThat(first.await(BOUND)).isInstanceOf(SegmentDelivery.Unrecoverable.class);
+      assertThat(second.await(BOUND)).isInstanceOf(SegmentDelivery.Unrecoverable.class);
+      assertThat(starts.notHandedOutIds()).isEmpty();
+    }
+  }
+
+  @Test
+  @DisplayName("Should start again for a later request when the wait of an earlier one has passed")
+  void shouldStartAgainForALaterRequestWhenTheWaitOfAnEarlierOneHasPassed() throws Exception {
+    var session = playback.watching480p();
+    try (var earlier = playback.requesting(session, "480p/segment0.m4s")) {
+      starts.next().refuse();
+      starts.next();
+      playback.clock().advance(LONGEST_WAIT);
+      playback.wake(session);
+      earlier.await(BOUND);
+    }
+
+    try (var later = playback.requesting(session, "480p/segment0.m4s")) {
+      starts.next().store("segment0.m4s");
+
+      assertThat(later.await(BOUND)).isInstanceOf(SegmentDelivery.Ready.class);
+    }
+  }
+}

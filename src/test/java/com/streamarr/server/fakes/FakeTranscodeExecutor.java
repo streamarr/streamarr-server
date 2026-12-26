@@ -541,6 +541,12 @@ public class FakeTranscodeExecutor
     return Optional.ofNullable(runningTargets.get(new RunningVariant(registration, variantLabel)));
   }
 
+  /** Each job attempt counts as started as soon as it runs. */
+  @Override
+  public boolean hasStarted(UUID jobAttemptId) {
+    return running.containsValue(jobAttemptId);
+  }
+
   @Override
   public boolean choosesPausesAndMakesRoom(ExecutionTargetId target) {
     return false;

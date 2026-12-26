@@ -37,6 +37,7 @@ import lombok.extern.slf4j.Slf4j;
 abstract sealed class VariantLifecycle permits CopyVariantLifecycle, EncodeVariantLifecycle {
   private final VariantDispatcher dispatch;
   private final Clock clock;
+  private final WaitForRoom waitForRoom = new WaitForRoom();
   private SegmentRequest positionedBy;
   private VariantDeliveryState delivery;
 
@@ -141,6 +142,54 @@ abstract sealed class VariantLifecycle permits CopyVariantLifecycle, EncodeVaria
 
   final void progress(TranscodeHandle current) {
     tracking().restartStallClock(current, clock.instant());
+    waitForRoom.startOver();
+  }
+
+  private void syncProgress(VariantMedia media, TranscodeHandle handle) {
+    if (tracking().syncProgress(handle, media::stored, clock.instant())) {
+      waitForRoom.startOver();
+    }
+  }
+
+  // A new request never joins a wait that has ended, and one that moves the variant begins another
+  // start.
+  private void joinWaitForRoom(VariantMedia media, SegmentRequest request) {
+    var waitedTooLong = hasWaitedTooLongForRoom(media);
+    if (waitForRoom.isFirstLookOf(request)
+        && (waitedTooLong
+            || waitForRoom.isExhausted()
+            || movesVariant(media, request.segmentName()))) {
+      waitForRoom.startOver();
+    }
+
+    waitForRoom.looked(request);
+  }
+
+  private static boolean movesVariant(VariantMedia media, String name) {
+    return !media.unadvertised(name) && media.moveFor(name) != VariantMedia.Move.NONE;
+  }
+
+  // Another request can end the wait while this one stops a left variant.
+  private boolean waitedForNothing(RecoveryRequest request) {
+    return waitForRoom.isAnswered() && !request.reclaim().madeRoom();
+  }
+
+  private boolean hasWaitedTooLongForRoom(VariantMedia media) {
+    return roomDeadline(media).filter(deadline -> !clock.instant().isBefore(deadline)).isPresent();
+  }
+
+  private Optional<Instant> roomDeadline(VariantMedia media) {
+    endWaitForRoomOnceStarted(media);
+    return waitForRoom.deadline(media.source().untrackedTimeout());
+  }
+
+  private void endWaitForRoomOnceStarted(VariantMedia media) {
+    if (media
+        .handle()
+        .filter(handle -> jobAttemptControl().hasStarted(handle.attemptId()))
+        .isPresent()) {
+      waitForRoom.startOver();
+    }
   }
 
   final Duration timeUntilStall(VariantMedia media) {
@@ -148,7 +197,8 @@ abstract sealed class VariantLifecycle permits CopyVariantLifecycle, EncodeVaria
       return media.source().untrackedTimeout();
     }
 
-    var deadline = delivery.stallDeadline(media.stallThreshold(), startupThreshold(media));
+    var stall = delivery.stallDeadline(media.stallThreshold(), startupThreshold(media));
+    var deadline = roomDeadline(media).filter(stall::isAfter).orElse(stall);
     var remaining = Duration.between(clock.instant(), deadline);
     return remaining.isNegative() ? Duration.ZERO : remaining;
   }
@@ -159,6 +209,7 @@ abstract sealed class VariantLifecycle permits CopyVariantLifecycle, EncodeVaria
 
   private boolean runsWithoutStall(boolean running, VariantMedia media) {
     return running
+        && !hasWaitedTooLongForRoom(media)
         && !delivery.hasStalled(media.stallThreshold(), startupThreshold(media), clock.instant());
   }
 
@@ -288,9 +339,10 @@ abstract sealed class VariantLifecycle permits CopyVariantLifecycle, EncodeVaria
       return new Finished(end.get());
     }
 
+    joinWaitForRoom(media, request.segment());
     var asksForNoChange = asksForNoChange(media, request);
     if (asksForNoChange) {
-      tracking().syncProgress(media.handle().orElseThrow(), media::stored, clock.instant());
+      syncProgress(media, media.handle().orElseThrow());
     }
 
     // Nothing starts or stops for such a request, so it does not wait for another stream session's
@@ -342,7 +394,7 @@ abstract sealed class VariantLifecycle permits CopyVariantLifecycle, EncodeVaria
     return media.handle().isPresent()
         && !request.reclaim().madeRoom()
         && !media.unadvertised(name)
-        && media.moveFor(name) == VariantMedia.Move.NONE;
+        && !movesVariant(media, name);
   }
 
   private Settled recoverPositioned(VariantMedia media, RecoveryRequest request) {
@@ -356,7 +408,8 @@ abstract sealed class VariantLifecycle permits CopyVariantLifecycle, EncodeVaria
             positioning,
             new HashSet<>());
     if (handle.status() == TranscodeStatus.FAILED
-        && !state.reopenForUntriedTarget(dispatch.targets(media), handle, clock.instant())) {
+        && (waitedForNothing(request)
+            || !state.reopenForUntriedTarget(dispatch.targets(media), handle, clock.instant()))) {
       return new Finished(RecoveryResult.EXHAUSTED);
     }
 
@@ -377,7 +430,7 @@ abstract sealed class VariantLifecycle permits CopyVariantLifecycle, EncodeVaria
     }
 
     var handle = media.handle().orElseThrow();
-    delivery.syncProgress(handle, media::stored, clock.instant());
+    syncProgress(media, handle);
     var running = jobAttemptControl().isRunning(media.registration(), media.label());
     var reason = replacementReason(running, pending.positioning(), media.session());
     if (runsWithoutStall(running, media) || !isReplaceableStatus(handle, media.session(), reason)) {
@@ -386,10 +439,18 @@ abstract sealed class VariantLifecycle permits CopyVariantLifecycle, EncodeVaria
 
     var eligible = dispatch.targets(media);
     // Publication does not need the session mutex and may advance during discovery.
-    delivery.syncProgress(handle, media::stored, clock.instant());
+    syncProgress(media, handle);
     var request = pending.request();
     if (runsWithoutStall(running, media) || media.stored(request.segment().segmentName())) {
       return new Finished(RecoveryResult.WAITING);
+    }
+
+    if (hasWaitedTooLongForRoom(media)) {
+      waitForRoom.exhausted(true);
+      return exhausted(
+          media,
+          handle.attemptId(),
+          "no worker started a job attempt before the wait for room ended");
     }
 
     var copyPlace = waitForCopyPlace(handle.attemptId(), request, media.session());
@@ -401,9 +462,10 @@ abstract sealed class VariantLifecycle permits CopyVariantLifecycle, EncodeVaria
         .takeStopToMakeRoom(media.registration(), handle.attemptId())
         .ifPresent(delivery::observeStopToMakeRoom);
     // A worker that runs its maximum number of encodes refused the job attempt as full (ADR 0089).
-    delivery.observeRefusal(
-        handle.attemptId(),
-        jobAttemptControl().takeRefusedEncodeStart(media.registration(), handle.attemptId()));
+    var refusingWorker =
+        jobAttemptControl().takeRefusedEncodeStart(media.registration(), handle.attemptId());
+    refusingWorker.ifPresent(_ -> waitForRoom.refused(clock.instant()));
+    delivery.observeRefusal(handle.attemptId(), refusingWorker);
     delivery.fullTargets().stream().filter(eligible::contains).forEach(pending.fullTargets()::add);
     var target =
         retryTarget
@@ -414,6 +476,7 @@ abstract sealed class VariantLifecycle permits CopyVariantLifecycle, EncodeVaria
     }
 
     if (target.isEmpty()) {
+      waitForRoom.exhausted(true);
       return exhausted(
           media,
           handle.attemptId(),
@@ -467,6 +530,7 @@ abstract sealed class VariantLifecycle permits CopyVariantLifecycle, EncodeVaria
           SlotShortage.workerJobSlots(Set.copyOf(pending.fullTargets())), Optional.empty());
     }
 
+    waitForRoom.exhausted(request.makesRoomForCopy(media.session()));
     // Each full worker keeps its try, so the next request tries it again (ADR 0019).
     return exhausted(media, attemptId, "no job slot is free on " + pending.fullTargets());
   }
@@ -552,6 +616,7 @@ abstract sealed class VariantLifecycle permits CopyVariantLifecycle, EncodeVaria
         reason);
     if (reason == StartRefusal.NO_FREE_JOB_SLOT) {
       pending.fullTargets().add(attempt.target());
+      waitForRoom.refused(clock.instant());
       return observe(media, pending, Optional.empty());
     }
 

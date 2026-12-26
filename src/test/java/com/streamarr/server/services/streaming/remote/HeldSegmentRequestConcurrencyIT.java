@@ -605,6 +605,11 @@ class HeldSegmentRequestConcurrencyIT {
     }
 
     @Override
+    public boolean hasStarted(UUID jobAttemptId) {
+      return delegate.hasStarted(jobAttemptId);
+    }
+
+    @Override
     public boolean choosesPausesAndMakesRoom(ExecutionTargetId target) {
       return delegate.choosesPausesAndMakesRoom(target);
     }

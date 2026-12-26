@@ -1669,11 +1669,19 @@ class ProducerLifecycleServiceTest {
   }
 
   private RecoveryResult recover(StreamSession session) {
-    return recover(
-        earliestArrivingSegmentRequestBuilder()
-            .registration(session.getRegistration())
-            .segmentName("segment2.m4s")
-            .build());
+    return recover(earliestRequestOf(session).build());
+  }
+
+  /** The player asks again after the request that {@link #recover(StreamSession)} looks for. */
+  private static SegmentRequest nextRequestOf(StreamSession session) {
+    var earlier = earliestRequestOf(session).build();
+    return earliestRequestOf(session).arrival(earlier.arrival() + 1).build();
+  }
+
+  private static SegmentRequest.SegmentRequestBuilder earliestRequestOf(StreamSession session) {
+    return earliestArrivingSegmentRequestBuilder()
+        .registration(session.getRegistration())
+        .segmentName("segment2.m4s");
   }
 
   private RecoveryResult recoverAt(UUID sessionId, String variantLabel, String segmentName) {
@@ -2601,7 +2609,7 @@ class ProducerLifecycleServiceTest {
     assertThat(recover(session)).isEqualTo(RecoveryResult.EXHAUSTED);
     transcodeExecutor.limitEncodes(ExecutionTargetId.LOCAL, 1);
 
-    assertThat(recover(session)).isEqualTo(RecoveryResult.WAITING);
+    assertThat(recover(nextRequestOf(session))).isEqualTo(RecoveryResult.WAITING);
 
     assertThat(transcodeExecutor.getStartedTargets()).containsExactly(ExecutionTargetId.LOCAL);
   }
@@ -2697,7 +2705,7 @@ class ProducerLifecycleServiceTest {
     transcodeExecutor.setExecutionTargets(List.of(ExecutionTargetId.LOCAL, LIBX264_WORKER));
     transcodeExecutor.limitEncodes(LIBX264_WORKER, 1);
 
-    assertThat(recover(session)).isEqualTo(RecoveryResult.WAITING);
+    assertThat(recover(nextRequestOf(session))).isEqualTo(RecoveryResult.WAITING);
 
     assertThat(transcodeExecutor.getStartedTargets()).containsExactly(LIBX264_WORKER);
   }

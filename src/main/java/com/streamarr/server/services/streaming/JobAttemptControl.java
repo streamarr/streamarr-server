@@ -56,6 +56,12 @@ public interface JobAttemptControl {
   boolean isRunningWithoutKnownFailure(StreamSessionRegistration registration, String variantLabel);
 
   /**
+   * Whether the worker reported that it started the job attempt. False once the job attempt has
+   * ended. Never waits for a dispatch or a stop.
+   */
+  boolean hasStarted(UUID jobAttemptId);
+
+  /**
    * The execution target that runs the variant's job attempt. Empty when no job attempt of the
    * variant runs.
    */

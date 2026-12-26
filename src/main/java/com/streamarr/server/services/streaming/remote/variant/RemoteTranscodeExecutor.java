@@ -127,6 +127,11 @@ public final class RemoteTranscodeExecutor
   }
 
   @Override
+  public boolean hasStarted(@NonNull UUID jobAttemptId) {
+    return sessions.hasStarted(jobAttemptId);
+  }
+
+  @Override
   public Optional<ExecutionTargetId> runningExecutionTarget(
       @NonNull StreamSessionRegistration registration, String variantLabel) {
     return sessions.runningExecutionTarget(registration, variantLabel);

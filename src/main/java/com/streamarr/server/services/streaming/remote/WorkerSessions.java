@@ -320,6 +320,11 @@ public final class WorkerSessions
         && !jobs.hasHardwareEncoderFailed(registration, variantLabel);
   }
 
+  // Not under this monitor, for the same reason.
+  public boolean hasStarted(@NonNull UUID jobAttemptId) {
+    return jobs.hasStarted(jobAttemptId);
+  }
+
   public Optional<ExecutionTargetId> runningExecutionTarget(
       @NonNull StreamSessionRegistration registration, String variantLabel) {
     return whileStarted(() -> control.runningExecutionTarget(registration, variantLabel));

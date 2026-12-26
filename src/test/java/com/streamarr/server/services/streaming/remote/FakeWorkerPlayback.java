@@ -145,6 +145,11 @@ final class FakeWorkerPlayback {
         () -> rig.coordinator().deliver(session.getRegistration(), variantLabel, segmentName));
   }
 
+  /** Lets every waiting request look at its variant again, as one does when its time is up. */
+  void wake(StreamSession session) {
+    rig.coordinator().wakeHeldRequests(session.getRegistration());
+  }
+
   /** Requests a segment that is already stored. */
   void fetch(StreamSession session, String segmentName) throws Exception {
     try (var request = startRequest(session, segmentName)) {

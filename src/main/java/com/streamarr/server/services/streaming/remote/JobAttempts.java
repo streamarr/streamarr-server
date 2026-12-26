@@ -84,6 +84,12 @@ final class JobAttempts {
     Optional.ofNullable(assignments.get(id)).ifPresent(attempt -> attempt.describe(describer));
   }
 
+  boolean hasStarted(UUID id) {
+    return Optional.ofNullable(assignments.get(id))
+        .filter(ActiveJobAttempt::hasStarted)
+        .isPresent();
+  }
+
   Optional<ActiveJobAttempt> activeAttempt(JobAttemptRoute route, UUID id) {
     return Optional.ofNullable(assignments.get(id))
         .filter(attempt -> attempt.route == route && attempt.isRunning());
@@ -470,6 +476,7 @@ final class JobAttempts {
   private StartReportFollowUp confirmEncoder(
       ActiveJobAttempt attempt, JobAttemptStarted started, BooleanSupplier routeIsCurrent) {
     if (!(attempt.dispatch instanceof VariantDispatch.Encode(var encoder))) {
+      attempt.confirmStart();
       return new StartReportFollowUp.None();
     }
 
@@ -481,7 +488,7 @@ final class JobAttempts {
             .map(JobAttemptStarted::getEncoderBackend)
             .flatMap(RemoteEncoderBackendMapper::encoderBackend);
     if (reported.equals(Optional.of(pinned))) {
-      attempt.confirmEncoder();
+      attempt.confirmStart();
       return new StartReportFollowUp.None();
     }
 

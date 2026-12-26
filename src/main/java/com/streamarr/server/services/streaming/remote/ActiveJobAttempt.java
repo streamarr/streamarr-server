@@ -57,6 +57,7 @@ final class ActiveJobAttempt {
   // Holding it, take no other lock. The drain ends an attempt with this lock alone.
   private final Object stateLock = new Object();
   private State state = State.RESERVED;
+  private volatile boolean started;
 
   ActiveJobAttempt(
       @NonNull JobAttemptRoute route,
@@ -231,8 +232,14 @@ final class ActiveJobAttempt {
         .containsRenditionsByStreamIndex(rendition.getStreamIndex());
   }
 
-  void confirmEncoder() {
-    confirmation.orElseThrow().complete(true);
+  /** The worker started the job attempt, on the encoder that it was dispatched for. */
+  void confirmStart() {
+    started = true;
+    confirmation.ifPresent(pending -> pending.complete(true));
+  }
+
+  boolean hasStarted() {
+    return started && isRunning();
   }
 
   void releaseUploads() {
