@@ -226,7 +226,7 @@ The worker follows these rules:
 * A start without a description runs a needed variant with an unknown position.
 
 The server sends another description when the purpose or `requested_variant_runs` changes, when a seek starts or stops waiting, and when the viewer pauses, continues or seeks.
-Only a video request or a relocation counts as a seek back. A player fetches earlier audio again when its viewer changes the audio track, so an audio request can only move the position forward.
+Only a video request or a relocation counts as a seek back. A player fetches earlier audio again when its viewer changes the audio track, so an audio request that causes no relocation can only move the position forward.
 While a viewer plays, it also sends one when the viewer is more than 2 seconds further than the worker believes, or more than 8 seconds behind.
 A purpose can change while the start is on its way. The server then describes the job attempt again after the start on the same worker session.
 
@@ -247,8 +247,8 @@ The server that started that job attempt counts no failure and no recovery for i
 It ends the requests that it still holds for the left variant, and starts the variant again only when the player returns to it.
 A worker that finds no left variant to stop refuses the second start in the same way as the first.
 
-For a media segment request, the server may ask for room at any time.
-For an initialization request it asks only when the viewer has requested no media segment yet.
+For a request for a video media segment of the variant that the player requested last, the server may ask for room at any time.
+For an initialization request it asks only while the viewer has requested no media segment yet, and only for the video variant that the multivariant playlist lists first.
 A request waits at most `STREAMING_PRODUCER_STALL_THRESHOLD` plus one target segment duration, 16 seconds by default.
 The limit counts from the first refusal that a request of the variant sees, not from the moment when the refusal arrives.
 No later start or refusal makes that wait longer. A worker that confirms the start ends it, also when the job attempt fails right after.
