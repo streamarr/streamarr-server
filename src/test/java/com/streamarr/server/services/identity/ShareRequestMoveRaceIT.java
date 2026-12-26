@@ -41,13 +41,13 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.transaction.support.TransactionTemplate;
 
 /**
- * An offer holds the target Household's HouseholdAdmins {@code FOR SHARE} until it commits, and a
- * move changes the Account's row before it dismisses the Account's waiting requests (ADR 0063
- * §Dismissal), so a moved Account keeps no waiting request, whichever commits first.
+ * A share request holds the target Household's HouseholdAdmins {@code FOR SHARE} until it commits,
+ * and a move changes the Account's row before it dismisses the Account's waiting Notification
+ * requests (ADR 0063 §Dismissal), so a moved Account keeps none, whichever commits first.
  */
 @Tag("IntegrationTest")
-@DisplayName("Offer Move Race Integration Tests")
-class OfferMoveRaceIT extends AbstractIntegrationTest {
+@DisplayName("Share Request Move Race Integration Tests")
+class ShareRequestMoveRaceIT extends AbstractIntegrationTest {
 
   private static final String ANY_STATEMENT = "%";
 
@@ -93,18 +93,21 @@ class OfferMoveRaceIT extends AbstractIntegrationTest {
 
   @AfterEach
   void tearDown() {
-    rows.deleteOf(identities.stream().map(OfferMoveRaceIT::accountOf).toList());
+    rows.deleteOf(identities.stream().map(ShareRequestMoveRaceIT::accountOf).toList());
     identities.reversed().forEach(authTestSupport::deleteIdentity);
   }
 
   /**
    * The test holds the HouseholdAdmin's row {@code FOR SHARE}, so the move waits to change the row
-   * while the offer, whose read is also {@code FOR SHARE}, tells the Account and commits; the
-   * move's dismissal then finds the new request.
+   * while the share request, whose read is also {@code FOR SHARE}, tells the Account and commits;
+   * the move's dismissal then finds the new Notification request.
    */
   @Test
-  @DisplayName("Should leave no waiting request when the offer commits first")
-  void shouldLeaveNoWaitingRequestWhenTheOfferCommitsFirst() throws Exception {
+  @DisplayName(
+      "Should leave the moved Account no waiting Notification request when the share request"
+          + " commits first")
+  void shouldLeaveTheMovedAccountNoWaitingNotificationRequestWhenTheShareRequestCommitsFirst()
+      throws Exception {
     var kai = steps.profileManagedBy("Kai", sam, sam);
     var rowOfTheMoved =
         RowLockTarget.builder()
@@ -114,30 +117,31 @@ class OfferMoveRaceIT extends AbstractIntegrationTest {
             .shared(true)
             .build();
 
-    ProfileHouseholdShare offer;
+    ProfileHouseholdShare shareRequest;
     try (var executor = TestFixtureWork.newExecutorRunningAsTestFixtureActor();
         var row = lockRow(rowOfTheMoved)) {
       var move = executor.submit(() -> moveToSam(riversideAdmin));
       awaitWaitersBehind(jdbcTemplate, row.backendPid(), 1);
-      offer = executor.submit(() -> steps.offer(sam, kai, riverside)).get(10, TimeUnit.SECONDS);
-      assertThat(waitingRequests(offer, riversideAdmin)).hasSize(1);
+      shareRequest =
+          executor.submit(() -> steps.requestShare(sam, kai, riverside)).get(10, TimeUnit.SECONDS);
+      assertThat(waitingRequests(shareRequest, riversideAdmin)).hasSize(1);
 
       row.release();
       move.get(10, TimeUnit.SECONDS);
     }
 
-    assertThat(waitingRequests(offer, riversideAdmin)).isEmpty();
-    assertThat(waitingRequests(offer, riverside)).hasSize(1);
+    assertThat(waitingRequests(shareRequest, riversideAdmin)).isEmpty();
+    assertThat(waitingRequests(shareRequest, riverside)).hasSize(1);
   }
 
   /**
    * The move changes the Account's row and dismisses, then parks on its membership, which it locks
-   * next; the offer then reads the HouseholdAdmins and waits behind the changed row, so it reads
-   * the Household the move commits.
+   * next; the share request then reads the HouseholdAdmins and waits behind the changed row, so it
+   * reads the Household the move commits.
    */
   @Test
-  @DisplayName("Should leave no waiting request when the move commits first")
-  void shouldLeaveNoWaitingRequestWhenTheMoveCommitsFirst() throws Exception {
+  @DisplayName("Should leave the moved Account no waiting request when the move commits first")
+  void shouldLeaveTheMovedAccountNoWaitingRequestWhenTheMoveCommitsFirst() throws Exception {
     var kai = steps.profileManagedBy("Kai", sam, sam);
     var membership =
         shareRepository
@@ -153,28 +157,28 @@ class OfferMoveRaceIT extends AbstractIntegrationTest {
             .rowId(membership.getId())
             .build();
 
-    ProfileHouseholdShare offer;
+    ProfileHouseholdShare shareRequest;
     try (var executor = TestFixtureWork.newExecutorRunningAsTestFixtureActor();
         var membershipLock = lockRow(membershipOfTheMoved)) {
       var move = executor.submit(() -> moveToSam(riversideAdmin));
       awaitWaitersBehind(jdbcTemplate, membershipLock.backendPid(), 1);
-      var offering = executor.submit(() -> steps.offer(sam, kai, riverside));
+      var requesting = executor.submit(() -> steps.requestShare(sam, kai, riverside));
       await()
           .atMost(Duration.ofSeconds(10))
           .until(
               () -> waitersBehind(jdbcTemplate, membershipLock.backendPid(), ANY_STATEMENT) == 2);
-      assertThat(offering.isDone()).isFalse();
+      assertThat(requesting.isDone()).isFalse();
 
       membershipLock.release();
       move.get(10, TimeUnit.SECONDS);
-      offer = offering.get(10, TimeUnit.SECONDS);
+      shareRequest = requesting.get(10, TimeUnit.SECONDS);
     }
 
-    assertThat(waitingRequests(offer, riversideAdmin)).isEmpty();
-    assertThat(waitingRequests(offer, riverside)).hasSize(1);
+    assertThat(waitingRequests(shareRequest, riversideAdmin)).isEmpty();
+    assertThat(waitingRequests(shareRequest, riverside)).hasSize(1);
   }
 
-  /** A ServerAdmin moves the Account to Sam's Household, where it keeps a visitor share. */
+  /** A ServerAdmin moves the Account to Sam's Household; it stays a visitor where it was. */
   private Outcome<?, ?> moveToSam(TestIdentity account) {
     var outcome =
         accountLifecycle.transferAccount(
@@ -189,12 +193,12 @@ class OfferMoveRaceIT extends AbstractIntegrationTest {
     return outcome;
   }
 
-  /** The recipient's requests about the offer that no event has resolved. */
+  /** The recipient's Notification requests about the share request that no event has resolved. */
   private List<StoredNotificationRows.Row> waitingRequests(
-      ProfileHouseholdShare offer, TestIdentity recipient) {
-    return rows.about(SubjectReference.profileShare(offer.getId())).stream()
+      ProfileHouseholdShare shareRequest, TestIdentity recipient) {
+    return rows.about(SubjectReference.profileShare(shareRequest.getId())).stream()
         .filter(row -> row.recipient().equals(accountOf(recipient)))
-        .filter(row -> row.kind().equals(SharingNotificationKinds.PROFILE_SHARE_OFFERED.name()))
+        .filter(row -> row.kind().equals(SharingNotificationKinds.PROFILE_SHARE_REQUESTED.name()))
         .filter(row -> row.resolution().isEmpty())
         .toList();
   }

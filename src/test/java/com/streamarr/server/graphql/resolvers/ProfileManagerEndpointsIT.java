@@ -91,13 +91,13 @@ class ProfileManagerEndpointsIT extends AbstractIntegrationTest {
   @Autowired private DataSource dataSource;
   @Autowired private JdbcTemplate jdbcTemplate;
 
-  private AuthTestSupport.TestIdentity owner;
+  private AuthTestSupport.TestIdentity manager;
   private AuthTestSupport.TestIdentity recipient;
 
   @BeforeEach
   void setUp() {
     dsl.deleteFrom(SECURITY_AUDIT_EVENT).execute();
-    owner = authTestSupport.createAdminIdentity();
+    manager = authTestSupport.createAdminIdentity();
     recipient = authTestSupport.createIdentity();
   }
 
@@ -105,7 +105,7 @@ class ProfileManagerEndpointsIT extends AbstractIntegrationTest {
   void tearDown() {
     invitationRepository.deleteAll();
     authTestSupport.deleteIdentity(recipient);
-    authTestSupport.deleteIdentity(owner);
+    authTestSupport.deleteIdentity(manager);
   }
 
   @Test
@@ -115,7 +115,7 @@ class ProfileManagerEndpointsIT extends AbstractIntegrationTest {
   void shouldGiveAnEmptyListWhenAskedForThePendingInvitationsOfAProfileThatDoesNotExist()
       throws Exception {
     graphql(
-            authTestSupport.accountBearer(owner),
+            authTestSupport.accountBearer(manager),
             """
             query { pendingManagerInvitationsForProfile(profileId: "%s") {
               edges { node { id } } } }
@@ -173,7 +173,7 @@ class ProfileManagerEndpointsIT extends AbstractIntegrationTest {
             jsonPath("$.data.acceptManagerInvitation.userErrors[0].__typename")
                 .value("InvitationNotPendingError"));
     graphql(
-            authTestSupport.accountBearer(owner),
+            authTestSupport.accountBearer(manager),
             """
             mutation { cancelManagerInvitation(input: {invitationId: "%s"}) {
               invitation { status } userErrors { __typename } } }
@@ -193,7 +193,7 @@ class ProfileManagerEndpointsIT extends AbstractIntegrationTest {
       shouldRefuseWithManagerInvitationNotFoundWhenAnotherAccountDecidesByIdOrNoInvitationHasTheId()
           throws Exception {
     var invitationId = issueManagerInvitation(managedOrphan()).invitationId();
-    var inviter = authTestSupport.accountBearer(owner);
+    var inviter = authTestSupport.accountBearer(manager);
 
     for (var id : List.of(invitationId, UUID.randomUUID().toString())) {
       graphql(inviter, acceptManagerInvitation(id))
@@ -236,7 +236,7 @@ class ProfileManagerEndpointsIT extends AbstractIntegrationTest {
                 .value("InvitationNotPendingError"));
     assertThat(
             profileManagerRepository.existsByAccountIdAndProfileId(
-                recipient.account().getId(), owner.profile().getId()))
+                recipient.account().getId(), manager.profile().getId()))
         .isFalse();
   }
 
@@ -265,7 +265,7 @@ class ProfileManagerEndpointsIT extends AbstractIntegrationTest {
       throws Exception {
     var issued = issueManagerInvitation(managedOrphan());
 
-    graphql(authTestSupport.accountBearer(owner), lookUpManagerInvitationCode(issued.code()))
+    graphql(authTestSupport.accountBearer(manager), lookUpManagerInvitationCode(issued.code()))
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.errors").doesNotExist())
         .andExpect(jsonPath("$.data.lookUpManagerInvitationCode.invitation").isEmpty())
@@ -349,18 +349,18 @@ class ProfileManagerEndpointsIT extends AbstractIntegrationTest {
           var kid =
               profileRepository.saveAndFlush(
                   ProfileFixture.kidProfileBuilder()
-                      .householdId(owner.household().getId())
+                      .householdId(manager.household().getId())
                       .name("Visiting Kid")
                       .build());
           profileManagerRepository.saveAndFlush(
               ProfileManager.builder()
-                  .accountId(owner.account().getId())
+                  .accountId(manager.account().getId())
                   .profileId(kid.getId())
                   .build());
           shareRepository.saveAndFlush(
               ProfileHouseholdShare.builder()
                   .profileId(kid.getId())
-                  .householdId(owner.household().getId())
+                  .householdId(manager.household().getId())
                   .status(ProfileShareStatus.ACTIVE)
                   .build());
           shareRepository.saveAndFlush(
@@ -373,8 +373,8 @@ class ProfileManagerEndpointsIT extends AbstractIntegrationTest {
               ProfileManagerInvitation.builder()
                   .profileId(kid.getId())
                   .profileName(kid.getName())
-                  .inviterAccountId(owner.account().getId())
-                  .inviterDisplayName(owner.account().getDisplayName())
+                  .inviterAccountId(manager.account().getId())
+                  .inviterDisplayName(manager.account().getDisplayName())
                   .recipientAccountId(namedRecipientId)
                   .recipientEmail("named-recipient@example.com")
                   .expiresAt(Instant.now().plusSeconds(3600))
@@ -409,7 +409,7 @@ class ProfileManagerEndpointsIT extends AbstractIntegrationTest {
     var receivedList =
         positionCursors
             .encode(
-                new ListIdentity("received-manager-invitations", owner.profile().getId()),
+                new ListIdentity("received-manager-invitations", manager.profile().getId()),
                 new Position(new SortValue.OfInstant(Instant.now()), UUID.randomUUID()))
             .getValue();
 
@@ -422,12 +422,12 @@ class ProfileManagerEndpointsIT extends AbstractIntegrationTest {
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.errors[0].extensions.code").value("INVALID_CURSOR"));
     graphql(
-            authTestSupport.accountBearer(owner),
+            authTestSupport.accountBearer(manager),
             """
             query { pendingManagerInvitationsForProfile(profileId: "%s", after: "%s") {
               edges { node { id } } } }
             """
-                .formatted(owner.profile().getId(), receivedList))
+                .formatted(manager.profile().getId(), receivedList))
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.errors[0].extensions.code").value("INVALID_CURSOR"));
   }
@@ -496,21 +496,21 @@ class ProfileManagerEndpointsIT extends AbstractIntegrationTest {
         profileManagerRepository.saveAndFlush(
             ProfileManager.builder()
                 .accountId(recipient.account().getId())
-                .profileId(owner.account().getPersonalProfileId())
+                .profileId(manager.account().getPersonalProfileId())
                 .build()));
     graphql(
-            authTestSupport.accountBearer(owner),
+            authTestSupport.accountBearer(manager),
             """
             mutation { removeProfileManager(input: {profileId: "%s", accountId: "%s"}) {
               profileId userErrors { __typename } } }
             """
-                .formatted(owner.account().getPersonalProfileId(), recipient.account().getId()))
+                .formatted(manager.account().getPersonalProfileId(), recipient.account().getId()))
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.errors").doesNotExist())
         .andExpect(jsonPath("$.data.removeProfileManager.userErrors").isEmpty());
     assertThat(
             profileManagerRepository.existsByAccountIdAndProfileId(
-                recipient.account().getId(), owner.account().getPersonalProfileId()))
+                recipient.account().getId(), manager.account().getPersonalProfileId()))
         .isFalse();
   }
 
@@ -520,10 +520,10 @@ class ProfileManagerEndpointsIT extends AbstractIntegrationTest {
     var orphan = managedOrphan();
     var response =
         graphql(
-                authTestSupport.accountBearer(owner),
+                authTestSupport.accountBearer(manager),
                 """
                 mutation { inviteProfileManager(input: {profileId: "%s",
-                  email: "%s"}) {
+                  recipientEmail: "%s"}) {
                   issued { code invitation { id } } userErrors { __typename } } }
                 """
                     .formatted(orphan.getId(), recipient.account().getEmail()))
@@ -580,10 +580,10 @@ class ProfileManagerEndpointsIT extends AbstractIntegrationTest {
       profileManagerRepository.save(
           ProfileManager.builder()
               .accountId(replacementManagerId)
-              .profileId(owner.profile().getId())
+              .profileId(manager.profile().getId())
               .build());
 
-      var inviter = userAccountRepository.findById(owner.account().getId()).orElseThrow();
+      var inviter = userAccountRepository.findById(manager.account().getId()).orElseThrow();
       inviter.setHouseholdRole(HouseholdRole.MEMBER);
       inviter.setServerAdmin(false);
       userAccountRepository.save(inviter);
@@ -595,19 +595,19 @@ class ProfileManagerEndpointsIT extends AbstractIntegrationTest {
     });
     assertThat(
             profileManagerRepository.existsByAccountIdAndProfileId(
-                owner.account().getId(), owner.profile().getId()))
+                manager.account().getId(), manager.profile().getId()))
         .as("self-derived management should have no stored grant")
         .isFalse();
 
     var invitationResponse =
         graphql(
-                authTestSupport.accountBearer(owner),
+                authTestSupport.accountBearer(manager),
                 """
                 mutation { inviteProfileManager(input: {profileId: "%s",
-                  email: "%s"}) {
+                  recipientEmail: "%s"}) {
                   issued { code invitation { id } } userErrors { __typename } } }
                 """
-                    .formatted(owner.profile().getId(), recipient.account().getEmail()))
+                    .formatted(manager.profile().getId(), recipient.account().getEmail()))
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.errors").doesNotExist())
             .andReturn()
@@ -620,7 +620,7 @@ class ProfileManagerEndpointsIT extends AbstractIntegrationTest {
 
     try (var executor = Executors.newVirtualThreadPerTaskExecutor()) {
       transactionTemplate.executeWithoutResult(_ -> {
-        assertThat(profileRepository.lockPolicyById(owner.profile().getId())).isPresent();
+        assertThat(profileRepository.lockPolicyById(manager.profile().getId())).isPresent();
         restriction.set(
             executor.submit(() -> {
               var response =
@@ -632,7 +632,7 @@ class ProfileManagerEndpointsIT extends AbstractIntegrationTest {
                             profile { maximumAllowedRatingAge }
                             userErrors { __typename } } }
                           """
-                              .formatted(owner.profile().getId()))
+                              .formatted(manager.profile().getId()))
                       .andExpect(status().isOk())
                       .andExpect(jsonPath("$.errors").doesNotExist())
                       .andReturn()
@@ -645,7 +645,7 @@ class ProfileManagerEndpointsIT extends AbstractIntegrationTest {
             .untilAsserted(() ->
                 assertThat(
                         blockedRaceRequestCount(
-                            new GraphqlRaceLock(RaceLockTarget.PROFILE, owner.profile().getId())))
+                            new GraphqlRaceLock(RaceLockTarget.PROFILE, manager.profile().getId())))
                     .isOne());
 
         acceptance.set(
@@ -666,7 +666,7 @@ class ProfileManagerEndpointsIT extends AbstractIntegrationTest {
             .untilAsserted(() ->
                 assertThat(
                         blockedRaceRequestCount(
-                            new GraphqlRaceLock(RaceLockTarget.PROFILE, owner.profile().getId())))
+                            new GraphqlRaceLock(RaceLockTarget.PROFILE, manager.profile().getId())))
                     .isEqualTo(2));
       });
     }
@@ -698,7 +698,7 @@ class ProfileManagerEndpointsIT extends AbstractIntegrationTest {
         () ->
             assertThat(
                     profileManagerRepository.existsByAccountIdAndProfileId(
-                        recipient.account().getId(), owner.profile().getId()))
+                        recipient.account().getId(), manager.profile().getId()))
                 .isFalse());
   }
 
@@ -709,10 +709,10 @@ class ProfileManagerEndpointsIT extends AbstractIntegrationTest {
     var orphan = managedOrphan();
     var request =
         new ConcurrentGraphqlCall(
-            authTestSupport.accountBearer(owner),
+            authTestSupport.accountBearer(manager),
             """
             mutation { inviteProfileManager(input: {profileId: "%s",
-              email: "%s"}) {
+              recipientEmail: "%s"}) {
               issued { invitation { id status } } userErrors { __typename } } }
             """
                 .formatted(orphan.getId(), recipient.account().getEmail()));
@@ -749,10 +749,10 @@ class ProfileManagerEndpointsIT extends AbstractIntegrationTest {
             executor.submit(() ->
                 objectMapper.readTree(
                     graphql(
-                            authTestSupport.accountBearer(owner),
+                            authTestSupport.accountBearer(manager),
                             """
                             mutation { inviteProfileManager(input: {profileId: "%s",
-                              email: "%s"}) {
+                              recipientEmail: "%s"}) {
                               issued { invitation { id } }
                               userErrors { __typename } } }
                             """
@@ -770,7 +770,7 @@ class ProfileManagerEndpointsIT extends AbstractIntegrationTest {
                     .isOne());
         assertThat(
                 profileManagerRepository.tryRevokeDirectManagement(
-                    owner.account().getId(), orphan.getId()))
+                    manager.account().getId(), orphan.getId()))
             .isTrue();
       });
     }
@@ -792,7 +792,7 @@ class ProfileManagerEndpointsIT extends AbstractIntegrationTest {
   @DisplayName("Should let exactly one administrative grant win when two grants race")
   void shouldLetExactlyOneAdministrativeGrantWinWhenTwoGrantsRace() throws Exception {
     var orphan = managedOrphan();
-    var bearer = authTestSupport.freshAccountBearer(owner);
+    var bearer = authTestSupport.freshAccountBearer(manager);
     var request =
         new ConcurrentGraphqlCall(
             bearer, grantOverrideMutation(orphan, recipient.account().getId().toString()));
@@ -814,7 +814,7 @@ class ProfileManagerEndpointsIT extends AbstractIntegrationTest {
         .isEqualTo(1);
     assertThat(
             profileManagerRepository.findByProfileId(orphan.getId()).stream()
-                .filter(manager -> manager.getAccountId().equals(recipient.account().getId())))
+                .filter(grant -> grant.getAccountId().equals(recipient.account().getId())))
         .hasSize(1);
     assertThat(
             dsl.fetchCount(
@@ -833,7 +833,7 @@ class ProfileManagerEndpointsIT extends AbstractIntegrationTest {
                 .accountId(recipient.account().getId())
                 .profileId(orphan.getId())
                 .build()));
-    var bearer = authTestSupport.freshAccountBearer(owner);
+    var bearer = authTestSupport.freshAccountBearer(manager);
     var request =
         new ConcurrentGraphqlCall(
             bearer,
@@ -875,7 +875,7 @@ class ProfileManagerEndpointsIT extends AbstractIntegrationTest {
     var orphan = managedOrphan();
 
     graphql(
-            authTestSupport.accountBearer(owner),
+            authTestSupport.accountBearer(manager),
             """
             mutation { relinquishProfileManagement(input: {profileId: "%s"}) {
               profileId userErrors { __typename } } }
@@ -894,7 +894,7 @@ class ProfileManagerEndpointsIT extends AbstractIntegrationTest {
                 .profileId(orphan.getId())
                 .build()));
     graphql(
-            authTestSupport.accountBearer(owner),
+            authTestSupport.accountBearer(manager),
             """
             mutation { relinquishProfileManagement(input: {profileId: "%s"}) {
               profileId userErrors { __typename } } }
@@ -909,13 +909,14 @@ class ProfileManagerEndpointsIT extends AbstractIntegrationTest {
 
   @Test
   @DisplayName(
-      "Should require a fresh ServerAdmin and invalidate restorable proposals when an override removes a manager")
+      "Should require a fresh ServerAdmin and invalidate restorable proposals when an override"
+          + " removes a manager")
   void shouldRequireFreshServerAdminAndInvalidateRestorableProposalsWhenOverrideRemovesManager()
       throws Exception {
     var orphan = managedOrphan();
 
     graphql(
-            authTestSupport.accountBearer(owner),
+            authTestSupport.accountBearer(manager),
             grantOverrideMutation(orphan, recipient.account().getId().toString()))
         .andExpect(status().isOk())
         .andExpect(
@@ -923,7 +924,7 @@ class ProfileManagerEndpointsIT extends AbstractIntegrationTest {
                 .value("ReauthenticationRequiredError"));
 
     graphql(
-            authTestSupport.freshAccountBearer(owner),
+            authTestSupport.freshAccountBearer(manager),
             grantOverrideMutation(orphan, recipient.account().getId().toString()))
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.data.administrativelyGrantProfileManager.userErrors").isEmpty());
@@ -939,8 +940,8 @@ class ProfileManagerEndpointsIT extends AbstractIntegrationTest {
             ProfileManagerInvitation.builder()
                 .profileId(orphan.getId())
                 .profileName(orphan.getName())
-                .inviterAccountId(owner.account().getId())
-                .inviterDisplayName(owner.account().getDisplayName())
+                .inviterAccountId(manager.account().getId())
+                .inviterDisplayName(manager.account().getDisplayName())
                 .recipientAccountId(recipient.account().getId())
                 .recipientEmail(recipient.account().getEmail())
                 .expiresAt(Instant.now().plusSeconds(3600))
@@ -950,7 +951,7 @@ class ProfileManagerEndpointsIT extends AbstractIntegrationTest {
     var restorableId = restorable.getId().toString();
 
     graphql(
-            authTestSupport.freshAccountBearer(owner),
+            authTestSupport.freshAccountBearer(manager),
             """
             mutation { administrativelyRemoveProfileManager(input: {profileId: "%s", accountId: "%s",
               reason: "abuse report"}) { profileId userErrors { __typename } } }
@@ -975,7 +976,7 @@ class ProfileManagerEndpointsIT extends AbstractIntegrationTest {
         ExpectedAuditEvent.builder()
             .operation("administrativelyGrantProfileManager")
             .reason("support")
-            .actorAccountId(owner.account().getId())
+            .actorAccountId(manager.account().getId())
             .profileId(orphan.getId())
             .accountId(recipient.account().getId())
             .build());
@@ -983,7 +984,7 @@ class ProfileManagerEndpointsIT extends AbstractIntegrationTest {
         ExpectedAuditEvent.builder()
             .operation("administrativelyRemoveProfileManager")
             .reason("abuse report")
-            .actorAccountId(owner.account().getId())
+            .actorAccountId(manager.account().getId())
             .profileId(orphan.getId())
             .accountId(recipient.account().getId())
             .build());
@@ -996,7 +997,7 @@ class ProfileManagerEndpointsIT extends AbstractIntegrationTest {
       throws Exception {
     var stranger = authTestSupport.accountBearer(recipient);
 
-    var forHidden = answer(stranger, mutation, owner.profile().getId());
+    var forHidden = answer(stranger, mutation, manager.profile().getId());
     var forMissing = answer(stranger, mutation, UUID.randomUUID());
 
     assertThat(forHidden.at(mutation.refusal()).asString()).isEqualTo("ProfileNotFoundError");
@@ -1008,7 +1009,7 @@ class ProfileManagerEndpointsIT extends AbstractIntegrationTest {
   @DisplayName("Should say that a Profile does not exist when a ServerAdmin changes its management")
   void shouldSayProfileDoesNotExistWhenServerAdminChangesItsManagement(ManagementMutation mutation)
       throws Exception {
-    var serverAdmin = authTestSupport.freshAccountBearer(owner);
+    var serverAdmin = authTestSupport.freshAccountBearer(manager);
 
     var answer = answer(serverAdmin, mutation, UUID.randomUUID());
 
@@ -1091,26 +1092,26 @@ class ProfileManagerEndpointsIT extends AbstractIntegrationTest {
         var profile =
             profileRepository.save(
                 ProfileFixture.defaultProfileBuilder()
-                    .householdId(owner.household().getId())
+                    .householdId(manager.household().getId())
                     .name("Managed orphan " + index)
                     .build());
         profileManagerRepository.save(
             ProfileManager.builder()
-                .accountId(owner.account().getId())
+                .accountId(manager.account().getId())
                 .profileId(profile.getId())
                 .build());
         shareRepository.save(
             ProfileHouseholdShare.builder()
                 .profileId(profile.getId())
-                .householdId(owner.household().getId())
+                .householdId(manager.household().getId())
                 .status(ProfileShareStatus.ACTIVE)
                 .build());
         invitationRepository.save(
             ProfileManagerInvitation.builder()
                 .profileId(profile.getId())
                 .profileName(profile.getName())
-                .inviterAccountId(owner.account().getId())
-                .inviterDisplayName(owner.account().getDisplayName())
+                .inviterAccountId(manager.account().getId())
+                .inviterDisplayName(manager.account().getDisplayName())
                 .recipientAccountId(recipient.account().getId())
                 .recipientEmail(recipient.account().getEmail())
                 .expiresAt(Instant.now().plusSeconds(3600))
@@ -1127,20 +1128,20 @@ class ProfileManagerEndpointsIT extends AbstractIntegrationTest {
           + " Profiles at once")
   void shouldIssueBothInvitationsWhenTwoAccountsInviteEachOtherToManageTheirOwnProfilesAtOnce()
       throws Exception {
-    try (var heldOwners = lockProfileRow(owner.profile().getId());
+    try (var heldManagers = lockProfileRow(manager.profile().getId());
         var heldRecipients = lockProfileRow(recipient.profile().getId());
         var executor = Executors.newVirtualThreadPerTaskExecutor()) {
-      var ownerInvites = executor.submit(() -> inviteToOwnProfile(owner, recipient));
-      var recipientInvites = executor.submit(() -> inviteToOwnProfile(recipient, owner));
-      awaitWaiters(() -> waitersBehind(heldOwners) + waitersBehind(heldRecipients), 2);
+      var managerInvites = executor.submit(() -> inviteToOwnProfile(manager, recipient));
+      var recipientInvites = executor.submit(() -> inviteToOwnProfile(recipient, manager));
+      awaitWaiters(() -> waitersBehind(heldManagers) + waitersBehind(heldRecipients), 2);
 
       // In turn: each invite then holds one Profile, and the other waits for it, whatever its
       // order.
-      heldOwners.release();
+      heldManagers.release();
       awaitWaiters(() -> waitersBehind(heldRecipients), 2);
       heldRecipients.release();
 
-      for (var invited : List.of(ownerInvites, recipientInvites)) {
+      for (var invited : List.of(managerInvites, recipientInvites)) {
         var answer = invited.get(30, TimeUnit.SECONDS);
         assertThat(answer.at("/errors").isMissingNode()).as(answer.toString()).isTrue();
         assertThat(answer.at("/data/inviteProfileManager/issued/invitation/status").asString())
@@ -1155,7 +1156,7 @@ class ProfileManagerEndpointsIT extends AbstractIntegrationTest {
           + " Profile at once")
   void shouldAcceptAnInvitationAndIssueAnotherWhenAManagerInvitesItsInviterToTheSameProfileAtOnce()
       throws Exception {
-    var invitersProfileId = owner.profile().getId();
+    var invitersProfileId = manager.profile().getId();
     // Java compares a UUID's top bit as a sign and PostgreSQL does not, so they order these two
     // ids oppositely.
     var alex =
@@ -1163,7 +1164,7 @@ class ProfileManagerEndpointsIT extends AbstractIntegrationTest {
             new UUID(
                 invitersProfileId.getMostSignificantBits() ^ Long.MIN_VALUE,
                 invitersProfileId.getLeastSignificantBits()));
-    var coManager = authTestSupport.createHouseholdMemberIdentity(owner);
+    var coManager = authTestSupport.createHouseholdMemberIdentity(manager);
     transactionTemplate.executeWithoutResult(_ ->
         profileManagerRepository.saveAndFlush(
             ProfileManager.builder()
@@ -1187,10 +1188,10 @@ class ProfileManagerEndpointsIT extends AbstractIntegrationTest {
               answer(
                   authTestSupport.accountBearer(coManager),
                   """
-                  mutation { inviteProfileManager(input: {profileId: "%s", email: "%s"}) {
+                  mutation { inviteProfileManager(input: {profileId: "%s", recipientEmail: "%s"}) {
                     issued { invitation { status } } userErrors { __typename } } }
                   """
-                      .formatted(alex.getId(), owner.account().getEmail())));
+                      .formatted(alex.getId(), manager.account().getEmail())));
       awaitWaiters(() -> waitersBehind(held), 2);
       held.release();
 
@@ -1226,7 +1227,7 @@ class ProfileManagerEndpointsIT extends AbstractIntegrationTest {
         graphql(
                 authTestSupport.accountBearer(inviter),
                 """
-                mutation { inviteProfileManager(input: {profileId: "%s", email: "%s"}) {
+                mutation { inviteProfileManager(input: {profileId: "%s", recipientEmail: "%s"}) {
                   issued { invitation { status } } userErrors { __typename } } }
                 """
                     .formatted(inviter.profile().getId(), invitee.account().getEmail()))
@@ -1337,38 +1338,38 @@ class ProfileManagerEndpointsIT extends AbstractIntegrationTest {
     INVITATION
   }
 
-  /** A second eligible member of the owner's Household with its own Personal Profile. */
+  /** A second eligible member of the manager's Household with its own Personal Profile. */
   private UUID secondLocalManagerId() {
     var personal =
         profileRepository.saveAndFlush(
             ProfileFixture.defaultProfileBuilder()
-                .householdId(owner.household().getId())
+                .householdId(manager.household().getId())
                 .name("Second Manager")
                 .build());
     var account =
         userAccountRepository.saveAndFlush(
             AccountFixture.defaultAccountBuilder()
-                .householdId(owner.household().getId())
+                .householdId(manager.household().getId())
                 .householdRole(HouseholdRole.MEMBER)
                 .personalProfileId(personal.getId())
                 .build());
     shareRepository.saveAndFlush(
         ProfileHouseholdShare.builder()
             .profileId(personal.getId())
-            .householdId(owner.household().getId())
+            .householdId(manager.household().getId())
             .status(ProfileShareStatus.ACTIVE)
             .structural(true)
             .build());
     return account.getId();
   }
 
-  /** An unlinked Profile the owner manages, available at home. */
+  /** An unlinked Profile the manager manages, available at home. */
   private Profile managedOrphan() {
     return managedOrphan(() ->
         profileRepository
             .saveAndFlush(
                 ProfileFixture.defaultProfileBuilder()
-                    .householdId(owner.household().getId())
+                    .householdId(manager.household().getId())
                     .build())
             .getId());
   }
@@ -1378,7 +1379,7 @@ class ProfileManagerEndpointsIT extends AbstractIntegrationTest {
     return managedOrphan(() -> {
       dsl.insertInto(PROFILE)
           .set(PROFILE.ID, id)
-          .set(PROFILE.HOUSEHOLD_ID, owner.household().getId())
+          .set(PROFILE.HOUSEHOLD_ID, manager.household().getId())
           .set(PROFILE.NAME, "Alex")
           .execute();
       return id;
@@ -1389,11 +1390,14 @@ class ProfileManagerEndpointsIT extends AbstractIntegrationTest {
     return transactionTemplate.execute(_ -> {
       var profileId = saved.get();
       profileManagerRepository.saveAndFlush(
-          ProfileManager.builder().accountId(owner.account().getId()).profileId(profileId).build());
+          ProfileManager.builder()
+              .accountId(manager.account().getId())
+              .profileId(profileId)
+              .build());
       shareRepository.saveAndFlush(
           ProfileHouseholdShare.builder()
               .profileId(profileId)
-              .householdId(owner.household().getId())
+              .householdId(manager.household().getId())
               .status(ProfileShareStatus.ACTIVE)
               .build());
       return profileRepository.findById(profileId).orElseThrow();
@@ -1403,10 +1407,10 @@ class ProfileManagerEndpointsIT extends AbstractIntegrationTest {
   private IssuedManagerInvitation issueManagerInvitation(Profile profile) throws Exception {
     var response =
         graphql(
-                authTestSupport.accountBearer(owner),
+                authTestSupport.accountBearer(manager),
                 """
                 mutation { inviteProfileManager(input: {profileId: "%s",
-                  email: "%s"}) {
+                  recipientEmail: "%s"}) {
                   issued { code invitation { id profileName status } }
                   userErrors { __typename } } }
                 """

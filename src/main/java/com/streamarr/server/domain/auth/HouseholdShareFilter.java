@@ -5,7 +5,8 @@ import lombok.NonNull;
 
 /**
  * The shares into one Household that a list keeps: those its status filter keeps and, when {@code
- * visitorsOnly}, only shares of visitors. A visitor is a Profile that belongs to another Household.
+ * visitingProfilesOnly}, only shares of visiting Profiles. A visiting Profile belongs to another
+ * Household.
  */
 public record HouseholdShareFilter(
-    @NonNull UUID householdId, @NonNull ShareStatusFilter statuses, boolean visitorsOnly) {}
+    @NonNull UUID householdId, @NonNull ShareStatusFilter statuses, boolean visitingProfilesOnly) {}

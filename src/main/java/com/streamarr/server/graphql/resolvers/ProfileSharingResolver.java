@@ -17,16 +17,16 @@ import com.streamarr.server.graphql.dto.ProfileSharePreview;
 import com.streamarr.server.graphql.inputs.AcceptProfileShareInput;
 import com.streamarr.server.graphql.inputs.AdministrativelyEndProfileShareInput;
 import com.streamarr.server.graphql.inputs.CancelProfileShareInput;
+import com.streamarr.server.graphql.inputs.DeclineProfileShareInput;
 import com.streamarr.server.graphql.inputs.EndProfileShareInput;
-import com.streamarr.server.graphql.inputs.OfferProfileShareInput;
-import com.streamarr.server.graphql.inputs.RejectProfileShareInput;
+import com.streamarr.server.graphql.inputs.RequestProfileShareInput;
 import com.streamarr.server.graphql.mutation.MutationPayloads;
 import com.streamarr.server.graphql.mutation.sharing.AcceptProfileSharePayload;
 import com.streamarr.server.graphql.mutation.sharing.AdministrativelyEndProfileSharePayload;
 import com.streamarr.server.graphql.mutation.sharing.CancelProfileSharePayload;
+import com.streamarr.server.graphql.mutation.sharing.DeclineProfileSharePayload;
 import com.streamarr.server.graphql.mutation.sharing.EndProfileSharePayload;
-import com.streamarr.server.graphql.mutation.sharing.OfferProfileSharePayload;
-import com.streamarr.server.graphql.mutation.sharing.RejectProfileSharePayload;
+import com.streamarr.server.graphql.mutation.sharing.RequestProfileSharePayload;
 import com.streamarr.server.graphql.mutation.sharing.ShareErrors;
 import com.streamarr.server.services.authorization.AuthorizationService;
 import com.streamarr.server.services.identity.ProfileSharingService;
@@ -60,7 +60,7 @@ public class ProfileSharingResolver {
       @InputArgument String shareCode,
       DataFetchingEnvironment dfe) {
     return profileSharingService
-        .sharePreflight(
+        .sharePreview(
             authorizationService.currentIdentity(),
             Ids.parseUuid(profileId),
             presented(shareCode, dfe))
@@ -72,10 +72,10 @@ public class ProfileSharingResolver {
   public Connection<ProfileShareDetails> householdShares(
       @InputArgument String householdId,
       @InputArgument List<ProfileShareStatus> statuses,
-      @InputArgument Boolean visitorsOnly,
+      @InputArgument Boolean visitingProfilesOnly,
       DataFetchingEnvironment dfe) {
     var household =
-        ShareListCursors.householdScope(Ids.parseUuid(householdId), statuses, visitorsOnly);
+        ShareListCursors.householdScope(Ids.parseUuid(householdId), statuses, visitingProfilesOnly);
     var list = ShareListCursors.listOf(household);
     var page =
         profileSharingService.householdShares(
@@ -99,17 +99,17 @@ public class ProfileSharingResolver {
   }
 
   @DgsMutation
-  public OfferProfileSharePayload offerProfileShare(
-      @InputArgument OfferProfileShareInput input, DataFetchingEnvironment dfe) {
+  public RequestProfileSharePayload requestProfileShare(
+      @InputArgument RequestProfileShareInput input, DataFetchingEnvironment dfe) {
     return MutationPayloads.payload(
         profileSharingService
-            .offerProfileShare(
+            .requestProfileShare(
                 authorizationService.currentIdentity(),
                 Ids.parseUuid(input.profileId()),
                 presented(input.shareCode(), dfe))
             .map(this::details),
-        ShareErrors::toOfferError,
-        OfferProfileSharePayload::new);
+        ShareErrors::toRequestError,
+        RequestProfileSharePayload::new);
   }
 
   @DgsMutation
@@ -125,15 +125,15 @@ public class ProfileSharingResolver {
   }
 
   @DgsMutation
-  public RejectProfileSharePayload rejectProfileShare(
-      @InputArgument RejectProfileShareInput input) {
+  public DeclineProfileSharePayload declineProfileShare(
+      @InputArgument DeclineProfileShareInput input) {
     return MutationPayloads.payload(
         profileSharingService
-            .rejectProfileShare(
+            .declineProfileShare(
                 authorizationService.currentIdentity(), Ids.parseUuid(input.shareId()))
             .map(this::details),
-        ShareErrors::toRejectError,
-        RejectProfileSharePayload::new);
+        ShareErrors::toDeclineError,
+        DeclineProfileSharePayload::new);
   }
 
   @DgsMutation

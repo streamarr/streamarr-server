@@ -1,25 +1,28 @@
 # Profile sharing (ADR 0024 §Profile sharing; ADR 0026 shapes).
 
 enum ProfileShareStatus {
-    "Offered and awaiting the target Household's decision."
+    "A share request that waits for the target Household's answer."
     PENDING
     "The Profile is available in the Household."
     ACTIVE
     "Declined by the target Household."
-    REJECTED
-    "Withdrawn by the offerer, or replaced by a newer offer."
+    DECLINED
+    """
+    The Account that sent the share request, the Account whose own unrestricted Personal Profile it
+    would share, or a ServerAdmin canceled it, or a newer share request replaced it.
+    """
     CANCELED
     "Timed out before a decision."
     EXPIRED
-    "Withdrawn by the system because the offer could no longer stand, as when its offerer lost authority or its Profile was transferred; invalidationReason says why."
+    "The server withdrew the share request because its Profile, its Household or the Account that sent it could no longer carry it, for example when the Profile was transferred; invalidationReason says why."
     INVALIDATED
     "Ended after being active."
     ENDED
 }
 
 """
-A Profile's share into a Household (ADR 0024 §Profile sharing): an offer while PENDING, and the
-Profile available there while ACTIVE.
+A Profile's share into a Household (ADR 0024 §Profile sharing): a share request while PENDING, and
+the Profile available there while ACTIVE.
 """
 type ProfileShare {
     id: ID!
@@ -30,48 +33,50 @@ type ProfileShare {
     expiresAt: String
     endedAt: String
     """
-    Why the system withdrew this offer; set only when status is INVALIDATED. Shown to the same
-    readers as household: the Profile's managers and ServerAdmins. Null for everyone else,
+    Why the server withdrew this share request; set only when status is INVALIDATED. Shown to the
+    same readers as household: the Profile's managers and ServerAdmins. Null for everyone else,
     including the target Household's HouseholdAdmins.
     """
     invalidationReason: String
     """
-    The Profile on offer or shared. Shown to the Profile's managers and to ServerAdmins at every
-    status. Shown to the target Household's HouseholdAdmins only while the offer is PENDING and not
-    past its expiresAt, or the share is ACTIVE: once it is over, they get null. Null for everyone
-    else.
+    The Profile that is shared, or that the share request asks to share. Shown to the Profile's
+    managers and to ServerAdmins at every status. Shown to the target Household's HouseholdAdmins
+    only while the share request is PENDING and not past its expiresAt, or the share is ACTIVE: once
+    it is over, they get null. Null for everyone else.
     """
     profile: ProfileSummary
     """
-    Whether the Profile is a visitor in the Household: it belongs to another Household. False for
-    the Household's own Profiles. It follows where the Profile belongs now, so it can change when
-    the Profile moves. Shown to the same readers as profile, and null for everyone else.
+    Whether the Profile is a visiting Profile in the Household: it belongs to another Household.
+    False for the Household's own Profiles. It follows where the Profile belongs now, so it can
+    change when the Profile moves. Shown to the same readers as profile, and null for everyone else.
     """
-    visitor: Boolean
+    visitingProfile: Boolean
     """
-    The display name of the Account that offered the Profile. Shown to ServerAdmins, and to the
-    target Household's HouseholdAdmins while the offer is PENDING and not past its expiresAt, or
-    the share is ACTIVE. Null for everyone else, for a share that is over unless the reader is a
-    ServerAdmin, for a share the system made, and once that Account is deleted.
+    The display name of the Account that sent the share request. Shown to ServerAdmins, and to the
+    target Household's HouseholdAdmins while the share request is PENDING and not past its
+    expiresAt, or the share is ACTIVE. Null for everyone else, for a share that is over unless the
+    reader is a ServerAdmin, for a share that the server made without a share request, and once that
+    Account is deleted.
     """
-    offeredByDisplayName: String
+    requestedByDisplayName: String
     """
-    Whether the requesting Account made this offer: true for the manager or ServerAdmin that
-    offered the Profile, false for every other reader, the Profile's other managers included, and
-    for a share the system made. Shown to the same readers as profile: the Profile's managers and
-    ServerAdmins at every status, and the target Household's HouseholdAdmins only while the offer
-    is PENDING and not past its expiresAt, or the share is ACTIVE. Null for everyone else, so once
-    the share is over that Household's side hears nothing about who was asking, even when it made
-    the offer itself. It tells the reader only whether it made the offer itself;
-    offeredByDisplayName names the Account that made it, to that field's readers. The Account that
-    made an offer may withdraw it while it is PENDING; cancelProfileShare says who else may.
+    Whether the reading Account sent this share request: true for the manager or ServerAdmin that
+    sent it, false for every other reader, the Profile's other managers included, and for a share
+    that the server made without a share request. Shown to the same readers as profile: the
+    Profile's managers and ServerAdmins at every status, and the target Household's HouseholdAdmins
+    only while the share request is PENDING and not past its expiresAt, or the share is ACTIVE. Null
+    for everyone else, so once the share is over that Household's side hears nothing about who
+    asked, even when it sent the share request itself. It tells the reader only whether it sent the
+    share request itself; requestedByDisplayName names the Account that sent it, to that field's
+    readers. The Account that sent a share request may cancel it while it is PENDING;
+    cancelProfileShare says who else may.
     """
-    offeredByReader: Boolean
+    requestedByReader: Boolean
     """
-    The Household the Profile is offered or shared to, at every status. Shown to the Profile's
-    managers and to ServerAdmins. Null for everyone else, including that Household's
-    HouseholdAdmins. The Account of a self-managed Personal Profile is one of its managers; the
-    Account of a supervised Personal Profile is not.
+    The Household that the share request was sent to, or that the Profile is shared with, at every
+    status. Shown to the Profile's managers and to ServerAdmins. Null for everyone else, including
+    that Household's HouseholdAdmins. The Account of a self-managed Personal Profile is one of its
+    managers; the Account of a supervised Personal Profile is not.
     """
     household: HouseholdSummary
 }
@@ -90,13 +95,14 @@ type ProfileSummary {
 
 extend type Subscription {
     """
-    A Profile share changed. A change arrives when a share is created or offered, accepted,
-    declined, canceled, invalidated or ended, when an offer expires, when a share starts or stops
-    being required by Account membership, when a share is deleted with its Profile or its
-    Household, and, for the Profile's shares into the Households it leaves and joins, when the
-    Profile moves to another Household, since whether it is a visitor there changes. An offer
-    whose time runs out arrives as EXPIRED about a minute after its expiresAt;
-    the share queries show it as EXPIRED from expiresAt on. A change that rolls back never arrives.
+    A Profile share changed. A change arrives when a share is created, when a share request is sent,
+    accepted, declined, canceled or withdrawn by the server, or expires, when a share ends, when a
+    share starts or stops being required by Account membership, when a share is deleted with its
+    Profile or its Household, and, for the Profile's shares into the Households it leaves and joins,
+    when the Profile moves to another Household, since whether it is a visiting Profile there
+    changes. A pending share request whose time runs out arrives as EXPIRED about a minute after its
+    expiresAt; the share queries show it as EXPIRED from expiresAt on. A change that rolls back
+    never arrives.
 
     Any signed-in session may subscribe, with or without a selected Profile. A device-bound session
     gets FORBIDDEN, and so does a disabled Account. A change reaches a subscriber only when the
@@ -107,17 +113,17 @@ extend type Subscription {
     authority stops receiving the share's changes, and a share never reaches someone the queries
     would not show it to. The share's fields are hidden from the same readers as in the queries.
 
-    The target Household's HouseholdAdmins follow a share while the offer is PENDING or the share
-    is ACTIVE. They also get the change that ends it: the offer declined, canceled, expired or
-    invalidated, or the share ended. That last change carries the share as that change left it,
-    taken when the change was made: its id, profileId, householdId and status, with
-    requiredByAccountMembership false and every other field null, so the client can take the share
-    out of its lists. It carries that status even when the share is deleted, with its Profile,
-    before the change is delivered. No change of that share reaches them after it, not even its
-    removal. ServerAdmins and the Profile's managers get every change.
-    A share deleted with its Profile reaches only those who may read its Household's shares, and
-    a share deleted with its Household reaches only those who may read its Profile's shares.
-    An operation whose Account may no longer follow share changes ends with FORBIDDEN.
+    The target Household's HouseholdAdmins follow a share while the share request is PENDING or the
+    share is ACTIVE. They also get the change that ends it: the share request was declined, canceled
+    or withdrawn by the server, or it expired, or the share ended. That last change carries the
+    share as that change left it, taken when the change was made: its id, profileId, householdId and
+    status, with requiredByAccountMembership false and every other field null, so the client can
+    take the share out of its lists. It carries that status even when the share is deleted, with its
+    Profile, before the change is delivered. No change of that share reaches them after it, not even
+    its removal. ServerAdmins and the Profile's managers get every change. A share deleted with its
+    Profile reaches only those who may read its Household's shares, and a share deleted with its
+    Household reaches only those who may read its Profile's shares. An operation whose Account may
+    no longer follow share changes ends with FORBIDDEN.
 
     To build current state, subscribe first, then query householdShares or profileShares, and
     apply each change by shareId. For each list the client shows, select householdSharesPlacement or
@@ -139,12 +145,12 @@ extend type Subscription {
 type ProfileShareChange {
     shareId: ID!
     """
-    The whole number of offers waiting for this Household's answer when the change is delivered,
-    excluding expired offers even before their stored status changes. Zero when the Household
-    does not exist or the subscriber may not list its shares. This is the same count as
-    HouseholdAdministration.pendingOfferCount, independent of which pages the client loaded.
+    How many share requests wait for this Household's answer when the change is delivered, without
+    the expired ones, even before the server stores that they expired. Zero when the Household does
+    not exist or the subscriber may not list its shares. This is the same count as
+    HouseholdAdministration.pendingShareRequestCount, independent of which pages the client loaded.
     """
-    pendingOfferCount(householdId: ID!): Int!
+    pendingShareRequestCount(householdId: ID!): Int!
     """
     The share as the server reads it on delivery, or RemovedProfileShare once the share no longer
     exists, as when it was deleted with its Profile or its Household. The change that ends a share
@@ -155,15 +161,15 @@ type ProfileShareChange {
     share: ChangedProfileShare
     """
     Where householdShares lists the share for this subscriber, in the Household the share is into,
-    with these statuses and visitorsOnly. Pass the arguments of the list the client shows. The
-    query and this placement read the list the same way, so the edge's cursor and orderKey are the
-    ones the query gives the share. RemovedFromList when that list does not hold the share for this
-    subscriber, including once the share is deleted. Null only when the server could not read the
-    list, and then the change has an error.
+    with these statuses and visitingProfilesOnly. Pass the arguments of the list the client shows.
+    The query and this placement read the list the same way, so the edge's cursor and orderKey are
+    the ones the query gives the share. RemovedFromList when that list does not hold the share for
+    this subscriber, including once the share is deleted. Null only when the server could not read
+    the list, and then the change has an error.
     """
     householdSharesPlacement(
         statuses: [ProfileShareStatus!]
-        visitorsOnly: Boolean
+        visitingProfilesOnly: Boolean
     ): ProfileSharePlacement
     """
     Where profileShares lists the share for this subscriber, among the shares of the share's
@@ -201,24 +207,24 @@ type ProfileShareEdge implements OrderedEdge {
     orderKey: String!
 }
 
-"The effects of offering this Profile to the Household."
+"What sharing this Profile with the Household would change."
 type ProfileSharePreview {
     wouldLock: Boolean!
     nameConflict: Boolean!
 }
 
-input OfferProfileShareInput {
+input RequestProfileShareInput {
     profileId: ID!
-    "The share code the target Household gave out. It names the Household, and the offer spends it."
+    "The share code the target Household gave out. It names the Household, and the share request spends it."
     shareCode: String!
 }
 
-type OfferProfileSharePayload {
+type RequestProfileSharePayload {
     share: ProfileShare
-    userErrors: [OfferProfileShareError!]!
+    userErrors: [RequestProfileShareError!]!
 }
 
-union OfferProfileShareError =
+union RequestProfileShareError =
     ProfileNotFoundError
   | ProfileManagersOnlyError
   | ShareCodeRefusedError
@@ -235,21 +241,21 @@ type AcceptProfileSharePayload {
 
 union AcceptProfileShareError =
     ShareNotFoundError
-  | ShareNotPendingError
-  | OfferInvalidatedError
+  | ShareRequestNotPendingError
+  | ShareRequestInvalidatedError
   | RestrictedProfileRequiresHouseholdAdminError
   | ShareNameConflictError
 
-input RejectProfileShareInput {
+input DeclineProfileShareInput {
     shareId: ID!
 }
 
-type RejectProfileSharePayload {
+type DeclineProfileSharePayload {
     share: ProfileShare
-    userErrors: [RejectProfileShareError!]!
+    userErrors: [DeclineProfileShareError!]!
 }
 
-union RejectProfileShareError = ShareNotFoundError | ShareNotPendingError
+union DeclineProfileShareError = ShareNotFoundError | ShareRequestNotPendingError
 
 input CancelProfileShareInput {
     shareId: ID!
@@ -260,7 +266,7 @@ type CancelProfileSharePayload {
     userErrors: [CancelProfileShareError!]!
 }
 
-union CancelProfileShareError = ShareNotFoundError | ShareNotPendingError
+union CancelProfileShareError = ShareNotFoundError | ShareRequestNotPendingError
 
 input EndProfileShareInput {
     shareId: ID!

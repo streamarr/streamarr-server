@@ -140,17 +140,26 @@ class BufPublicationWorkflowTest {
 
   @Test
   @DisplayName(
-      "Should apply buf's WIRE_JSON rules except FIELD_SAME_ONEOF when comparing the Protobuf"
-          + " contract with its base")
-  void shouldApplyBufsWireJsonRulesExceptFieldSameOneofWhenComparingTheProtobufContractWithItsBase()
-      throws Exception {
+      "Should apply buf's WIRE_JSON rules except FIELD_SAME_ONEOF and one renamed share status when"
+          + " comparing the Protobuf contract with its base")
+  void
+      shouldApplyBufsWireJsonRulesExceptFieldSameOneofAndOneRenamedShareStatusWhenComparingTheProtobufContractWithItsBase()
+          throws Exception {
     try (var input = Files.newInputStream(Path.of("buf.yaml"))) {
       Map<String, Object> module = new Yaml().load(input);
 
       assertThat(module)
           .containsEntry(
               "breaking",
-              Map.of("use", List.of("WIRE_JSON"), "except", List.of("FIELD_SAME_ONEOF")));
+              Map.of(
+                  "use",
+                  List.of("WIRE_JSON"),
+                  "except",
+                  List.of("FIELD_SAME_ONEOF"),
+                  "ignore_only",
+                  Map.of(
+                      "ENUM_VALUE_SAME_NAME",
+                      List.of("src/main/protobuf/streamarr/profile/v1/profile_event.proto"))));
     }
   }
 

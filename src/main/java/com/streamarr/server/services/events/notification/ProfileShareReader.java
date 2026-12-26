@@ -4,7 +4,10 @@ package com.streamarr.server.services.events.notification;
 public enum ProfileShareReader {
   /** The Account whose own Profile is shared. */
   PROFILE_ACCOUNT,
-  /** An Account that shares the Profile for somebody else: a ProfileManager or a ServerAdmin. */
+  /**
+   * A ProfileManager of the Profile, or the ServerAdmin that sent the share request, when the
+   * Profile is not that Account's own.
+   */
   PROFILE_MANAGER,
   /** A HouseholdAdmin of the Household that the Profile is shared with. */
   HOUSEHOLD_ADMIN

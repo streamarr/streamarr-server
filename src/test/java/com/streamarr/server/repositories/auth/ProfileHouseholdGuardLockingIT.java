@@ -72,8 +72,10 @@ class ProfileHouseholdGuardLockingIT extends AbstractIntegrationTest {
   }
 
   @Test
-  @DisplayName("Should exclusively lock an explicit reoffer Household when a Profile transitions")
-  void shouldExclusivelyLockExplicitReofferHouseholdWhenProfileTransitions() throws Exception {
+  @DisplayName(
+      "Should exclusively lock an explicit Household to request again when a Profile transitions")
+  void shouldExclusivelyLockExplicitHouseholdToRequestAgainWhenProfileTransitions()
+      throws Exception {
     var source = identity(authTestSupport.createAdminIdentity());
     var target = identity(authTestSupport.createIdentity());
 
@@ -132,13 +134,13 @@ class ProfileHouseholdGuardLockingIT extends AbstractIntegrationTest {
             .build());
   }
 
-  private void pendingShare(UUID profileId, UUID householdId, UUID offererAccountId) {
+  private void pendingShare(UUID profileId, UUID householdId, UUID requesterAccountId) {
     saveShare(
         ProfileHouseholdShare.builder()
             .profileId(profileId)
             .householdId(householdId)
             .status(ProfileShareStatus.PENDING)
-            .offeredByAccountId(offererAccountId)
+            .requestedByAccountId(requesterAccountId)
             .expiresAt(Instant.now().plus(Duration.ofDays(7)))
             .build());
   }

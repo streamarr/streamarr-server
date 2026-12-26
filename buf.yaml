@@ -10,3 +10,9 @@ breaking:
     - WIRE_JSON
   except:
     - FIELD_SAME_ONEOF
+  # SHARE_STATUS_REJECTED became SHARE_STATUS_DECLINED with the same number. Only server instances
+  # exchange this file's messages, in binary form, which carries the number and not the name. buf
+  # compares with main, so remove this exception once main has the new name.
+  ignore_only:
+    ENUM_VALUE_SAME_NAME:
+      - src/main/protobuf/streamarr/profile/v1/profile_event.proto

@@ -32,36 +32,38 @@ class NotificationDismissals {
   private final ApplicationEventPublisher events;
 
   /**
-   * The Account was demoted or moved away, so its unresolved requests about offers still pending
-   * into the Household go. Its news and resolved requests stay, and so does a request whose offer's
-   * time has run out, which reads as history.
+   * The Account was demoted or moved away, so its unresolved Notification requests about share
+   * requests that still wait for the Household go. Its news and resolved requests stay, and so does
+   * a Notification request whose share request's time has run out, which reads as history.
    */
   void householdAdminRoleLost(UUID accountId, UUID householdId, Instant now) {
-    dismissWaitingRequestsAboutOffersInto(householdId, accountId, now);
+    dismissWaitingShareRequestNotificationsInto(householdId, accountId, now);
   }
 
   /**
-   * The Account moved out of the Household. A HouseholdAdmin's waiting requests about the offers
-   * still pending into it go as on a demotion; a HouseholdMember was told none, so the role that it
-   * held there needs no reading.
+   * The Account moved out of the Household. A HouseholdAdmin's waiting Notification requests about
+   * the share requests that still wait for it go as on a demotion; a HouseholdMember was told none,
+   * so the role that it held there needs no reading.
    */
   void accountLeftHousehold(UUID accountId, UUID householdId, Instant now) {
-    dismissWaitingRequestsAboutOffersInto(householdId, accountId, now);
+    dismissWaitingShareRequestNotificationsInto(householdId, accountId, now);
   }
 
-  private void dismissWaitingRequestsAboutOffersInto(
+  private void dismissWaitingShareRequestNotificationsInto(
       UUID householdId, UUID accountId, Instant now) {
-    var offers = shareRepository.findPendingOfferIdsInto(householdId, now);
-    if (offers.isEmpty()) {
+    var shareRequests = shareRepository.findPendingShareRequestIdsInto(householdId, now);
+    if (shareRequests.isEmpty()) {
       return;
     }
 
     dismiss(
         DismissalSelector.bySubject(
-                offers.stream().map(SubjectReference::profileShare).collect(Collectors.toSet()))
+                shareRequests.stream()
+                    .map(SubjectReference::profileShare)
+                    .collect(Collectors.toSet()))
             .recipient(Optional.of(RecipientReference.account(accountId)))
-            .kinds(Set.of(SharingNotificationKinds.PROFILE_SHARE_OFFERED))
-            .form(Optional.of(DismissalSelector.DismissedForm.WAITING_REQUESTS))
+            .kinds(Set.of(SharingNotificationKinds.PROFILE_SHARE_REQUESTED))
+            .form(Optional.of(DismissalSelector.DismissedForm.UNRESOLVED_REQUESTS))
             .build());
   }
 

@@ -48,13 +48,13 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.transaction.support.TransactionTemplate;
 
 /**
- * An offer holds the target Household's HouseholdAdmins {@code FOR SHARE} until it commits, and a
- * demotion changes the role before it dismisses the Account's waiting requests (ADR 0063
- * §Dismissal), so a demoted Account keeps no waiting request, whichever commits first.
+ * A share request holds the target Household's HouseholdAdmins {@code FOR SHARE} until it commits,
+ * and a demotion changes the role before it dismisses the Account's waiting Notification requests
+ * (ADR 0063 §Dismissal), so a demoted Account keeps none, whichever commits first.
  */
 @Tag("IntegrationTest")
-@DisplayName("Offer Demotion Race Integration Tests")
-class OfferDemotionRaceIT extends AbstractIntegrationTest {
+@DisplayName("Share Request Demotion Race Integration Tests")
+class ShareRequestDemotionRaceIT extends AbstractIntegrationTest {
 
   private static final String ANY_STATEMENT = "%";
 
@@ -104,7 +104,7 @@ class OfferDemotionRaceIT extends AbstractIntegrationTest {
 
   @AfterEach
   void tearDown() {
-    rows.deleteOf(identities.stream().map(OfferDemotionRaceIT::accountOf).toList());
+    rows.deleteOf(identities.stream().map(ShareRequestDemotionRaceIT::accountOf).toList());
     identities.reversed().forEach(authTestSupport::deleteIdentity);
     if (householdRepository.existsById(lakeside.getId())) {
       householdRepository.deleteById(lakeside.getId());
@@ -113,12 +113,13 @@ class OfferDemotionRaceIT extends AbstractIntegrationTest {
 
   /**
    * The demotion changes the role and then parks on a share code that the demoted Account issued,
-   * which it invalidates before it commits; the offer then reads the HouseholdAdmins and waits
-   * behind the changed row, so it reads the role the demotion commits.
+   * which it invalidates before it commits; the share request then reads the HouseholdAdmins and
+   * waits behind the changed row, so it reads the role the demotion commits.
    */
   @Test
-  @DisplayName("Should leave no waiting request when the demotion commits first")
-  void shouldLeaveNoWaitingRequestWhenTheDemotionCommitsFirst() throws Exception {
+  @DisplayName(
+      "Should leave the demoted Account no waiting request when the demotion commits first")
+  void shouldLeaveTheDemotedAccountNoWaitingRequestWhenTheDemotionCommitsFirst() throws Exception {
     var kai = steps.profileManagedBy("Kai", sam, sam);
     authTestSupport.shareCodeFor(riversideAdmin);
     var codesOfTheDemoted =
@@ -129,34 +130,37 @@ class OfferDemotionRaceIT extends AbstractIntegrationTest {
             .rowId(riversideAdmin.account().getId())
             .build();
 
-    ProfileHouseholdShare offer;
+    ProfileHouseholdShare shareRequest;
     try (var executor = TestFixtureWork.newExecutorRunningAsTestFixtureActor();
         var codes = lockRow(codesOfTheDemoted)) {
       var demotion = executor.submit(() -> demote(riversideAdmin));
       awaitWaitersBehind(jdbcTemplate, codes.backendPid(), 1);
-      var offering = executor.submit(() -> steps.offer(sam, kai, riverside));
+      var requesting = executor.submit(() -> steps.requestShare(sam, kai, riverside));
       await()
           .atMost(Duration.ofSeconds(10))
           .until(() -> waitersBehind(jdbcTemplate, codes.backendPid(), ANY_STATEMENT) == 2);
-      assertThat(offering.isDone()).isFalse();
+      assertThat(requesting.isDone()).isFalse();
 
       codes.release();
       demotion.get(10, TimeUnit.SECONDS);
-      offer = offering.get(10, TimeUnit.SECONDS);
+      shareRequest = requesting.get(10, TimeUnit.SECONDS);
     }
 
-    assertThat(waitingRequests(offer, riversideAdmin)).isEmpty();
-    assertThat(waitingRequests(offer, riverside)).hasSize(1);
+    assertThat(waitingRequests(shareRequest, riversideAdmin)).isEmpty();
+    assertThat(waitingRequests(shareRequest, riverside)).hasSize(1);
   }
 
   /**
    * The test holds the HouseholdAdmin's row {@code FOR SHARE}, so the demotion waits to change the
-   * role while the offer, whose read is also {@code FOR SHARE}, tells the Account and commits; the
-   * demotion's dismissal then finds the new request.
+   * role while the share request, whose read is also {@code FOR SHARE}, tells the Account and
+   * commits; the demotion's dismissal then finds the new Notification request.
    */
   @Test
-  @DisplayName("Should leave no waiting request when the offer commits first")
-  void shouldLeaveNoWaitingRequestWhenTheOfferCommitsFirst() throws Exception {
+  @DisplayName(
+      "Should leave the demoted Account no waiting Notification request when the share request"
+          + " commits first")
+  void shouldLeaveTheDemotedAccountNoWaitingNotificationRequestWhenTheShareRequestCommitsFirst()
+      throws Exception {
     var kai = steps.profileManagedBy("Kai", sam, sam);
     var rowOfTheDemoted =
         RowLockTarget.builder()
@@ -166,31 +170,34 @@ class OfferDemotionRaceIT extends AbstractIntegrationTest {
             .shared(true)
             .build();
 
-    ProfileHouseholdShare offer;
+    ProfileHouseholdShare shareRequest;
     try (var executor = TestFixtureWork.newExecutorRunningAsTestFixtureActor();
         var row = lockRow(rowOfTheDemoted)) {
       var demotion = executor.submit(() -> demote(riversideAdmin));
       awaitWaitersBehind(jdbcTemplate, row.backendPid(), 1);
-      offer = executor.submit(() -> steps.offer(sam, kai, riverside)).get(10, TimeUnit.SECONDS);
-      assertThat(waitingRequests(offer, riversideAdmin)).hasSize(1);
+      shareRequest =
+          executor.submit(() -> steps.requestShare(sam, kai, riverside)).get(10, TimeUnit.SECONDS);
+      assertThat(waitingRequests(shareRequest, riversideAdmin)).hasSize(1);
 
       row.release();
       demotion.get(10, TimeUnit.SECONDS);
     }
 
-    assertThat(waitingRequests(offer, riversideAdmin)).isEmpty();
-    assertThat(waitingRequests(offer, riverside)).hasSize(1);
+    assertThat(waitingRequests(shareRequest, riversideAdmin)).isEmpty();
+    assertThat(waitingRequests(shareRequest, riverside)).hasSize(1);
   }
 
   /**
-   * The offer spends a code that the demoted Account issued and waits on the target Household's
-   * row; the demotion then changes the role and invalidates the Account's codes. An offer that held
-   * the code and then waited for the Account would deadlock with it.
+   * The share request spends a code that the demoted Account issued and waits on the target
+   * Household's row; the demotion then changes the role and invalidates the Account's codes. A
+   * share request that held the code and then waited for the Account would deadlock with it.
    */
   @Test
   @DisplayName(
-      "Should leave no waiting request when the offer spent the demoted Account's own code")
-  void shouldLeaveNoWaitingRequestWhenTheOfferSpentTheDemotedAccountsOwnCode() throws Exception {
+      "Should leave the demoted Account no waiting Notification request when the share request spent"
+          + " its own code")
+  void shouldLeaveTheDemotedAccountNoWaitingNotificationRequestWhenTheShareRequestSpentItsOwnCode()
+      throws Exception {
     var kai = steps.profileManagedBy("Kai", sam, sam);
     var code = authTestSupport.shareCodeFor(riversideAdmin);
     var targetHousehold =
@@ -200,31 +207,31 @@ class OfferDemotionRaceIT extends AbstractIntegrationTest {
             .rowId(riverside.household().getId())
             .build();
 
-    ProfileHouseholdShare offer;
+    ProfileHouseholdShare shareRequest;
     try (var executor = TestFixtureWork.newExecutorRunningAsTestFixtureActor();
         var household = lockRow(targetHousehold)) {
-      var offering = executor.submit(() -> offer(kai, code));
+      var requesting = executor.submit(() -> requestShare(kai, code));
       awaitWaitersBehind(jdbcTemplate, household.backendPid(), 1);
       var demotion = executor.submit(() -> demote(riversideAdmin));
       awaitWaitersBehind(jdbcTemplate, household.backendPid(), 2);
 
       household.release();
-      offer = offering.get(10, TimeUnit.SECONDS);
+      shareRequest = requesting.get(10, TimeUnit.SECONDS);
       demotion.get(10, TimeUnit.SECONDS);
     }
 
-    assertThat(waitingRequests(offer, riversideAdmin)).isEmpty();
-    assertThat(waitingRequests(offer, riverside)).hasSize(1);
+    assertThat(waitingRequests(shareRequest, riversideAdmin)).isEmpty();
+    assertThat(waitingRequests(shareRequest, riverside)).hasSize(1);
   }
 
   /**
    * The disable holds the issuer's Account and waits on the issuer's session, before it invalidates
-   * the issuer's codes. An offer that held the code while it waits for the Account would deadlock
-   * with it.
+   * the issuer's codes. A share request that held the code while it waits for the Account would
+   * deadlock with it.
    */
   @Test
-  @DisplayName("Should refuse the offer when the issuer of its code is disabled first")
-  void shouldRefuseTheOfferWhenTheIssuerOfItsCodeIsDisabledFirst() throws Exception {
+  @DisplayName("Should refuse the share request when the issuer of its code is disabled first")
+  void shouldRefuseTheShareRequestWhenTheIssuerOfItsCodeIsDisabledFirst() throws Exception {
     var kai = steps.profileManagedBy("Kai", sam, sam);
     var code = authTestSupport.shareCodeFor(riversideAdmin);
     var sessionOfTheIssuer =
@@ -235,34 +242,35 @@ class OfferDemotionRaceIT extends AbstractIntegrationTest {
             .build();
 
     Outcome<?, ?> disabled;
-    Outcome<ProfileHouseholdShare, ShareRejections.Offer> offered;
+    Outcome<ProfileHouseholdShare, ShareRejections.Request> requested;
     try (var executor = TestFixtureWork.newExecutorRunningAsTestFixtureActor();
         var session = lockRow(sessionOfTheIssuer)) {
       var disabling = executor.submit(() -> disable(riversideAdmin));
       awaitWaitersBehind(jdbcTemplate, session.backendPid(), 1);
-      var offering = executor.submit(() -> tryOffer(kai, code));
+      var requesting = executor.submit(() -> tryRequestShare(kai, code));
       awaitWaitersBehind(jdbcTemplate, session.backendPid(), 2);
 
       session.release();
       disabled = disabling.get(10, TimeUnit.SECONDS);
-      offered = offering.get(10, TimeUnit.SECONDS);
+      requested = requesting.get(10, TimeUnit.SECONDS);
     }
 
     assertThat(disabled).isInstanceOf(Outcome.Accepted.class);
-    assertThat(offered).isEqualTo(Outcome.rejected(new ShareCodeRejections.ShareCodeRefused()));
+    assertThat(requested).isEqualTo(Outcome.rejected(new ShareCodeRejections.ShareCodeRefused()));
   }
 
   /**
    * The Account's move makes it Lakeside's HouseholdAdmin and waits on its old membership. The
-   * test's SHARE lock on the Account table holds the demotion's write behind the move, so the offer
-   * tells the Account and commits before the demotion changes the role, now in Lakeside.
+   * test's SHARE lock on the Account table holds the demotion's write behind the move, so the share
+   * request tells the Account and commits before the demotion changes the role, now in Lakeside.
    */
   @Test
   @DisplayName(
-      "Should leave no waiting request when the Account moved and was told of an offer after the"
-          + " demotion read it")
-  void shouldLeaveNoWaitingRequestWhenTheAccountMovedAndWasToldOfAnOfferAfterTheDemotionReadIt()
-      throws Exception {
+      "Should leave the demoted Account no waiting Notification request when it moved and was told"
+          + " of a share request after the demotion read it")
+  void
+      shouldLeaveTheDemotedAccountNoWaitingNotificationRequestWhenItMovedAndWasToldOfAShareRequestAfterTheDemotionReadIt()
+          throws Exception {
     var kai = steps.profileManagedBy("Kai", sam, sam);
     var code = authTestSupport.shareCodeFor(serverAdmin, lakeside.getId());
     var membership =
@@ -279,7 +287,7 @@ class OfferDemotionRaceIT extends AbstractIntegrationTest {
             .rowId(membership.getId())
             .build();
 
-    ProfileHouseholdShare offer;
+    ProfileHouseholdShare shareRequest;
     TestIdentity lakesideAdmin;
     try (var executor = TestFixtureWork.newExecutorRunningAsTestFixtureActor();
         var accountTable = dataSource.getConnection();
@@ -297,8 +305,8 @@ class OfferDemotionRaceIT extends AbstractIntegrationTest {
       move.get(10, TimeUnit.SECONDS);
       accountWritesHeld.get(10, TimeUnit.SECONDS);
       awaitWaitersBehind(jdbcTemplate, backendPid(accountTable), 1);
-      offer = executor.submit(() -> offer(kai, code)).get(10, TimeUnit.SECONDS);
-      assertThat(waitingRequests(offer, riversideAdmin)).hasSize(1);
+      shareRequest = executor.submit(() -> requestShare(kai, code)).get(10, TimeUnit.SECONDS);
+      assertThat(waitingRequests(shareRequest, riversideAdmin)).hasSize(1);
       assertThat(demotion.isDone()).isFalse();
 
       accountTable.rollback();
@@ -308,23 +316,23 @@ class OfferDemotionRaceIT extends AbstractIntegrationTest {
     var demoted = userAccountRepository.findById(riversideAdmin.account().getId()).orElseThrow();
     assertThat(demoted.getHouseholdId()).isEqualTo(lakeside.getId());
     assertThat(demoted.getHouseholdRole()).isEqualTo(HouseholdRole.MEMBER);
-    assertThat(waitingRequests(offer, riversideAdmin)).isEmpty();
-    assertThat(waitingRequests(offer, lakesideAdmin)).hasSize(1);
+    assertThat(waitingRequests(shareRequest, riversideAdmin)).isEmpty();
+    assertThat(waitingRequests(shareRequest, lakesideAdmin)).hasSize(1);
   }
 
-  /** Sam offers the Profile with the code, to the Household the code is for. */
-  private ProfileHouseholdShare offer(Profile profile, String code) {
-    return tryOffer(profile, code)
+  /** Sam sends a share request for the Profile to the Household the code is for. */
+  private ProfileHouseholdShare requestShare(Profile profile, String code) {
+    return tryRequestShare(profile, code)
         .fold(
             share -> share,
             rejection -> {
-              throw new IllegalStateException("The offer was refused: " + rejection);
+              throw new IllegalStateException("The share request was refused: " + rejection);
             });
   }
 
-  private Outcome<ProfileHouseholdShare, ShareRejections.Offer> tryOffer(
+  private Outcome<ProfileHouseholdShare, ShareRejections.Request> tryRequestShare(
       Profile profile, String code) {
-    return sharing.offerProfileShare(
+    return sharing.requestProfileShare(
         authTestSupport.identityOf(sam),
         profile.getId(),
         ShareCodeCommand.builder().code(code).ipAddress(ShareSteps.IP_ADDRESS).build());
@@ -335,7 +343,7 @@ class OfferDemotionRaceIT extends AbstractIntegrationTest {
         authTestSupport.freshIdentityOf(serverAdmin), account.account().getId());
   }
 
-  /** A ServerAdmin moves the Account to Lakeside; it keeps a visitor share where it was. */
+  /** A ServerAdmin moves the Account to Lakeside; it stays a visitor where it was. */
   private Outcome<?, ?> moveToLakeside(TestIdentity account) {
     var outcome =
         accountLifecycle.transferAccount(
@@ -380,12 +388,12 @@ class OfferDemotionRaceIT extends AbstractIntegrationTest {
     return outcome;
   }
 
-  /** The recipient's requests about the offer that no event has resolved. */
+  /** The recipient's Notification requests about the share request that no event has resolved. */
   private List<StoredNotificationRows.Row> waitingRequests(
-      ProfileHouseholdShare offer, TestIdentity recipient) {
-    return rows.about(SubjectReference.profileShare(offer.getId())).stream()
+      ProfileHouseholdShare shareRequest, TestIdentity recipient) {
+    return rows.about(SubjectReference.profileShare(shareRequest.getId())).stream()
         .filter(row -> row.recipient().equals(accountOf(recipient)))
-        .filter(row -> row.kind().equals(SharingNotificationKinds.PROFILE_SHARE_OFFERED.name()))
+        .filter(row -> row.kind().equals(SharingNotificationKinds.PROFILE_SHARE_REQUESTED.name()))
         .filter(row -> row.resolution().isEmpty())
         .toList();
   }

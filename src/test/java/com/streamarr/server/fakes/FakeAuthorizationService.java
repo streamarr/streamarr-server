@@ -133,7 +133,7 @@ public final class FakeAuthorizationService implements AuthorizationService {
         .collect(Collectors.toSet());
   }
 
-  /** Answers stored-proposal re-decisions for the given offerer instead of the unit rule. */
+  /** Answers stored-proposal re-decisions for the given requester instead of the unit rule. */
   public FakeAuthorizationService decideForAccountWith(
       Function<UUID, Decision<AuthorizationUnit>> rule) {
     storedProposalRule = rule;

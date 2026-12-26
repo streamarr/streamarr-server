@@ -262,7 +262,7 @@ class NotificationDismissalsIT extends AbstractIntegrationTest {
   void shouldDismissTheNotificationsAboutTheErasedPersonalProfileWhenItsAccountIsDeleted() {
     var brook = track(authTestSupport.createHouseholdMemberIdentity(sam));
     var personal = SubjectReference.profile(brook.profile().getId());
-    var offer = steps.offer(brook, brook.profile(), theo);
+    var shareRequest = steps.requestShare(brook, brook.profile(), theo);
     tell(
         ProfileManagementNotificationKinds.PROFILE_MANAGEMENT_REMOVED,
         personal,
@@ -272,23 +272,24 @@ class NotificationDismissalsIT extends AbstractIntegrationTest {
 
     assertThat(outcome).isInstanceOf(Outcome.Accepted.class);
     assertThat(rows.about(personal)).isEmpty();
-    assertThat(rows.about(SubjectReference.profileShare(offer.getId()))).isEmpty();
+    assertThat(rows.about(SubjectReference.profileShare(shareRequest.getId()))).isEmpty();
     assertThat(rows.of(accountOf(theo))).isEmpty();
   }
 
   @Test
   @DisplayName(
-      "Should keep the Notifications about a share when the Account that made the offer is"
+      "Should keep the Notifications about a share when the Account that sent the share request is"
           + " deleted")
-  void shouldKeepTheNotificationsAboutAShareWhenTheAccountThatMadeTheOfferIsDeleted() {
+  void shouldKeepTheNotificationsAboutAShareWhenTheAccountThatSentTheShareRequestIsDeleted() {
     var brook = track(authTestSupport.createHouseholdMemberIdentity(sam));
-    var offer = steps.offer(brook, steps.profileManagedBy("Kai", sam, sam, brook), theo);
+    var shareRequest =
+        steps.requestShare(brook, steps.profileManagedBy("Kai", sam, sam, brook), theo);
 
     var outcome =
         accountLifecycle.deleteMyAccount(authTestSupport.freshIdentityOf(brook), "DELETE");
 
     assertThat(outcome).isInstanceOf(Outcome.Accepted.class);
-    assertThat(rows.about(SubjectReference.profileShare(offer.getId())))
+    assertThat(rows.about(SubjectReference.profileShare(shareRequest.getId())))
         .singleElement()
         .satisfies(request -> {
           assertThat(request.recipient()).isEqualTo(accountOf(theo));
@@ -366,8 +367,8 @@ class NotificationDismissalsIT extends AbstractIntegrationTest {
   @ParameterizedTest
   @EnumSource(InvitationParty.class)
   @DisplayName(
-      "Should delete only the deleted Account's own Notifications when the invitee or the inviter is"
-          + " deleted")
+      "Should delete only the deleted Account's own Notifications when the invitee or the inviter"
+          + " is deleted")
   void shouldDeleteOnlyTheDeletedAccountsOwnNotificationsWhenTheInviteeOrTheInviterIsDeleted(
       InvitationParty party) {
     var brook = track(authTestSupport.createHouseholdMemberIdentity(sam));
@@ -482,7 +483,7 @@ class NotificationDismissalsIT extends AbstractIntegrationTest {
     return invitationId;
   }
 
-  /** Tells the recipients that an offer of Kai, the share, was accepted. */
+  /** Tells the recipients that a share request for Kai, the share, was accepted. */
   private void tellAnswer(SubjectReference share, TestIdentity... recipients) {
     publish(
         TellNotificationEvent.builder()

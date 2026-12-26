@@ -27,8 +27,8 @@ import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
- * Names the Profile, offerer and Household of the shares one reader sees, each only to readers who
- * may already know it. Each side is decided for the whole batch at once, the side with fewer
+ * Names the Profile, requester and Household of the shares one reader sees, each only to readers
+ * who may already know it. Each side is decided for the whole batch at once, the side with fewer
  * distinct values first, so a page needs the same number of reads whatever it holds.
  */
 @Service
@@ -43,72 +43,74 @@ public class ProfileSharePartiesService {
   private final Clock clock;
 
   /**
-   * The Profile on each share, and whether it is a visitor in the share's Household, for the
-   * offering side at every status: the Profile's managers and ServerAdmins. The target Household's
-   * HouseholdAdmins see it only while the offer is pending or the share is active.
+   * The Profile on each share, and whether it is a visiting Profile in the share's Household, for
+   * the Profile's side at every status: its managers and ServerAdmins. The target Household's
+   * HouseholdAdmins see it only while the share request is pending or the share is active.
    */
   @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
-  public Map<ShareReference, SharedProfile> profiles(
+  public Map<ShareReference, ShareProfile> profiles(
       AuthenticatedIdentity reader, Set<ShareReference> shares) {
-    var targetSide = targetSide(shares);
+    var householdSide = householdSide(shares);
     var existing = profilesById(shares);
     var authority = new BatchAuthority(reader, shares, existing.keySet());
     var shown =
         authority.shownByEitherSide(
             shares.stream().filter(share -> existing.containsKey(share.profileId())).toList(),
-            targetSide);
+            householdSide);
     var personal = personalProfileIds(shown);
 
-    var profiles = new HashMap<ShareReference, SharedProfile>();
+    var profiles = new HashMap<ShareReference, ShareProfile>();
     shown.forEach(share -> {
       var profile = existing.get(share.profileId());
       profiles.put(
           share,
-          SharedProfile.builder()
+          ShareProfile.builder()
               .profile(profile)
               .personalProfile(personal.contains(share.profileId()))
-              .visitor(!share.householdId().equals(profile.getHouseholdId()))
+              .visitingProfile(!share.householdId().equals(profile.getHouseholdId()))
               .build());
     });
     return profiles;
   }
 
   /**
-   * The display name of the Account that offered each share, for the target Household's
-   * HouseholdAdmins while the offer is pending or the share is active, and for ServerAdmins at
-   * every status. A share the system made, or whose offering Account is deleted, names nobody.
+   * The display name of the Account that requested each share, for the target Household's
+   * HouseholdAdmins while the share is pending or active, and for ServerAdmins at every status. A
+   * share that the server made without a share request, or whose requester is gone, names nobody.
    */
   @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
-  public Map<ShareReference, String> offererNames(
+  public Map<ShareReference, String> requesterNames(
       AuthenticatedIdentity reader, Set<ShareReference> shares) {
-    var targetSide = targetSide(shares);
-    // The offerer's name is decided on the target side alone, so no Profile is consulted.
+    var householdSide = householdSide(shares);
+    // The requester's name is decided on the Household's side alone, so no Profile is consulted.
     var authority = new BatchAuthority(reader, shares, Set.of());
     var shown =
         authority.shownBy(
-            shares.stream().filter(share -> share.offeredBy().isPresent()).toList(), targetSide);
-    var offererIds =
-        shown.stream().flatMap(share -> share.offeredBy().stream()).collect(Collectors.toSet());
+            shares.stream().filter(share -> share.requestedBy().isPresent()).toList(),
+            householdSide);
+    var requesterIds =
+        shown.stream().flatMap(share -> share.requestedBy().stream()).collect(Collectors.toSet());
     var names =
-        userAccountRepository.findAllById(offererIds).stream()
+        userAccountRepository.findAllById(requesterIds).stream()
             .collect(Collectors.toMap(UserAccount::getId, UserAccount::getDisplayName));
 
-    var offerers = new HashMap<ShareReference, String>();
-    shown.forEach(
-        share -> share.offeredBy().map(names::get).ifPresent(name -> offerers.put(share, name)));
-    return offerers;
+    var requesters = new HashMap<ShareReference, String>();
+    shown.forEach(share ->
+        share.requestedBy().map(names::get).ifPresent(name -> requesters.put(share, name)));
+    return requesters;
   }
 
   /**
-   * The Household each share is into, for the offering side: the Profile's managers and
-   * ServerAdmins. The Account of a supervised Personal Profile is not one of its managers, and
-   * administering the Household is not enough.
+   * The Household each share is into, for the Profile's side: its managers and ServerAdmins. The
+   * Account of a supervised Personal Profile is not one of its managers, and administering the
+   * Household is not enough.
    */
   @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
   public Map<ShareReference, Household> households(
       AuthenticatedIdentity reader, Set<ShareReference> shares) {
     var authority = new BatchAuthority(reader, shares, profilesById(shares).keySet());
-    var shown = authority.shownByEitherSide(shares, ProfileSharePartiesService::historySide);
+    var shown =
+        authority.shownByEitherSide(shares, ProfileSharePartiesService::householdHistoryReaders);
     var loaded =
         householdRepository.findAllById(distinct(shown, ShareReference::householdId)).stream()
             .collect(Collectors.toMap(Household::getId, Function.identity()));
@@ -123,7 +125,7 @@ public class ProfileSharePartiesService {
   // A share can end after its page was read and before its parties load, so its status is read
   // again here, in the same snapshot as the parties. Once it is over, only a reader of the
   // Household's share history still sees them.
-  private Function<ShareReference, Optional<Intent.UnitIntent>> targetSide(
+  private Function<ShareReference, Optional<Intent.UnitIntent>> householdSide(
       Set<ShareReference> shares) {
     var now = clock.instant();
     var live =
@@ -134,10 +136,10 @@ public class ProfileSharePartiesService {
     return share ->
         live.contains(share.shareId())
             ? Optional.of(new Intent.ViewHouseholdAdministration(share.householdId()))
-            : historySide(share);
+            : householdHistoryReaders(share);
   }
 
-  private static Optional<Intent.UnitIntent> historySide(ShareReference share) {
+  private static Optional<Intent.UnitIntent> householdHistoryReaders(ShareReference share) {
     return Optional.of(new Intent.ViewHouseholdShareHistory(share.householdId()));
   }
 
@@ -211,7 +213,7 @@ public class ProfileSharePartiesService {
     private Optional<Intent.UnitIntent> profileSide(ShareReference share) {
       return Optional.of(share.profileId())
           .filter(existingProfiles::contains)
-          .map(Intent.ViewProfileShareHouseholds::new);
+          .map(Intent.ViewProfileShares::new);
     }
   }
 }

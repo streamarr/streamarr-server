@@ -7,7 +7,7 @@ where it is available, and ServerAdmins.
 type ProfileAdministration {
     "The Profile's id."
     id: ID!
-    "The Profile's name, unique among the Profiles of its Household."
+    "The Profile's name. No two Profiles that are available in one Household have the same name."
     name: String!
     "Whether the Profile is an Adult or a Kid."
     kind: ProfileKind!
@@ -22,11 +22,11 @@ type ProfileAdministration {
     """
     The Household the Profile belongs to, for the Profile's managers, for ServerAdmins and for the
     Accounts of that Household. Null for a HouseholdAdmin of a Household the Profile only visits:
-    where a visitor comes from is not that Household's business.
+    where a visiting Profile comes from is not that Household's business.
     """
     household: HouseholdSummary
     "Whether the Profile is an Account's Personal Profile."
-    linked: Boolean!
+    personalProfile: Boolean!
     """
     What the requesting Account is to the Profile. MANAGES for each of its ProfileManagers: the
     Account whose Personal Profile it is while that Profile is an unrestricted Adult, and every
@@ -73,10 +73,13 @@ type ManagedProfileEdge {
 
 "One row of a Household's Profiles in Household settings."
 type HouseholdProfile {
-    "The Profile's administrative details. Its household is null for a visitor the reader does not manage."
+    """
+    The Profile's administrative details. Being a HouseholdAdmin here does not show where a visiting
+    Profile comes from: ProfileAdministration.household says who may read that.
+    """
     profile: ProfileAdministration!
-    "Whether the Profile belongs to another Household and is shared into this one. The row never says which."
-    visitor: Boolean!
+    "Whether the Profile belongs to another Household and is shared into this one."
+    visitingProfile: Boolean!
     """
     Whether this Household's PIN safety rule keeps the Profile from being selected here until it
     has a PIN. False while the Profile is not available here.
@@ -108,7 +111,11 @@ type HouseholdProfileEdge {
 
 "What an Account is to a Profile (ADR 0024)."
 enum ProfileAuthority {
-    "A ProfileManager: edits the Profile and its policy, manages its PIN, invites managers and offers it to Households."
+    """
+    A ProfileManager: edits the Profile and its policy, manages its PIN, invites managers and sends
+    share requests for it. For someone's own unrestricted Personal Profile, only that Account or a
+    ServerAdmin sends one.
+    """
     MANAGES
     """
     A HouseholdAdmin where the restricted Profile is available: edits its name, picture, Content
@@ -131,10 +138,10 @@ type ProfileLockPreview {
     locksThisProfile: Boolean!
     """
     One entry for each Household where something would be locked that is not locked now, among the
-    Households where the asking Account may already see that the Profile is available: those it
-    may use, every Household where the changed Profile is available when it manages that Profile,
-    and every one for a ServerAdmin. A new Profile's Household is always listed. Its own Household
-    comes first, then the others by name.
+    Households where the asking Account may already see that the Profile is available: those it may
+    use, every Household where the changed Profile is available when it manages that Profile, and
+    every one for a ServerAdmin. A new Profile's Household is always listed. The asking Account's
+    own Household comes first, then the others by name.
     """
     households: [HouseholdLockPreview!]!
     """
@@ -211,7 +218,7 @@ union CreateProfileError =
 input RenameProfileInput {
     "The Profile to rename."
     profileId: ID!
-    "The new name, unique among the Profiles of the Profile's Household."
+    "The new name. No other Profile that is available in a Household where this Profile is available may have it."
     name: String!
 }
 

@@ -8,7 +8,7 @@ import static org.awaitility.Awaitility.await;
 import com.streamarr.server.AbstractIntegrationTest;
 import com.streamarr.server.domain.auth.AccountInvitation;
 import com.streamarr.server.domain.auth.AccountInvitationMode;
-import com.streamarr.server.domain.auth.AccountInvitationReoffer;
+import com.streamarr.server.domain.auth.AccountInvitationShareHousehold;
 import com.streamarr.server.domain.auth.AccountInvitationStatus;
 import com.streamarr.server.domain.auth.AuthSession;
 import com.streamarr.server.domain.auth.HouseholdRole;
@@ -21,8 +21,8 @@ import com.streamarr.server.domain.pagination.Row;
 import com.streamarr.server.exceptions.InvalidOneTimeCodeException;
 import com.streamarr.server.fixtures.PaginationFixture;
 import com.streamarr.server.fixtures.ProfileFixture;
-import com.streamarr.server.repositories.auth.AccountInvitationReofferRepository;
 import com.streamarr.server.repositories.auth.AccountInvitationRepository;
+import com.streamarr.server.repositories.auth.AccountInvitationShareHouseholdRepository;
 import com.streamarr.server.repositories.auth.AuthSessionRepository;
 import com.streamarr.server.repositories.auth.ProfileHouseholdShareRepository;
 import com.streamarr.server.repositories.auth.ProfileManagerRepository;
@@ -71,16 +71,20 @@ class AccountInvitationLinkConcurrencyIT extends AbstractIntegrationTest {
   private static final String FIRST_RIVAL_EMAIL = "link-rival-one@example.com";
   private static final String SECOND_RIVAL_EMAIL = "link-rival-two@example.com";
   private static final String SHARE_RACE_EMAIL = "link-share-race@example.com";
-  private static final String DUPLICATE_REOFFER_EMAIL = "link-duplicate-reoffer@example.com";
-  private static final String RESTRICTED_REOFFER_EMAIL = "link-restricted-reoffer@example.com";
+  private static final String DUPLICATE_REQUEST_AGAIN_EMAIL =
+      "link-duplicate-request-again@example.com";
+  private static final String RESTRICTED_REQUEST_AGAIN_EMAIL =
+      "link-restricted-request-again@example.com";
   private static final String CROSS_HOME_FIRST_EMAIL = "link-cross-home-one@example.com";
   private static final String CROSS_HOME_SECOND_EMAIL = "link-cross-home-two@example.com";
   private static final String HISTORY_WINNER_EMAIL = "link-history-winner@example.com";
   private static final String HISTORY_EXPIRED_EMAIL = "link-history-expired@example.com";
   private static final String EXPIRED_HOME_EMAIL = "link-expired-home@example.com";
-  private static final String EXPIRED_REOFFER_EMAIL = "link-expired-reoffer@example.com";
-  private static final String STALE_REOFFER_EMAIL = "link-stale-reoffer@example.com";
-  private static final String REMOVED_REOFFER_EMAIL = "link-removed-reoffer@example.com";
+  private static final String EXPIRED_REQUEST_AGAIN_EMAIL =
+      "link-expired-request-again@example.com";
+  private static final String STALE_REQUEST_AGAIN_EMAIL = "link-stale-request-again@example.com";
+  private static final String REMOVED_REQUEST_AGAIN_EMAIL =
+      "link-removed-request-again@example.com";
 
   @Autowired private AccountInvitationService invitationService;
   @Autowired private CredentialIssuanceService credentialIssuanceService;
@@ -89,7 +93,7 @@ class AccountInvitationLinkConcurrencyIT extends AbstractIntegrationTest {
   @Autowired private SessionContextService sessionContextService;
   @Autowired private AuthTestSupport authTestSupport;
   @Autowired private AccountInvitationRepository invitationRepository;
-  @Autowired private AccountInvitationReofferRepository reofferRepository;
+  @Autowired private AccountInvitationShareHouseholdRepository shareHouseholdRepository;
   @Autowired private AuthSessionRepository sessionRepository;
   @Autowired private UserAccountRepository accountRepository;
   @Autowired private ProfileRepository profileRepository;
@@ -115,15 +119,15 @@ class AccountInvitationLinkConcurrencyIT extends AbstractIntegrationTest {
     deleteLinkedAccount(FIRST_RIVAL_EMAIL);
     deleteLinkedAccount(SECOND_RIVAL_EMAIL);
     deleteLinkedAccount(SHARE_RACE_EMAIL);
-    deleteLinkedAccount(DUPLICATE_REOFFER_EMAIL);
-    deleteLinkedAccount(RESTRICTED_REOFFER_EMAIL);
+    deleteLinkedAccount(DUPLICATE_REQUEST_AGAIN_EMAIL);
+    deleteLinkedAccount(RESTRICTED_REQUEST_AGAIN_EMAIL);
     deleteLinkedAccount(CROSS_HOME_FIRST_EMAIL);
     deleteLinkedAccount(CROSS_HOME_SECOND_EMAIL);
     deleteLinkedAccount(HISTORY_WINNER_EMAIL);
     deleteLinkedAccount(EXPIRED_HOME_EMAIL);
-    deleteLinkedAccount(EXPIRED_REOFFER_EMAIL);
-    deleteLinkedAccount(STALE_REOFFER_EMAIL);
-    deleteLinkedAccount(REMOVED_REOFFER_EMAIL);
+    deleteLinkedAccount(EXPIRED_REQUEST_AGAIN_EMAIL);
+    deleteLinkedAccount(STALE_REQUEST_AGAIN_EMAIL);
+    deleteLinkedAccount(REMOVED_REQUEST_AGAIN_EMAIL);
     authTestSupport.deleteIdentity(sourceAdmin);
     if (targetAdmin != null) {
       authTestSupport.deleteIdentity(targetAdmin);
@@ -132,7 +136,8 @@ class AccountInvitationLinkConcurrencyIT extends AbstractIntegrationTest {
 
   @Test
   @DisplayName(
-      "Should reject one rival LINK acceptance as an invalid code when both are accepted concurrently")
+      "Should reject one rival LINK acceptance as an invalid code when both are accepted"
+          + " concurrently")
   void shouldRejectOneRivalLinkAcceptanceAsInvalidCodeWhenBothAcceptedConcurrently()
       throws Exception {
     var orphan = orphanAtHome();
@@ -191,17 +196,18 @@ class AccountInvitationLinkConcurrencyIT extends AbstractIntegrationTest {
   }
 
   @Test
-  @DisplayName("Should reject LINK issuance when a reoffer visit ends while issuance waits")
-  void shouldRejectLinkIssuanceWhenReofferVisitEndsWhileIssuanceWaits() throws Exception {
+  @DisplayName(
+      "Should reject LINK issuance when a visit to request again ends while issuance waits")
+  void shouldRejectLinkIssuanceWhenVisitToRequestAgainEndsWhileIssuanceWaits() throws Exception {
     targetAdmin = authTestSupport.createIdentity();
     var orphan = orphanAtHome();
     var visit = activeShare(orphan, targetAdmin.household().getId());
     var command =
-        linkInvitationCommand(orphan, STALE_REOFFER_EMAIL).toBuilder()
-            .reofferHouseholdIds(List.of(targetAdmin.household().getId()))
+        linkInvitationCommand(orphan, STALE_REQUEST_AGAIN_EMAIL).toBuilder()
+            .householdIdsToRequestAgain(List.of(targetAdmin.household().getId()))
             .build();
 
-    try (var issuanceLock = holdInvitationIssuanceLock(STALE_REOFFER_EMAIL);
+    try (var issuanceLock = holdInvitationIssuanceLock(STALE_REQUEST_AGAIN_EMAIL);
         var executor = TestFixtureWork.newExecutorRunningAsTestFixtureActor()) {
       var issuance =
           executor.submit(() ->
@@ -222,13 +228,14 @@ class AccountInvitationLinkConcurrencyIT extends AbstractIntegrationTest {
       }
 
       assertThat(rejectionOf(issuance.get(15, TimeUnit.SECONDS)))
-          .isInstanceOf(CredentialRejections.ReofferHouseholdNotShared.class);
+          .isInstanceOf(CredentialRejections.HouseholdToRequestAgainNotShared.class);
     }
   }
 
   @Test
-  @DisplayName("Should keep an earlier reoffer invalid when the Profile is shared there again")
-  void shouldKeepEarlierReofferInvalidWhenProfileIsSharedThereAgain() {
+  @DisplayName(
+      "Should not ask a Household again when its share ended and the Profile was shared there again")
+  void shouldNotAskHouseholdAgainWhenItsShareEndedAndProfileWasSharedThereAgain() {
     targetAdmin = authTestSupport.createIdentity();
     var orphan = orphanAtHome();
     var targetHouseholdId = targetAdmin.household().getId();
@@ -238,10 +245,10 @@ class AccountInvitationLinkConcurrencyIT extends AbstractIntegrationTest {
             credentialIssuanceService.issueAccountInvitationForProfile(
                 accountIdentity(sourceAdmin),
                 IssueInvitationForProfileCommand.builder()
-                    .recipientEmail(REMOVED_REOFFER_EMAIL)
+                    .recipientEmail(REMOVED_REQUEST_AGAIN_EMAIL)
                     .householdRole(HouseholdRole.MEMBER)
                     .profileId(orphan.getId())
-                    .reofferHouseholdIds(List.of(targetHouseholdId))
+                    .householdIdsToRequestAgain(List.of(targetHouseholdId))
                     .build()));
     accepted(profileSharingService.endProfileShare(accountIdentity(targetAdmin), visit.getId()));
     activeShare(orphan, targetHouseholdId);
@@ -251,7 +258,7 @@ class AccountInvitationLinkConcurrencyIT extends AbstractIntegrationTest {
             InvitationCodeCommand.builder().code(issued.code()).ipAddress("192.0.2.30").build());
     invitationService.accept(acceptCommand(issued.code()));
 
-    assertThat(preview.profileShareOfferTargets()).isEmpty();
+    assertThat(preview.householdsToRequestAgain()).isEmpty();
     assertThat(shareRepository.findByProfileId(orphan.getId()))
         .filteredOn(share -> share.getHouseholdId().equals(targetHouseholdId))
         .extracting(ProfileHouseholdShare::getStatus)
@@ -306,8 +313,8 @@ class AccountInvitationLinkConcurrencyIT extends AbstractIntegrationTest {
   }
 
   @Test
-  @DisplayName("Should invalidate a share when it was offered before the Profile was linked")
-  void shouldInvalidateShareWhenItWasOfferedBeforeProfileWasLinked() throws Exception {
+  @DisplayName("Should invalidate a share when it was requested before the Profile was linked")
+  void shouldInvalidateShareWhenItWasRequestedBeforeProfileWasLinked() throws Exception {
     targetAdmin = authTestSupport.createIdentity();
     var orphan = orphanAtHome();
     var targetHouseholdId = targetAdmin.household().getId();
@@ -321,9 +328,9 @@ class AccountInvitationLinkConcurrencyIT extends AbstractIntegrationTest {
 
     try (var insertBarrier = holdShareInsertBarrier();
         var executor = TestFixtureWork.newExecutorRunningAsTestFixtureActor()) {
-      var offer =
+      var shareRequest =
           executor.submit(() ->
-              profileSharingService.offerProfileShare(
+              profileSharingService.requestProfileShare(
                   accountIdentity(sourceAdmin), orphan.getId(), shareCode));
       var blockerPid = backendPid(insertBarrier);
       await().atMost(Duration.ofSeconds(5)).until(() -> blockedConnectionCount(blockerPid) == 1);
@@ -337,7 +344,7 @@ class AccountInvitationLinkConcurrencyIT extends AbstractIntegrationTest {
         insertBarrier.rollback();
       }
 
-      accepted(offer.get(15, TimeUnit.SECONDS));
+      accepted(shareRequest.get(15, TimeUnit.SECONDS));
       assertThat(acceptance.get(15, TimeUnit.SECONDS)).isNotNull();
     } finally {
       removeShareInsertBarrier();
@@ -347,15 +354,15 @@ class AccountInvitationLinkConcurrencyIT extends AbstractIntegrationTest {
             profileSharingService
                 .householdShares(
                     accountIdentity(targetAdmin),
-                    pendingOffersInto(targetHouseholdId),
+                    pendingShareRequestsTo(targetHouseholdId),
                     paginationOptions())
                 .rows())
         .isEmpty();
   }
 
   @Test
-  @DisplayName("Should reoffer a Household once when its ID is requested twice")
-  void shouldReofferHouseholdOnceWhenItsIdIsRequestedTwice() {
+  @DisplayName("Should send a Household one share request when its ID is given twice")
+  void shouldSendHouseholdOneShareRequestWhenItsIdIsGivenTwice() {
     targetAdmin = authTestSupport.createIdentity();
     var orphan = orphanAtHome();
     activeShare(orphan, targetAdmin.household().getId());
@@ -364,10 +371,10 @@ class AccountInvitationLinkConcurrencyIT extends AbstractIntegrationTest {
         credentialIssuanceService.issueAccountInvitationForProfile(
             accountIdentity(sourceAdmin),
             IssueInvitationForProfileCommand.builder()
-                .recipientEmail(DUPLICATE_REOFFER_EMAIL)
+                .recipientEmail(DUPLICATE_REQUEST_AGAIN_EMAIL)
                 .householdRole(HouseholdRole.MEMBER)
                 .profileId(orphan.getId())
-                .reofferHouseholdIds(List.of(targetHouseholdId, targetHouseholdId))
+                .householdIdsToRequestAgain(List.of(targetHouseholdId, targetHouseholdId))
                 .build());
     var code =
         outcome.fold(
@@ -385,8 +392,10 @@ class AccountInvitationLinkConcurrencyIT extends AbstractIntegrationTest {
   }
 
   @Test
-  @DisplayName("Should let a Household accept a restricted Profile when it is reoffered after LINK")
-  void shouldLetHouseholdAcceptRestrictedProfileWhenItIsReofferedAfterLink() {
+  @DisplayName(
+      "Should let a Household accept a restricted Profile when its share is requested again after"
+          + " LINK")
+  void shouldLetHouseholdAcceptRestrictedProfileWhenItsShareIsRequestedAgainAfterLink() {
     targetAdmin = authTestSupport.createIdentity();
     var orphan = orphanAtHome();
     orphan.setKind(ProfileKind.KID);
@@ -398,35 +407,38 @@ class AccountInvitationLinkConcurrencyIT extends AbstractIntegrationTest {
             credentialIssuanceService.issueAccountInvitationForProfile(
                 accountIdentity(sourceAdmin),
                 IssueInvitationForProfileCommand.builder()
-                    .recipientEmail(RESTRICTED_REOFFER_EMAIL)
+                    .recipientEmail(RESTRICTED_REQUEST_AGAIN_EMAIL)
                     .householdRole(HouseholdRole.MEMBER)
                     .profileId(orphan.getId())
-                    .reofferHouseholdIds(List.of(targetHouseholdId))
+                    .householdIdsToRequestAgain(List.of(targetHouseholdId))
                     .build()));
 
     invitationService.accept(acceptCommand(issued.code()));
     var targetIdentity = accountIdentity(targetAdmin);
-    var reoffer =
+    var requestedAgain =
         profileSharingService
             .householdShares(
-                targetIdentity, pendingOffersInto(targetHouseholdId), paginationOptions())
+                targetIdentity, pendingShareRequestsTo(targetHouseholdId), paginationOptions())
             .rows()
             .getFirst()
             .item();
 
-    assertThat(accepted(profileSharingService.acceptProfileShare(targetIdentity, reoffer.getId())))
+    assertThat(
+            accepted(
+                profileSharingService.acceptProfileShare(targetIdentity, requestedAgain.getId())))
         .extracting(ProfileHouseholdShare::getStatus)
         .isEqualTo(ProfileShareStatus.ACTIVE);
   }
 
   @Test
   @DisplayName(
-      "Should accept reciprocal cross-Household LINK invitations without deadlock when they run concurrently")
+      "Should accept reciprocal cross-Household LINK invitations without deadlock when they run"
+          + " concurrently")
   void shouldAcceptReciprocalCrossHouseholdLinkInvitationsWithoutDeadlockWhenTheyRunConcurrently()
       throws Exception {
     targetAdmin = authTestSupport.createAdminIdentity();
-    var sourceOrphan = orphanAtHome(sourceAdmin, "Source Visitor");
-    var targetOrphan = orphanAtHome(targetAdmin, "Target Visitor");
+    var sourceOrphan = orphanAtHome(sourceAdmin, "Source Visiting Profile");
+    var targetOrphan = orphanAtHome(targetAdmin, "Target Visiting Profile");
     activeShare(sourceOrphan, targetAdmin.household().getId());
     activeShare(targetOrphan, sourceAdmin.household().getId());
     var sourceCode = pendingLinkInvitation(sourceOrphan, CROSS_HOME_FIRST_EMAIL, sourceAdmin);
@@ -544,13 +556,13 @@ class AccountInvitationLinkConcurrencyIT extends AbstractIntegrationTest {
             .filter(invitation -> invitation.getRecipientEmail().equals(HISTORY_EXPIRED_EMAIL))
             .findFirst()
             .orElseThrow();
-    var expiredOffer =
+    var expiredShareRequest =
         shareRepository.saveAndFlush(
             ProfileHouseholdShare.builder()
                 .profileId(orphan.getId())
                 .householdId(targetAdmin.household().getId())
                 .status(ProfileShareStatus.PENDING)
-                .offeredByAccountId(sourceAdmin.account().getId())
+                .requestedByAccountId(sourceAdmin.account().getId())
                 .expiresAt(now.minus(Duration.ofHours(1)))
                 .build());
     var winnerCode = pendingLinkInvitation(orphan, HISTORY_WINNER_EMAIL);
@@ -577,30 +589,31 @@ class AccountInvitationLinkConcurrencyIT extends AbstractIntegrationTest {
             .rows()
             .stream()
             .map(Row::item)
-            .filter(share -> share.getId().equals(expiredOffer.getId()))
+            .filter(share -> share.getId().equals(expiredShareRequest.getId()))
             .findFirst()
             .orElseThrow();
     assertThat(shareHistory.statusAt(Instant.now())).isEqualTo(ProfileShareStatus.EXPIRED);
   }
 
   @Test
-  @DisplayName("Should preserve an expired home offer when LINK creates the membership share")
-  void shouldPreserveExpiredHomeOfferWhenLinkCreatesMembershipShare() {
+  @DisplayName(
+      "Should preserve an expired home share request when LINK creates the membership share")
+  void shouldPreserveExpiredHomeShareRequestWhenLinkCreatesMembershipShare() {
     var orphan = orphanWithoutHomeShare();
-    var expiredOffer =
+    var expiredShareRequest =
         shareRepository.saveAndFlush(
             ProfileHouseholdShare.builder()
                 .profileId(orphan.getId())
                 .householdId(sourceAdmin.household().getId())
                 .status(ProfileShareStatus.PENDING)
-                .offeredByAccountId(sourceAdmin.account().getId())
+                .requestedByAccountId(sourceAdmin.account().getId())
                 .expiresAt(Instant.now().minus(Duration.ofHours(1)))
                 .build());
     var code = pendingLinkInvitation(orphan, EXPIRED_HOME_EMAIL);
 
     invitationService.accept(acceptCommand(code));
 
-    assertThat(shareRepository.findById(expiredOffer.getId()).orElseThrow().getStatus())
+    assertThat(shareRepository.findById(expiredShareRequest.getId()).orElseThrow().getStatus())
         .isEqualTo(ProfileShareStatus.EXPIRED);
     assertThat(
             shareRepository
@@ -611,28 +624,29 @@ class AccountInvitationLinkConcurrencyIT extends AbstractIntegrationTest {
   }
 
   @Test
-  @DisplayName("Should preserve an expired offer when LINK reoffers the Profile")
-  void shouldPreserveExpiredOfferWhenLinkReoffersProfile() {
+  @DisplayName(
+      "Should preserve an expired share request when LINK requests the Profile's shares again")
+  void shouldPreserveExpiredShareRequestWhenLinkRequestsProfilesSharesAgain() {
     targetAdmin = authTestSupport.createIdentity();
     var orphan = orphanAtHome();
     var targetHouseholdId = targetAdmin.household().getId();
-    var expiredOffer =
+    var expiredShareRequest =
         shareRepository.saveAndFlush(
             ProfileHouseholdShare.builder()
                 .profileId(orphan.getId())
                 .householdId(targetHouseholdId)
                 .status(ProfileShareStatus.PENDING)
-                .offeredByAccountId(sourceAdmin.account().getId())
+                .requestedByAccountId(sourceAdmin.account().getId())
                 .expiresAt(Instant.now().minus(Duration.ofHours(1)))
                 .build());
-    var code = pendingLinkInvitation(orphan, EXPIRED_REOFFER_EMAIL);
+    var code = pendingLinkInvitation(orphan, EXPIRED_REQUEST_AGAIN_EMAIL);
     var invitation =
         invitationRepository.findAll().stream()
-            .filter(candidate -> candidate.getRecipientEmail().equals(EXPIRED_REOFFER_EMAIL))
+            .filter(candidate -> candidate.getRecipientEmail().equals(EXPIRED_REQUEST_AGAIN_EMAIL))
             .findFirst()
             .orElseThrow();
-    reofferRepository.saveAndFlush(
-        AccountInvitationReoffer.builder()
+    shareHouseholdRepository.saveAndFlush(
+        AccountInvitationShareHousehold.builder()
             .invitationId(invitation.getId())
             .householdId(targetHouseholdId)
             .householdName(targetAdmin.household().getName())
@@ -640,7 +654,7 @@ class AccountInvitationLinkConcurrencyIT extends AbstractIntegrationTest {
 
     invitationService.accept(acceptCommand(code));
 
-    assertThat(shareRepository.findById(expiredOffer.getId()).orElseThrow().getStatus())
+    assertThat(shareRepository.findById(expiredShareRequest.getId()).orElseThrow().getStatus())
         .isEqualTo(ProfileShareStatus.EXPIRED);
     assertThat(shareRepository.findByProfileId(orphan.getId()))
         .filteredOn(share -> share.getHouseholdId().equals(targetHouseholdId))
@@ -658,7 +672,7 @@ class AccountInvitationLinkConcurrencyIT extends AbstractIntegrationTest {
           profileRepository.saveAndFlush(
               ProfileFixture.defaultProfileBuilder()
                   .householdId(sourceAdmin.household().getId())
-                  .name("Expired Offer")
+                  .name("Expired Share Request")
                   .build());
       managerRepository.saveAndFlush(
           ProfileManager.builder()
@@ -698,7 +712,7 @@ class AccountInvitationLinkConcurrencyIT extends AbstractIntegrationTest {
             .profileId(profile.getId())
             .householdId(householdId)
             .status(ProfileShareStatus.PENDING)
-            .offeredByAccountId(sourceAdmin.account().getId())
+            .requestedByAccountId(sourceAdmin.account().getId())
             .expiresAt(Instant.now().plus(Duration.ofDays(7)))
             .build());
   }
@@ -850,24 +864,24 @@ class AccountInvitationLinkConcurrencyIT extends AbstractIntegrationTest {
         var statement = connection.createStatement()) {
       statement.execute(
           """
-          CREATE FUNCTION block_link_share_offer_insert()
+          CREATE FUNCTION block_link_share_request_insert()
               RETURNS TRIGGER
               LANGUAGE plpgsql
           AS $$
           BEGIN
               PERFORM pg_advisory_xact_lock(
-                  hashtextextended('test-link-share-offer-insert', 0));
+                  hashtextextended('test-link-share-request-insert', 0));
               RETURN NEW;
           END;
           $$
           """);
       statement.execute(
           """
-          CREATE TRIGGER block_link_share_offer_insert
+          CREATE TRIGGER block_link_share_request_insert
           BEFORE INSERT ON profile_household_share
           FOR EACH ROW
           WHEN (NEW.profile_id = '%s'::uuid AND NEW.household_id = '%s'::uuid)
-          EXECUTE FUNCTION block_link_share_offer_insert()
+          EXECUTE FUNCTION block_link_share_request_insert()
           """
               .formatted(profileId, householdId));
     }
@@ -881,7 +895,7 @@ class AccountInvitationLinkConcurrencyIT extends AbstractIntegrationTest {
           .executeQuery(
               """
               SELECT pg_advisory_xact_lock(
-                  hashtextextended('test-link-share-offer-insert', 0))
+                  hashtextextended('test-link-share-request-insert', 0))
               """)
           .close();
     } catch (Exception failure) {
@@ -896,8 +910,8 @@ class AccountInvitationLinkConcurrencyIT extends AbstractIntegrationTest {
     try (var connection = dataSource.getConnection();
         var statement = connection.createStatement()) {
       statement.execute(
-          "DROP TRIGGER IF EXISTS block_link_share_offer_insert ON profile_household_share");
-      statement.execute("DROP FUNCTION IF EXISTS block_link_share_offer_insert()");
+          "DROP TRIGGER IF EXISTS block_link_share_request_insert ON profile_household_share");
+      statement.execute("DROP FUNCTION IF EXISTS block_link_share_request_insert()");
     }
   }
 
@@ -905,7 +919,7 @@ class AccountInvitationLinkConcurrencyIT extends AbstractIntegrationTest {
     return PaginationFixture.firstRows(100);
   }
 
-  private static HouseholdSharesScope pendingOffersInto(UUID householdId) {
+  private static HouseholdSharesScope pendingShareRequestsTo(UUID householdId) {
     return new HouseholdSharesScope(
         new ShareListScope(householdId, List.of(ProfileShareStatus.PENDING)), false);
   }

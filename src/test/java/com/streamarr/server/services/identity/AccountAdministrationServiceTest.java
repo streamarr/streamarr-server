@@ -393,14 +393,15 @@ class AccountAdministrationServiceTest {
 
   @Test
   @DisplayName(
-      "Should dismiss only its waiting requests about the offers still pending into its Household"
-          + " when a HouseholdAdmin is demoted")
+      "Should dismiss only its waiting Notification requests about the share requests to its"
+          + " Household that still wait when a HouseholdAdmin is demoted")
   void
-      shouldDismissOnlyItsWaitingRequestsAboutOffersIntoItsHouseholdWhenAHouseholdAdminIsDemoted() {
+      shouldDismissOnlyItsWaitingNotificationRequestsAboutShareRequestsToItsHouseholdWhenAHouseholdAdminIsDemoted() {
     target.setHouseholdRole(HouseholdRole.ADMIN);
-    var waiting = offerInto(target.getHouseholdId(), Instant.now().plus(Duration.ofHours(1)));
-    offerInto(target.getHouseholdId(), Instant.now().minusSeconds(1));
-    offerInto(UUID.randomUUID(), Instant.now().plus(Duration.ofHours(1)));
+    var waiting =
+        pendingShareRequestTo(target.getHouseholdId(), Instant.now().plus(Duration.ofHours(1)));
+    pendingShareRequestTo(target.getHouseholdId(), Instant.now().minusSeconds(1));
+    pendingShareRequestTo(UUID.randomUUID(), Instant.now().plus(Duration.ofHours(1)));
 
     service.revokeHouseholdAdmin(identity(), target.getId());
 
@@ -409,14 +410,15 @@ class AccountAdministrationServiceTest {
         .containsExactly(
             DismissalSelector.bySubject(Set.of(SubjectReference.profileShare(waiting.getId())))
                 .recipient(Optional.of(RecipientReference.account(target.getId())))
-                .kinds(Set.of(SharingNotificationKinds.PROFILE_SHARE_OFFERED))
-                .form(Optional.of(DismissalSelector.DismissedForm.WAITING_REQUESTS))
+                .kinds(Set.of(SharingNotificationKinds.PROFILE_SHARE_REQUESTED))
+                .form(Optional.of(DismissalSelector.DismissedForm.UNRESOLVED_REQUESTS))
                 .build());
   }
 
   @Test
-  @DisplayName("Should dismiss nothing when a demoted Account's Household has no offer waiting")
-  void shouldDismissNothingWhenADemotedAccountsHouseholdHasNoOfferWaiting() {
+  @DisplayName(
+      "Should dismiss nothing when a demoted Account's Household has no share request waiting")
+  void shouldDismissNothingWhenADemotedAccountsHouseholdHasNoShareRequestWaiting() {
     target.setHouseholdRole(HouseholdRole.ADMIN);
 
     service.revokeHouseholdAdmin(identity(), target.getId());
@@ -542,48 +544,49 @@ class AccountAdministrationServiceTest {
     return new Decision.Denied<>(Decision.DenialReason.POLICY);
   }
 
-  // ---- A demoted or disabled offerer leaves no pending share offer behind (ADR 0024
+  // ---- A demoted or disabled requester leaves no pending share request behind (ADR 0024
   // §Invitations).
 
   @Test
-  @DisplayName("Should invalidate pending share offers when the offerer loses ServerAdmin")
-  void shouldInvalidatePendingShareOffersWhenOffererLosesServerAdmin() {
+  @DisplayName("Should invalidate pending share requests when the requester loses ServerAdmin")
+  void shouldInvalidatePendingShareRequestsWhenRequesterLosesServerAdmin() {
     target.setServerAdmin(true);
     accounts.save(target);
-    var offer = pendingOfferBy(target.getId());
+    var shareRequest = pendingShareRequestBy(target.getId());
     authorization.decideForAccountWith(_ -> denied());
 
     var outcome = service.revokeServerAdmin(identity(), target.getId(), "rotation");
 
     assertThat(outcome).isInstanceOf(Outcome.Accepted.class);
-    assertOfferInvalidated(offer.getId());
+    assertShareRequestInvalidated(shareRequest.getId());
   }
 
   @Test
   @DisplayName(
-      "Should preserve pending share offers when a demoted ServerAdmin retains offer authority")
-  void shouldPreservePendingShareOffersWhenDemotedServerAdminRetainsOfferAuthority() {
+      "Should preserve pending share requests when a demoted ServerAdmin retains share request"
+          + " authority")
+  void shouldPreservePendingShareRequestsWhenDemotedServerAdminRetainsShareRequestAuthority() {
     target.setServerAdmin(true);
     accounts.save(target);
-    var offer = pendingOfferBy(target.getId());
+    var shareRequest = pendingShareRequestBy(target.getId());
     authorization.decideForAccountWith(_ -> allowed());
 
     var outcome = service.revokeServerAdmin(identity(), target.getId(), "rotation");
 
     assertThat(outcome).isInstanceOf(Outcome.Accepted.class);
-    assertThat(shares.findById(offer.getId()).orElseThrow().getStatus())
+    assertThat(shares.findById(shareRequest.getId()).orElseThrow().getStatus())
         .isEqualTo(ProfileShareStatus.PENDING);
   }
 
   @Test
-  @DisplayName("Should invalidate pending share offers when the offerer is disabled")
-  void shouldInvalidatePendingShareOffersWhenOffererIsDisabled() {
-    var offer = pendingOfferBy(target.getId());
+  @DisplayName("Should invalidate pending share requests when the requester is disabled")
+  void shouldInvalidatePendingShareRequestsWhenRequesterIsDisabled() {
+    var shareRequest = pendingShareRequestBy(target.getId());
 
     var outcome = service.disableAccount(identity(), target.getId());
 
     assertThat(outcome).isInstanceOf(Outcome.Accepted.class);
-    assertOfferInvalidated(offer.getId());
+    assertShareRequestInvalidated(shareRequest.getId());
   }
 
   private void liveShareCodeIssuedBy(UUID issuerAccountId, UUID householdId) {
@@ -596,30 +599,30 @@ class AccountAdministrationServiceTest {
             .build());
   }
 
-  private ProfileHouseholdShare offerInto(UUID householdId, Instant expiresAt) {
+  private ProfileHouseholdShare pendingShareRequestTo(UUID householdId, Instant expiresAt) {
     return shares.save(
         ProfileHouseholdShare.builder()
             .profileId(UUID.randomUUID())
             .householdId(householdId)
             .status(ProfileShareStatus.PENDING)
-            .offeredByAccountId(UUID.randomUUID())
+            .requestedByAccountId(UUID.randomUUID())
             .expiresAt(expiresAt)
             .build());
   }
 
-  private ProfileHouseholdShare pendingOfferBy(UUID offererAccountId) {
+  private ProfileHouseholdShare pendingShareRequestBy(UUID requesterAccountId) {
     return shares.save(
         ProfileHouseholdShare.builder()
             .profileId(UUID.randomUUID())
             .householdId(UUID.randomUUID())
             .status(ProfileShareStatus.PENDING)
-            .offeredByAccountId(offererAccountId)
+            .requestedByAccountId(requesterAccountId)
             .expiresAt(Instant.now().plus(Duration.ofHours(1)))
             .build());
   }
 
-  // The target Household may read the reason, so it names no fact about the offerer's Account.
-  private void assertOfferInvalidated(UUID shareId) {
+  // The target Household may read the reason, so it names no fact about the requester's Account.
+  private void assertShareRequestInvalidated(UUID shareId) {
     var stored = shares.findById(shareId).orElseThrow();
     assertThat(stored.getStatus()).isEqualTo(ProfileShareStatus.INVALIDATED);
     assertThat(stored.getInvalidationReason())

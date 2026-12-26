@@ -2,7 +2,7 @@ package com.streamarr.server.services.auth;
 
 import com.streamarr.server.domain.auth.AccountInvitation;
 import com.streamarr.server.domain.auth.AccountInvitationMode;
-import com.streamarr.server.domain.auth.AccountInvitationReoffer;
+import com.streamarr.server.domain.auth.AccountInvitationShareHousehold;
 import com.streamarr.server.domain.auth.AuthSession;
 import com.streamarr.server.domain.auth.CredentialAttemptMetadata;
 import com.streamarr.server.domain.auth.CredentialKind;
@@ -19,8 +19,8 @@ import com.streamarr.server.exceptions.InvalidOneTimeCodeException;
 import com.streamarr.server.exceptions.InvitationEmailAlreadyUsedException;
 import com.streamarr.server.exceptions.InvitationNotAcceptableException;
 import com.streamarr.server.properties.CredentialCodeProperties;
-import com.streamarr.server.repositories.auth.AccountInvitationReofferRepository;
 import com.streamarr.server.repositories.auth.AccountInvitationRepository;
+import com.streamarr.server.repositories.auth.AccountInvitationShareHouseholdRepository;
 import com.streamarr.server.repositories.auth.AuthSessionRepository;
 import com.streamarr.server.repositories.auth.HouseholdRepository;
 import com.streamarr.server.repositories.auth.ProfileHouseholdShareRepository;
@@ -66,7 +66,7 @@ public class AccountInvitationService {
   private final ProfileManagerInvitationLifecycle managerInvitationLifecycle;
   private final ProfileHouseholdShareRepository shareRepository;
   private final ProfileShareLifecycle shareLifecycle;
-  private final AccountInvitationReofferRepository reofferRepository;
+  private final AccountInvitationShareHouseholdRepository shareHouseholdRepository;
   private final HouseholdRepository householdRepository;
   private final AuthSessionRepository authSessionRepository;
   private final RefreshTokenService refreshTokenService;
@@ -93,7 +93,7 @@ public class AccountInvitationService {
         .expiresAt(invitation.getExpiresAt())
         .remainingManagers(remainingManagers(invitation))
         .householdsLosingProfileAccess(householdsLosingProfileAccess(invitation))
-        .profileShareOfferTargets(profileShareOfferTargets(invitation))
+        .householdsToRequestAgain(householdsToRequestAgain(invitation))
         .build();
   }
 
@@ -128,13 +128,13 @@ public class AccountInvitationService {
         .toList();
   }
 
-  private List<String> profileShareOfferTargets(AccountInvitation invitation) {
+  private List<String> householdsToRequestAgain(AccountInvitation invitation) {
     if (invitation.getMode() != AccountInvitationMode.LINK) {
       return List.of();
     }
 
-    return profileShareOfferTargetsAtDecision(invitation).stream()
-        .map(AccountInvitationReoffer::getHouseholdName)
+    return householdsToRequestAgainAtDecision(invitation).stream()
+        .map(AccountInvitationShareHousehold::getHouseholdName)
         .sorted()
         .toList();
   }
@@ -302,7 +302,7 @@ public class AccountInvitationService {
   /**
    * Links the invitation's existing Profile as the new Account's Personal Profile (ADR 0024
    * §Profile creation): every current visit ends, so a share that admitted a Profile never silently
-   * admits the person, and each recorded reoffer Household gets one fresh PENDING offer.
+   * admits the person, and each recorded Household gets one new share request.
    */
   private UserAccount linkAccount(
       AcceptInvitationCommand command, AccountInvitation invitation, String passwordHash) {
@@ -316,12 +316,13 @@ public class AccountInvitationService {
       throw new InvalidOneTimeCodeException();
     }
 
-    var reofferTargets = profileShareOfferTargetsAtDecision(invitation);
+    var householdsToRequestAgain = householdsToRequestAgainAtDecision(invitation);
     var affectedHouseholdIds =
         Stream.concat(
                 shareRepository.findByProfileId(profileId).stream()
                     .map(ProfileHouseholdShare::getHouseholdId),
-                reofferTargets.stream().map(AccountInvitationReoffer::getHouseholdId))
+                householdsToRequestAgain.stream()
+                    .map(AccountInvitationShareHousehold::getHouseholdId))
             .toList();
     var now = clock.instant();
     invitationRepository.invalidatePendingByProfileId(profileId, PROFILE_LINKED_REASON, now);
@@ -351,13 +352,13 @@ public class AccountInvitationService {
                 .personalProfileId(profileId)
                 .enabled(true)
                 .build());
-    var reofferAccountId =
+    var requesterAccountId =
         profile.isRestricted() ? invitation.getIssuerAccountId() : account.getId();
-    reoffer(
-        ReofferPlan.builder()
+    requestAgain(
+        RequestAgainPlan.builder()
             .profileId(profileId)
-            .targets(reofferTargets)
-            .offererAccountId(reofferAccountId)
+            .targets(householdsToRequestAgain)
+            .requesterAccountId(requesterAccountId)
             .now(now)
             .build());
     return account;
@@ -382,36 +383,39 @@ public class AccountInvitationService {
     }
   }
 
-  private void reoffer(ReofferPlan plan) {
+  private void requestAgain(RequestAgainPlan plan) {
     for (var target : plan.targets()) {
       shareLifecycle.create(
           ProfileHouseholdShare.builder()
               .profileId(plan.profileId())
               .householdId(target.getHouseholdId())
               .status(ProfileShareStatus.PENDING)
-              .offeredByAccountId(plan.offererAccountId())
+              .requestedByAccountId(plan.requesterAccountId())
               .expiresAt(plan.now().plus(invitationLifetime.invitationLifetime()))
               .build(),
           plan.now());
     }
   }
 
-  private List<AccountInvitationReoffer> profileShareOfferTargetsAtDecision(
+  private List<AccountInvitationShareHousehold> householdsToRequestAgainAtDecision(
       AccountInvitation invitation) {
-    return reofferRepository.findByInvitationId(invitation.getId()).stream()
-        .filter(recorded -> isProfileShareOfferTarget(recorded, invitation))
+    return shareHouseholdRepository.findByInvitationId(invitation.getId()).stream()
+        .filter(recorded -> isHouseholdToRequestAgain(recorded, invitation))
         .toList();
   }
 
-  private static boolean isProfileShareOfferTarget(
-      AccountInvitationReoffer recorded, AccountInvitation invitation) {
+  private static boolean isHouseholdToRequestAgain(
+      AccountInvitationShareHousehold recorded, AccountInvitation invitation) {
     return recorded.getHouseholdId() != null
         && !recorded.getHouseholdId().equals(invitation.getHouseholdId());
   }
 
   @Builder
-  private record ReofferPlan(
-      UUID profileId, List<AccountInvitationReoffer> targets, UUID offererAccountId, Instant now) {}
+  private record RequestAgainPlan(
+      UUID profileId,
+      List<AccountInvitationShareHousehold> targets,
+      UUID requesterAccountId,
+      Instant now) {}
 
   /**
    * Resolves a code to a pending, unexpired invitation. Digest verification is journaled by
@@ -514,7 +518,7 @@ public class AccountInvitationService {
       Instant expiresAt,
       List<String> remainingManagers,
       List<String> householdsLosingProfileAccess,
-      List<String> profileShareOfferTargets) {}
+      List<String> householdsToRequestAgain) {}
 
   @Builder
   public record AcceptedInvitation(

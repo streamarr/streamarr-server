@@ -59,7 +59,7 @@ public class ProfileManagementQueryService {
   /**
    * A page of a Household's Profiles by name, then ID. HouseholdAdmins and ServerAdmins get every
    * Profile available there and those they manage that belong there; other Accounts get only the
-   * latter. Each row says whether the Profile is a visitor, and never where it comes from.
+   * latter. Each row says whether the Profile is a visiting Profile.
    */
   @Transactional(readOnly = true)
   public ListPage<HouseholdProfileDetails> householdProfiles(

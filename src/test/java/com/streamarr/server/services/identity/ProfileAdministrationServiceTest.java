@@ -589,7 +589,7 @@ class ProfileAdministrationServiceTest {
             new ProfilePolicyTransition(
                 ProfileKind.KID, null, ProfilePolicyTransition.Classification.ORDINARY_EDIT)));
 
-    var outcome = service.clearProfileContentCeiling(identity(), profile.getId());
+    var outcome = service.removeProfileContentCeiling(identity(), profile.getId());
 
     assertThat(outcome).isInstanceOf(Outcome.Accepted.class);
     assertThat(profiles.findById(profile.getId()).orElseThrow().getMaximumAllowedRatingAge())

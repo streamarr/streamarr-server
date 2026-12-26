@@ -96,7 +96,7 @@ com.streamarr.server.repositories.audit.AuditColumnCatalogIT	0.05
 com.streamarr.server.repositories.audit.AuditColumnEntityIT	0.21
 com.streamarr.server.repositories.audit.AuditColumnTriggerIT	0.08
 com.streamarr.server.repositories.audit.TransactionAuditActorBindingIT	0.22
-com.streamarr.server.repositories.auth.AccountInvitationReofferRepositoryIT	0.07
+com.streamarr.server.repositories.auth.AccountInvitationShareHouseholdRepositoryIT	0.07
 com.streamarr.server.repositories.auth.AuthSessionRevocationIT	0.07
 com.streamarr.server.repositories.auth.IdentityInvariantsIT	0.96
 com.streamarr.server.repositories.auth.JooqCredentialAttemptRepositoryIT	2.87
@@ -185,9 +185,9 @@ com.streamarr.server.services.identity.HouseholdDeletionEffectsIT	1.96
 com.streamarr.server.services.identity.HouseholdDeletionServiceIT	0.46
 com.streamarr.server.services.identity.HouseholdDevicesPagedListIT	0.55
 com.streamarr.server.services.identity.HouseholdEsnBlocksPagedListIT	0.57
+com.streamarr.server.services.identity.HouseholdSharesPagedListIT	0.97
 com.streamarr.server.services.identity.HouseholdsPagedListIT	0.41
 com.streamarr.server.services.identity.LifecycleConcurrencyIT	2.37
-com.streamarr.server.services.identity.PendingShareOffersPagedListIT	0.97
 com.streamarr.server.services.identity.PlaybackAuthorizationServiceIT	0.62
 com.streamarr.server.services.identity.ProfileActivityPagedListIT	0.83
 com.streamarr.server.services.identity.ProfileAdministrationConcurrencyIT	0.92

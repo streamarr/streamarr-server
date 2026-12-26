@@ -1,7 +1,7 @@
 = GraphQL Subscriptions
 
 Streamarr delivers live changes over GraphQL subscriptions.
-Every client with a selected Profile receives library status, additions and removals.
+Every client with a selected Profile receives library additions and removals. Only a ServerAdmin's client receives library status.
 Every client of a Profile receives that Profile's watch-state changes.
 Every signed-in client receives the changes to the Profile shares it may read.
 Every client of an Account session that is not device-bound receives the changes to that Account's Notifications.
@@ -197,7 +197,7 @@ Null means that the server could not read the value, as <<Field errors>> describ
 |`RemovedFromList { nodeId }`
 |The movie or episode is not in the Profile's Continue Watching list.
 
-|`ProfileShareChange.householdSharesPlacement(statuses, visitorsOnly)`
+|`ProfileShareChange.householdSharesPlacement(statuses, visitingProfilesOnly)`
 |`RemovedFromList { nodeId }`
 |The subscriber's list of the Household's shares with these arguments does not hold the share.
 
@@ -387,7 +387,7 @@ The server supplies the same `MediaEdge` as the query, including an opaque `orde
 The independent `item` selection updates entity data even when the placement is `RemovedFromList` because the item left a filtered view.
 Clients compare keys against their loaded window and reconcile by item ID; they do not reconstruct filter or sort rules from selected entity fields.
 See link:library-contents.md[Live library contents] for window boundaries, removals and recovery.
-* *Profile shares* use `householdSharesPlacement(statuses, visitorsOnly)` and `profileSharesPlacement(statuses)` from `profileShareChanged`, with the same arguments as `householdShares` and `profileShares`.
+* *Profile shares* use `householdSharesPlacement(statuses, visitingProfilesOnly)` and `profileSharesPlacement(statuses)` from `profileShareChanged`, with the same arguments as `householdShares` and `profileShares`.
 The server supplies the same `ProfileShareEdge` as the query, with its `orderKey` and cursor, and decides from the subscriber's authority whether the list holds the share.
 See <<Profile shares>> for who receives each share change and how the share lists stay current.
 
@@ -413,8 +413,8 @@ The operation continues in every case, and the client recovers as <<Field errors
 == Profile shares
 
 `profileShareChanged` delivers each committed change to a Profile share.
-A change arrives when a share is offered, accepted, declined, canceled, invalidated or ended, when an offer expires, when a share starts or stops being required by Account membership, and when a share is deleted with its Profile or its Household.
-When a Profile moves to another Household, a change also arrives for each of its shares into the Household it leaves and the one it joins, because whether it is a visitor there changes.
+A change arrives when a share request is sent, accepted, declined, canceled or withdrawn by the server, or expires, when a share ends, when a share starts or stops being required by Account membership, and when a share is deleted with its Profile or its Household.
+When a Profile moves to another Household, a change also arrives for each of its shares into the Household it leaves and the one it joins, because whether it is a visiting Profile there changes.
 A change that rolls back never arrives.
 Each change carries `shareId` and `share`: the `ProfileShare` as the server reads it when it delivers the change, or `RemovedProfileShare` once the share was deleted.
 
@@ -438,17 +438,17 @@ A subscriber who stops managing a Profile stops receiving its changes at once.
 An Account that is disabled after subscribing gets an `error` message with `FORBIDDEN` at the next change, and the operation ends.
 The HouseholdAdmin role comes from the access token, so a HouseholdAdmin who loses that role keeps receiving their Household's changes until the token expires, as with the queries.
 
-For a Household's waiting-invitation badge, select `pendingOfferCount(householdId: ...)` on each change.
-It gives the whole current count at delivery, including offers outside the pages the client loaded, and excludes expired offers before their stored status changes.
-Read `householdAdministration(householdId: ...) { pendingOfferCount }` for the initial count and after reconnecting.
+For the number of share requests that wait for a Household's answer, select `pendingShareRequestCount(householdId: ...)` on each change.
+It gives the whole current count at delivery. It includes share requests outside the pages that the client loaded, and it leaves expired ones out before the server stores that they expired.
+Read `householdAdministration(householdId: ...) { pendingShareRequestCount }` for the initial count and after reconnecting.
 The event field returns zero for a missing Household or one whose shares the subscriber may not list.
 
 === The last change a Household receives
 
-The target Household's HouseholdAdmins follow a share while the offer is `PENDING` or the share is `ACTIVE`.
-They also receive the change that ends it: the offer is declined, canceled, expired or invalidated, or the share ends.
+The target Household's HouseholdAdmins follow a share while the share request is `PENDING` or the share is `ACTIVE`.
+They also receive the change that ends it: the share request is declined, canceled or withdrawn by the server, or it expires, or the share ends.
 That last change carries the share's own fields, such as `status`.
-Its `profile`, `visitor`, `offeredByDisplayName`, `offeredByReader`, `household` and `invalidationReason` are `null`, as in the queries, which no longer list the share for them.
+Its `profile`, `visitingProfile`, `requestedByDisplayName`, `requestedByReader`, `household` and `invalidationReason` are `null`, as in the queries, which no longer list the share for them.
 The client takes the share out of its lists when that change arrives.
 No later change of the share reaches them, not even its removal, and the share mutations answer `ShareNotFoundError` for it, as for a share that no longer exists.
 ServerAdmins and the Profile's managers receive every change of the share.
@@ -464,8 +464,8 @@ A share that stops being readable to the subscriber does not arrive as removed; 
 
 === Expiry
 
-An offer whose time runs out reads as `EXPIRED` in the queries at once.
-The server stores `EXPIRED` on such offers every `AUTH_SHARING_EXPIRY_SWEEP_INTERVAL`, `1m` by default, and each one then arrives as a change.
+A pending share request reads as `EXPIRED` in the queries as soon as its time runs out.
+The server stores `EXPIRED` on such share requests every `AUTH_SHARING_EXPIRY_SWEEP_INTERVAL`, `1m` by default, and each one then arrives as a change.
 
 === Building current state
 
@@ -477,7 +477,7 @@ When the placement is a `ProfileShareEdge`, the client places the share among th
 The lists put the newest share first, by the time the share was created, so an older share that joins a list goes after the newer shares.
 A share whose key sorts after the last loaded edge, while the list has a next page, waits for that page.
 When the placement is a `RemovedFromList`, the list does not hold the share, and the client removes the share from that list.
-For example, the change that ends an offer or a share has a `RemovedFromList` as its `householdSharesPlacement` for the target Household's HouseholdAdmins, because their list holds only offers that are `PENDING` and before their `expiresAt`, and `ACTIVE` shares.
+For example, the change that ends a share request or a share has a `RemovedFromList` as its `householdSharesPlacement` for the target Household's HouseholdAdmins, because their list holds only share requests that are `PENDING` and before their `expiresAt`, and `ACTIVE` shares.
 A `null` placement has an error and changes nothing in its list: the client keeps the share there, applies the other placements, and runs its queries again.
 The server delivers one operation's changes in order, so the last change for a share carries its latest state.
 After every reconnect, the client subscribes and queries again.
@@ -485,7 +485,7 @@ After every reconnect, the client subscribes and queries again.
 == Notifications
 
 `notificationsChanged` delivers each committed change to the signed-in Account's Notifications.
-A change arrives when a Notification is made or updated in place, when a request resolves because its offer or its invitation to manage a Profile was accepted, declined, canceled, replaced, invalidated or expired, when the Account marks Notifications read, and when Notifications are dismissed.
+A change arrives when a Notification is made or updated in place, when a Notification request resolves because its share request or its invitation to manage a Profile was accepted, declined, canceled, replaced or withdrawn by the server, or expired, when the Account marks Notifications read, and when Notifications are dismissed.
 A change that rolls back never arrives.
 Each change carries `notifications`, one placement for each Notification that the change touched, and `unreadNotificationCount`, the Account's unread count after the change.
 A placement is the `NotificationEdge` that the `notifications` query returns, read when the server delivers the change.
@@ -506,13 +506,13 @@ An Account that is disabled after subscribing keeps receiving changes until its 
 
 === What does not arrive
 
-Two deletions do not arrive: a deletion by retention, which deletes only read news and resolved requests and changes no unread count, and a deletion with the recipient Account, whose sessions end with it.
+Two deletions do not arrive: a deletion by retention, which deletes only read news and resolved Notification requests and changes no unread count, and a deletion with the recipient Account, whose sessions end with it.
 The client reads `notifications` and `unreadNotificationCount` again after a reconnect.
 
 === Expiry
 
-A request whose offer's or invitation's time runs out reads as `EXPIRED` in the queries at once.
-Its change arrives when the server stores the expiry: every `AUTH_SHARING_EXPIRY_SWEEP_INTERVAL` for an offer and every `AUTH_MANAGERS_EXPIRY_SWEEP_INTERVAL` for an invitation, each `1m` by default.
+A waiting Notification request reads as `EXPIRED` in the queries as soon as the time of its share request or its invitation runs out.
+Its change arrives when the server stores the expiry: every `AUTH_SHARING_EXPIRY_SWEEP_INTERVAL` for a share request and every `AUTH_MANAGERS_EXPIRY_SWEEP_INTERVAL` for an invitation, each `1m` by default.
 A decision or a withdrawal made before the expiry that the server stores after it still replaces `EXPIRED`, and its change arrives like any other resolution.
 
 === Building current state

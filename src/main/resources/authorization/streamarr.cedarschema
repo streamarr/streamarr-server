@@ -33,7 +33,7 @@ namespace Streamarr {
     unlinked?: Bool,
     shareFree?: Bool,
     principalSoleManager?: Bool,
-    offerableByPrincipal?: Bool,
+    shareableByPrincipal?: Bool,
     directlyManagedByPrincipal?: Bool,
     sovereignPersonalProfileOfPrincipal?: Bool,
   };
@@ -41,7 +41,7 @@ namespace Streamarr {
   // One Profile's share into one Household, as the principal relates to it for one decision.
   entity Share {
     structural?: Bool,
-    offeredByPrincipal?: Bool,
+    requestedByPrincipal?: Bool,
     principalMemberOfTarget?: Bool,
     principalAdminOfTarget?: Bool,
     directlyManagedByPrincipal?: Bool,
@@ -264,12 +264,12 @@ namespace Streamarr {
     context: { freshReauthentication: Bool },
   };
   action shareAdministration;
-  action offerProfileShare in shareAdministration appliesTo {
+  action requestProfileShare in shareAdministration appliesTo {
     principal: Account,
     resource: Profile,
     context: {},
   };
-  action viewProfileShareHouseholds in shareAdministration appliesTo {
+  action viewProfileShares in shareAdministration appliesTo {
     principal: Account,
     resource: Profile,
     context: {},
@@ -289,7 +289,7 @@ namespace Streamarr {
     resource: Share,
     context: {},
   };
-  action rejectProfileShare in shareAdministration appliesTo {
+  action declineProfileShare in shareAdministration appliesTo {
     principal: Account,
     resource: Share,
     context: {},

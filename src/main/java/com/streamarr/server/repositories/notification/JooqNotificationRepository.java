@@ -23,7 +23,7 @@ import com.streamarr.server.domain.notification.NotificationKind;
 import com.streamarr.server.domain.notification.NotificationKinds;
 import com.streamarr.server.domain.notification.NotificationTell;
 import com.streamarr.server.domain.notification.RecipientReference;
-import com.streamarr.server.domain.notification.RequestSettlement;
+import com.streamarr.server.domain.notification.ResolvedRequests;
 import com.streamarr.server.domain.notification.StoredNotification;
 import com.streamarr.server.domain.notification.SubjectReference;
 import com.streamarr.server.domain.pagination.Row;
@@ -100,7 +100,7 @@ public class JooqNotificationRepository implements NotificationRepository {
   }
 
   @Override
-  public List<ChangedNotification> resolve(RequestSettlement resolution) {
+  public List<ChangedNotification> resolve(ResolvedRequests resolution) {
     var at = val(resolution.at().atOffset(ZoneOffset.UTC));
     var beforeTheExpiry = NOTIFICATION.EXPIRES_AT.isNull().or(at.lt(NOTIFICATION.EXPIRES_AT));
     var resolved = RequestResolution.valueOf(resolution.resolution().name());
@@ -205,7 +205,7 @@ public class JooqNotificationRepository implements NotificationRepository {
   private static Condition historyAt(Instant now) {
     var readNews =
         NOTIFICATION.FORM.eq(inline(NotificationForm.NEWS)).and(NOTIFICATION.READ_AT.isNotNull());
-    var settledRequest =
+    var resolvedOrExpiredRequest =
         NOTIFICATION
             .FORM
             .eq(inline(NotificationForm.REQUEST))
@@ -214,7 +214,7 @@ public class JooqNotificationRepository implements NotificationRepository {
                     .RESOLUTION
                     .isNotNull()
                     .or(NOTIFICATION.EXPIRES_AT.le(now.atOffset(ZoneOffset.UTC))));
-    return readNews.or(settledRequest);
+    return readNews.or(resolvedOrExpiredRequest);
   }
 
   private Row<StoredNotification> rowOf(NotificationRecord stored) {
@@ -288,7 +288,7 @@ public class JooqNotificationRepository implements NotificationRepository {
   private static Condition ofForm(DismissalSelector.DismissedForm form) {
     return switch (form) {
       case NEWS -> NOTIFICATION.FORM.eq(inline(NotificationForm.NEWS));
-      case WAITING_REQUESTS ->
+      case UNRESOLVED_REQUESTS ->
           NOTIFICATION
               .FORM
               .eq(inline(NotificationForm.REQUEST))
@@ -299,7 +299,7 @@ public class JooqNotificationRepository implements NotificationRepository {
   // A decision made before the expiry joins its answer to the snapshot, under the name every
   // request kind's snapshot gives it.
   private static Field<JSONB> snapshotAnswering(
-      RequestSettlement resolution, Condition beforeTheExpiry) {
+      ResolvedRequests resolution, Condition beforeTheExpiry) {
     return resolution
         .answer()
         .map(answer ->

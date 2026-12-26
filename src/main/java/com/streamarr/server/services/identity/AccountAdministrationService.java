@@ -182,9 +182,9 @@ public class AccountAdministrationService {
             .build());
   }
 
-  // The demotion holds the Account's row, so an offer that read the role first has committed its
-  // request, and one that reads it later no longer tells the Account. The Household is read past
-  // the copy loaded before the demotion, which a move committed in between leaves stale.
+  // The demotion holds the Account's row: a share request that read the role before has committed
+  // its Notification request, and one that reads it later no longer tells the Account. The copy
+  // loaded before the demotion may name a Household that the Account has since left.
   private void dismissRequestsOfFormerHouseholdAdmin(UUID accountId, Instant now) {
     userAccountRepository
         .findByIdAndReloadFromDatabase(accountId)
@@ -262,9 +262,9 @@ public class AccountAdministrationService {
   }
 
   /**
-   * A disabled issuer leaves no unexpired codes, pending invitations or offers behind, and a
-   * demotion invalidates those the issuer no longer has authority for (ADR 0024 §Invitations). For
-   * a deleted issuer, {@link AccountRemoval} and V058's triggers do so.
+   * A disabled issuer leaves no unexpired codes, pending invitations or share requests behind, and
+   * a demotion invalidates those the issuer no longer has authority for (ADR 0024 §Invitations).
+   * For a deleted issuer, {@link AccountRemoval} and V058's triggers do so.
    */
   private int invalidateIssuedCredentials(UUID issuerAccountId, IssuerAuthorityLoss authorityLoss) {
     var now = clock.instant();
@@ -279,29 +279,29 @@ public class AccountAdministrationService {
         + switch (authorityLoss) {
           case ACCOUNT_DISABLED -> {
             managerInvitationLifecycle.invalidatePendingInvitedBy(issuerAccountId, reason, now);
-            yield shareLifecycle.invalidatePendingOfferedBy(
-                    issuerAccountId, ProfileShareLifecycle.OFFERER_NO_LONGER_AUTHORIZED, now)
+            yield shareLifecycle.invalidatePendingRequestedBy(
+                    issuerAccountId, ProfileShareLifecycle.REQUESTER_NO_LONGER_AUTHORIZED, now)
                 + shareCodeIssuers.afterIssuerDisabled(issuerAccountId, now);
           }
           case SERVER_ADMIN_REVOKED ->
-              invalidateUnauthorizedProfileShareOffers(issuerAccountId, now)
+              invalidateUnauthorizedShareRequests(issuerAccountId, now)
                   + shareCodeIssuers.afterIssuerChanged(issuerAccountId, now);
         };
   }
 
-  private int invalidateUnauthorizedProfileShareOffers(UUID issuerAccountId, Instant now) {
+  private int invalidateUnauthorizedShareRequests(UUID issuerAccountId, Instant now) {
     var invalidated = 0;
-    var pendingOffers =
-        profileHouseholdShareRepository.findByOfferedByAccountIdAndStatus(
+    var pendingShareRequests =
+        profileHouseholdShareRepository.findByRequestedByAccountIdAndStatus(
             issuerAccountId, ProfileShareStatus.PENDING);
-    for (var offer : pendingOffers) {
-      if (offer.statusAt(now) != ProfileShareStatus.PENDING
-          || mayStillOfferProfile(issuerAccountId, offer.getProfileId())) {
+    for (var shareRequest : pendingShareRequests) {
+      if (shareRequest.statusAt(now) != ProfileShareStatus.PENDING
+          || mayStillRequestShare(issuerAccountId, shareRequest.getProfileId())) {
         continue;
       }
 
       if (shareLifecycle.tryInvalidatePending(
-          offer.getId(), ProfileShareLifecycle.OFFERER_NO_LONGER_AUTHORIZED, now)) {
+          shareRequest.getId(), ProfileShareLifecycle.REQUESTER_NO_LONGER_AUTHORIZED, now)) {
         invalidated++;
       }
     }
@@ -309,9 +309,9 @@ public class AccountAdministrationService {
     return invalidated;
   }
 
-  private boolean mayStillOfferProfile(UUID accountId, UUID profileId) {
+  private boolean mayStillRequestShare(UUID accountId, UUID profileId) {
     return switch (authorizationService.decideForAccount(
-        accountId, new Intent.OfferProfileShare(profileId))) {
+        accountId, new Intent.RequestProfileShare(profileId))) {
       case Decision.Allowed<AuthorizationUnit> _ -> true;
       case Decision.Denied<AuthorizationUnit> _ -> false;
       case Decision.Failed<AuthorizationUnit> _ -> throw new AuthorizationUnavailableException();

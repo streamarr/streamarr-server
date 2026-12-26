@@ -29,8 +29,8 @@ import com.streamarr.server.services.events.notification.ProfileShareAnswer;
 import com.streamarr.server.services.events.notification.ProfileShareAnsweredSnapshot;
 import com.streamarr.server.services.events.notification.ProfileShareEndedBy;
 import com.streamarr.server.services.events.notification.ProfileShareEndedSnapshot;
-import com.streamarr.server.services.events.notification.ProfileShareOfferedSnapshot;
 import com.streamarr.server.services.events.notification.ProfileShareReader;
+import com.streamarr.server.services.events.notification.ProfileShareRequestedSnapshot;
 import com.streamarr.server.services.identity.AccountLifecycleService.TransferAccountCommand;
 import com.streamarr.server.services.identity.HouseholdDeletionService.DeleteLastAccountAndHouseholdCommand;
 import com.streamarr.server.services.identity.HouseholdDeletionService.TransferLastAccountAndDeleteHouseholdCommand;
@@ -69,7 +69,7 @@ import tools.jackson.databind.JsonNode;
 class SharingNotificationsIT extends AbstractIntegrationTest {
 
   private static final String CONNECTED_EMAIL = "ollie@example.com";
-  private static final String OFFERED = "PROFILE_SHARE_OFFERED";
+  private static final String REQUESTED = "PROFILE_SHARE_REQUESTED";
   private static final String ANSWERED = "PROFILE_SHARE_ANSWERED";
   private static final String ENDED = "PROFILE_SHARE_ENDED";
 
@@ -142,21 +142,24 @@ class SharingNotificationsIT extends AbstractIntegrationTest {
 
   @Test
   @DisplayName(
-      "Should give each HouseholdAdmin of the target Household a request when a Profile is offered")
-  void shouldGiveEachHouseholdAdminOfTheTargetHouseholdARequestWhenAProfileIsOffered() {
-    var offer = steps.offer(sam, sam.profile(), riverside);
+      "Should give each HouseholdAdmin of the target Household a request when someone requests to"
+          + " share a Profile")
+  void
+      shouldGiveEachHouseholdAdminOfTheTargetHouseholdARequestWhenSomeoneRequestsToShareAProfile() {
+    var shareRequest = steps.requestShare(sam, sam.profile(), riverside);
 
-    var stored = stored(offer);
-    var offeredAt = stored.getExpiresAt().minus(invitationLifetime.invitationLifetime());
-    assertThat(requestsAbout(offer))
+    var stored = stored(shareRequest);
+    var requestedAt = stored.getExpiresAt().minus(invitationLifetime.invitationLifetime());
+    assertThat(requestsAbout(shareRequest))
         .allSatisfy(request -> {
           assertThat(request.form()).isEqualTo("REQUEST");
           assertThat(request.snapshot())
               .isEqualTo(
                   document(
-                      new ProfileShareOfferedSnapshot(sam.profile().getName(), Optional.empty())));
+                      new ProfileShareRequestedSnapshot(
+                          sam.profile().getName(), Optional.empty())));
           assertThat(request.expiresAt()).contains(stored.getExpiresAt());
-          assertThat(request.latestEventAt()).isEqualTo(offeredAt);
+          assertThat(request.latestEventAt()).isEqualTo(requestedAt);
           assertThat(request.resolution()).isEmpty();
         })
         .extracting(Row::recipient)
@@ -165,24 +168,26 @@ class SharingNotificationsIT extends AbstractIntegrationTest {
 
   @Test
   @DisplayName(
-      "Should tell the Account that made the offer nothing when it administers the target"
+      "Should tell the Account that sent the share request nothing when it administers the target"
           + " Household")
-  void shouldTellTheAccountThatMadeTheOfferNothingWhenItAdministersTheTargetHousehold() {
+  void shouldTellTheAccountThatSentTheShareRequestNothingWhenItAdministersTheTargetHousehold() {
     var kai = track(authTestSupport.createIdentity());
     var ollie = steps.profileManagedBy("Ollie", kai, kai, riverside);
 
-    var offer = steps.offer(riverside, ollie, riverside);
+    var shareRequest = steps.requestShare(riverside, ollie, riverside);
 
-    assertThat(requestsAbout(offer))
+    assertThat(requestsAbout(shareRequest))
         .extracting(Row::recipient)
         .containsExactly(account(riversideAdmin));
   }
 
   @Test
-  @DisplayName("Should give no request to a HouseholdAdmin when it was promoted after the offer")
-  void shouldGiveNoRequestToAHouseholdAdminWhenItWasPromotedAfterTheOffer() {
+  @DisplayName(
+      "Should give no Notification request to a HouseholdAdmin when it was promoted after the share"
+          + " request")
+  void shouldGiveNoNotificationRequestToAHouseholdAdminWhenItWasPromotedAfterTheShareRequest() {
     var member = track(authTestSupport.createHouseholdMemberIdentity(riverside));
-    var offer = steps.offer(sam, sam.profile(), riverside);
+    var shareRequest = steps.requestShare(sam, sam.profile(), riverside);
     var serverAdmin = track(authTestSupport.createAdminIdentity());
 
     var outcome =
@@ -191,7 +196,7 @@ class SharingNotificationsIT extends AbstractIntegrationTest {
 
     assertThat(outcome).isInstanceOf(Outcome.Accepted.class);
     assertThat(rows.of(account(member))).isEmpty();
-    assertThat(requestsAbout(offer)).hasSize(2);
+    assertThat(requestsAbout(shareRequest)).hasSize(2);
   }
 
   @Test
@@ -200,9 +205,11 @@ class SharingNotificationsIT extends AbstractIntegrationTest {
     transactionTemplate.executeWithoutResult(
         _ -> userAccountRepository.tryDisable(riversideAdmin.account().getId()));
 
-    var offer = steps.offer(sam, sam.profile(), riverside);
+    var shareRequest = steps.requestShare(sam, sam.profile(), riverside);
 
-    assertThat(requestsAbout(offer)).extracting(Row::recipient).contains(account(riversideAdmin));
+    assertThat(requestsAbout(shareRequest))
+        .extracting(Row::recipient)
+        .contains(account(riversideAdmin));
   }
 
   @Test
@@ -211,78 +218,78 @@ class SharingNotificationsIT extends AbstractIntegrationTest {
   void shouldGiveNoRequestToAServerAdminWhenItDoesNotAdministerTheTargetHousehold() {
     var serverAdmin = track(authTestSupport.createAdminIdentity());
 
-    var offer = steps.offer(sam, sam.profile(), riverside);
+    var shareRequest = steps.requestShare(sam, sam.profile(), riverside);
 
     assertThat(rows.of(account(serverAdmin))).isEmpty();
-    assertThat(requestsAbout(offer))
+    assertThat(requestsAbout(shareRequest))
         .extracting(Row::recipient)
         .containsExactlyInAnyOrder(account(riverside), account(riversideAdmin));
   }
 
   @Test
   @DisplayName(
-      "Should give each HouseholdAdmin a request when connecting a Profile offers it to them again")
-  void shouldGiveEachHouseholdAdminARequestWhenConnectingAProfileOffersItToThemAgain() {
+      "Should give each HouseholdAdmin a request when connecting a Profile requests its share again")
+  void shouldGiveEachHouseholdAdminARequestWhenConnectingAProfileRequestsItsShareAgain() {
     var ollie = steps.profileManagedBy("Ollie", sam, sam);
-    steps.accept(riverside, steps.offer(sam, ollie, riverside));
+    steps.accept(riverside, steps.requestShare(sam, ollie, riverside));
 
     connect(ollie, riverside);
 
-    var reoffer =
+    var requestedAgain =
         shareRepository.findByProfileId(ollie.getId()).stream()
             .filter(share -> share.getStatus() == ProfileShareStatus.PENDING)
             .filter(share -> share.getHouseholdId().equals(riverside.household().getId()))
             .findFirst()
             .orElseThrow();
-    assertThat(requestsAbout(reoffer))
+    assertThat(requestsAbout(requestedAgain))
         .allSatisfy(request ->
             assertThat(request.snapshot())
-                .isEqualTo(document(new ProfileShareOfferedSnapshot("Ollie", Optional.empty()))))
+                .isEqualTo(document(new ProfileShareRequestedSnapshot("Ollie", Optional.empty()))))
         .extracting(Row::recipient)
         .containsExactlyInAnyOrder(account(riverside), account(riversideAdmin));
   }
 
   @Test
   @DisplayName(
-      "Should keep nothing of the Accounts that acted when an offer and its rejection tell both"
-          + " sides")
-  void shouldKeepNothingOfTheAccountsThatActedWhenAnOfferAndItsRejectionTellBothSides()
+      "Should keep nothing of the Accounts that acted when a share request and its decline tell"
+          + " both sides")
+  void shouldKeepNothingOfTheAccountsThatActedWhenAShareRequestAndItsDeclineTellBothSides()
       throws Exception {
-    var offer =
+    var shareRequest =
         UUID.fromString(
             graphql(
                 sam,
-                "$.data.offerProfileShare.share.id",
+                "$.data.requestProfileShare.share.id",
                 """
-                mutation { offerProfileShare(input: {profileId: "%s", shareCode: "%s"}) {
+                mutation { requestProfileShare(input: {profileId: "%s", shareCode: "%s"}) {
                   share { id } userErrors { __typename } } }
                 """
                     .formatted(sam.profile().getId(), authTestSupport.shareCodeFor(riverside))));
 
     graphql(
         riversideAdmin,
-        "$.data.rejectProfileShare.share.status",
+        "$.data.declineProfileShare.share.status",
         """
-        mutation { rejectProfileShare(input: {shareId: "%s"}) {
+        mutation { declineProfileShare(input: {shareId: "%s"}) {
           share { status } userErrors { __typename } } }
         """
-            .formatted(offer));
+            .formatted(shareRequest));
 
     var actors =
         new String[] {
           sam.account().getId().toString(), riversideAdmin.account().getId().toString()
         };
-    assertThat(storedCopiesAbout(offer))
+    assertThat(storedCopiesAbout(shareRequest))
         .hasSize(3)
         .allSatisfy(stored -> assertThat(stored).doesNotContain(actors));
   }
 
   @Test
-  @DisplayName("Should make no Notification when the offer that would make it rolls back")
-  void shouldMakeNoNotificationWhenTheOfferThatWouldMakeItRollsBack() {
+  @DisplayName("Should make no Notification when the share request that would make it rolls back")
+  void shouldMakeNoNotificationWhenTheShareRequestThatWouldMakeItRollsBack() {
     var now = Instant.now();
 
-    var offer =
+    var shareRequest =
         transactionTemplate.execute(status -> {
           var made =
               shareLifecycle.create(
@@ -290,7 +297,7 @@ class SharingNotificationsIT extends AbstractIntegrationTest {
                       .profileId(sam.profile().getId())
                       .householdId(riverside.household().getId())
                       .status(ProfileShareStatus.PENDING)
-                      .offeredByAccountId(sam.account().getId())
+                      .requestedByAccountId(sam.account().getId())
                       .expiresAt(now.plus(invitationLifetime.invitationLifetime()))
                       .build(),
                   now);
@@ -298,27 +305,28 @@ class SharingNotificationsIT extends AbstractIntegrationTest {
           return made;
         });
 
-    assertThat(rows.about(SubjectReference.profileShare(offer.getId()))).isEmpty();
+    assertThat(rows.about(SubjectReference.profileShare(shareRequest.getId()))).isEmpty();
   }
 
   @ParameterizedTest
   @EnumSource(ProfileShareAnswer.class)
   @DisplayName(
-      "Should resolve the requests as decided with the answer when the offer is accepted or"
-          + " rejected")
-  void shouldResolveTheRequestsAsDecidedWithTheAnswerWhenTheOfferIsAcceptedOrRejected(
-      ProfileShareAnswer answer) {
-    var offer = steps.offer(sam, sam.profile(), riverside);
+      "Should resolve the Notification requests as decided with the answer when the share request"
+          + " is accepted or declined")
+  void
+      shouldResolveTheNotificationRequestsAsDecidedWithTheAnswerWhenTheShareRequestIsAcceptedOrDeclined(
+          ProfileShareAnswer answer) {
+    var shareRequest = steps.requestShare(sam, sam.profile(), riverside);
 
     Outcome<?, ?> outcome =
         switch (answer) {
-          case ACCEPTED -> sharing.acceptProfileShare(identityOf(riverside), offer.getId());
-          case REJECTED -> sharing.rejectProfileShare(identityOf(riverside), offer.getId());
+          case ACCEPTED -> sharing.acceptProfileShare(identityOf(riverside), shareRequest.getId());
+          case DECLINED -> sharing.declineProfileShare(identityOf(riverside), shareRequest.getId());
         };
 
     assertThat(outcome).isInstanceOf(Outcome.Accepted.class);
-    var decidedAt = stored(offer).getDecidedAt();
-    assertThat(requestsAbout(offer))
+    var decidedAt = stored(shareRequest).getDecidedAt();
+    assertThat(requestsAbout(shareRequest))
         .hasSize(2)
         .allSatisfy(request -> {
           assertThat(request.resolution()).contains("DECIDED");
@@ -326,7 +334,7 @@ class SharingNotificationsIT extends AbstractIntegrationTest {
           assertThat(request.snapshot())
               .isEqualTo(
                   document(
-                      new ProfileShareOfferedSnapshot(
+                      new ProfileShareRequestedSnapshot(
                           sam.profile().getName(), Optional.of(answer))));
         });
   }
@@ -334,35 +342,37 @@ class SharingNotificationsIT extends AbstractIntegrationTest {
   @ParameterizedTest
   @EnumSource(Withdrawal.class)
   @DisplayName(
-      "Should resolve the requests as withdrawn when the offer is canceled, replaced or"
-          + " invalidated")
-  void shouldResolveTheRequestsAsWithdrawnWhenTheOfferIsCanceledReplacedOrInvalidated(
-      Withdrawal withdrawal) {
+      "Should resolve the Notification requests as withdrawn when the share request is canceled,"
+          + " replaced or invalidated")
+  void
+      shouldResolveTheNotificationRequestsAsWithdrawnWhenTheShareRequestIsCanceledReplacedOrInvalidated(
+          Withdrawal withdrawal) {
     var theo = track(authTestSupport.createHouseholdMemberIdentity(sam));
     var kai = steps.profileManagedBy("Kai", sam, sam, theo);
-    var offer = steps.offer(theo, kai, riverside);
+    var shareRequest = steps.requestShare(theo, kai, riverside);
 
     switch (withdrawal) {
-      case CANCELED -> sharing.cancelProfileShare(identityOf(theo), offer.getId());
-      case REPLACED -> steps.offer(theo, kai, riverside);
-      case OFFERER_NO_LONGER_AUTHORIZED -> {
-        // Disabled in the database alone, so the offer still waits when the Household accepts it.
-        var offerer = userAccountRepository.findById(theo.account().getId()).orElseThrow();
-        offerer.setEnabled(false);
-        userAccountRepository.saveAndFlush(offerer);
-        sharing.acceptProfileShare(identityOf(riverside), offer.getId());
+      case CANCELED -> sharing.cancelProfileShare(identityOf(theo), shareRequest.getId());
+      case REPLACED -> steps.requestShare(theo, kai, riverside);
+      case REQUESTER_NO_LONGER_AUTHORIZED -> {
+        // Disabled in the database alone, so the share request still waits when the Household
+        // accepts it.
+        var requester = userAccountRepository.findById(theo.account().getId()).orElseThrow();
+        requester.setEnabled(false);
+        userAccountRepository.saveAndFlush(requester);
+        sharing.acceptProfileShare(identityOf(riverside), shareRequest.getId());
       }
     }
 
-    assertThat(stored(offer).getStatus()).isEqualTo(withdrawal.status);
-    assertWithdrawn(offer);
+    assertThat(stored(shareRequest).getStatus()).isEqualTo(withdrawal.status);
+    assertWithdrawn(shareRequest);
   }
 
-  /** How an offer stops waiting with nobody deciding it. */
+  /** How a share request stops waiting with nobody deciding it. */
   enum Withdrawal {
     CANCELED(ProfileShareStatus.CANCELED),
     REPLACED(ProfileShareStatus.CANCELED),
-    OFFERER_NO_LONGER_AUTHORIZED(ProfileShareStatus.INVALIDATED);
+    REQUESTER_NO_LONGER_AUTHORIZED(ProfileShareStatus.INVALIDATED);
 
     private final ProfileShareStatus status;
 
@@ -373,11 +383,13 @@ class SharingNotificationsIT extends AbstractIntegrationTest {
 
   @Test
   @DisplayName(
-      "Should give new requests and withdraw the older ones when an offer replaces an older offer")
-  void shouldGiveNewRequestsAndWithdrawTheOlderOnesWhenAnOfferReplacesAnOlderOffer() {
-    var older = steps.offer(sam, sam.profile(), riverside);
+      "Should give new Notification requests and withdraw the older ones when a share request"
+          + " replaces an older share request")
+  void
+      shouldGiveNewNotificationRequestsAndWithdrawTheOlderOnesWhenAShareRequestReplacesAnOlderShareRequest() {
+    var older = steps.requestShare(sam, sam.profile(), riverside);
 
-    var newer = steps.offer(sam, sam.profile(), riverside);
+    var newer = steps.requestShare(sam, sam.profile(), riverside);
 
     assertWithdrawn(older);
     assertThat(requestsAbout(newer))
@@ -388,11 +400,12 @@ class SharingNotificationsIT extends AbstractIntegrationTest {
 
   @Test
   @DisplayName(
-      "Should resolve the request as withdrawn when an Account transfer makes the offer its"
-          + " Profile's home share")
-  void shouldResolveTheRequestAsWithdrawnWhenAnAccountTransferMakesTheOfferItsProfilesHomeShare() {
+      "Should resolve the Notification request as withdrawn when an Account transfer turns the"
+          + " share request into its Profile's home share")
+  void
+      shouldResolveTheNotificationRequestAsWithdrawnWhenAnAccountTransferTurnsTheShareRequestIntoItsProfilesHomeShare() {
     var ben = track(authTestSupport.createHouseholdMemberIdentity(riverside));
-    var offer = steps.offer(ben, ben.profile(), sam);
+    var shareRequest = steps.requestShare(ben, ben.profile(), sam);
     var serverAdmin = track(authTestSupport.createAdminIdentity());
 
     var outcome =
@@ -406,9 +419,9 @@ class SharingNotificationsIT extends AbstractIntegrationTest {
                 .build());
 
     assertThat(outcome).isInstanceOf(Outcome.Accepted.class);
-    var home = stored(offer);
+    var home = stored(shareRequest);
     assertThat(home.getStatus()).isEqualTo(ProfileShareStatus.ACTIVE);
-    assertThat(requestsAbout(offer))
+    assertThat(requestsAbout(shareRequest))
         .singleElement()
         .satisfies(request -> {
           assertThat(request.recipient()).isEqualTo(account(sam));
@@ -417,93 +430,98 @@ class SharingNotificationsIT extends AbstractIntegrationTest {
           assertThat(request.snapshot())
               .isEqualTo(
                   document(
-                      new ProfileShareOfferedSnapshot(ben.profile().getName(), Optional.empty())));
+                      new ProfileShareRequestedSnapshot(
+                          ben.profile().getName(), Optional.empty())));
         });
-    assertThat(answersAbout(offer)).isEmpty();
+    assertThat(answersAbout(shareRequest)).isEmpty();
   }
 
   @ParameterizedTest
-  @EnumSource(OffererChange.class)
+  @EnumSource(RequesterChange.class)
   @DisplayName(
-      "Should withdraw the requests when the Account that made the offer is disabled, deleted or"
-          + " loses ServerAdmin")
-  void shouldWithdrawTheRequestsWhenTheAccountThatMadeTheOfferIsDisabledDeletedOrLosesServerAdmin(
-      OffererChange change) {
+      "Should withdraw the Notification requests when the Account that sent the share request is"
+          + " disabled, deleted or loses ServerAdmin")
+  void
+      shouldWithdrawTheNotificationRequestsWhenTheAccountThatSentTheShareRequestIsDisabledDeletedOrLosesServerAdmin(
+          RequesterChange change) {
     var serverAdmin = track(authTestSupport.createAdminIdentity());
-    var offerer =
+    var requester =
         switch (change) {
           case DISABLED, DELETED -> track(authTestSupport.createHouseholdMemberIdentity(sam));
           case SERVER_ADMIN_REVOKED -> track(authTestSupport.createAdminIdentity());
         };
     var kai =
         switch (change) {
-          case DISABLED, DELETED -> steps.profileManagedBy("Kai", sam, sam, offerer);
+          case DISABLED, DELETED -> steps.profileManagedBy("Kai", sam, sam, requester);
           case SERVER_ADMIN_REVOKED -> steps.profileManagedBy("Kai", sam, sam);
         };
-    var offer = steps.offer(offerer, kai, riverside);
+    var shareRequest = steps.requestShare(requester, kai, riverside);
 
     Outcome<?, ?> outcome =
         switch (change) {
           case DISABLED ->
               accountAdministration.disableAccount(
-                  authTestSupport.freshIdentityOf(serverAdmin), offerer.account().getId());
+                  authTestSupport.freshIdentityOf(serverAdmin), requester.account().getId());
           case DELETED ->
-              accountLifecycle.deleteMyAccount(authTestSupport.freshIdentityOf(offerer), "DELETE");
+              accountLifecycle.deleteMyAccount(
+                  authTestSupport.freshIdentityOf(requester), "DELETE");
           case SERVER_ADMIN_REVOKED ->
               accountAdministration.revokeServerAdmin(
                   authTestSupport.freshIdentityOf(serverAdmin),
-                  offerer.account().getId(),
+                  requester.account().getId(),
                   "rotation");
         };
 
     assertThat(outcome).isInstanceOf(Outcome.Accepted.class);
-    assertThat(stored(offer).getStatus()).isEqualTo(ProfileShareStatus.INVALIDATED);
-    assertThat(stored(offer).getInvalidationReason()).contains(change.reason);
-    assertWithdrawn(offer);
+    assertThat(stored(shareRequest).getStatus()).isEqualTo(ProfileShareStatus.INVALIDATED);
+    assertThat(stored(shareRequest).getInvalidationReason()).contains(change.reason);
+    assertWithdrawn(shareRequest);
   }
 
-  /** What becomes of the Account that made an offer while the offer waits. */
-  enum OffererChange {
+  /** What becomes of the Account that sent a share request while it waits. */
+  enum RequesterChange {
     DISABLED("requester can no longer share this Profile"),
     DELETED("requester's Account was deleted"),
     SERVER_ADMIN_REVOKED("requester can no longer share this Profile");
 
     private final String reason;
 
-    OffererChange(String reason) {
+    RequesterChange(String reason) {
       this.reason = reason;
     }
   }
 
   @Test
   @DisplayName(
-      "Should withdraw the requests when the manager that made the offer stops managing the"
-          + " Profile")
-  void shouldWithdrawTheRequestsWhenTheManagerThatMadeTheOfferStopsManagingTheProfile() {
+      "Should withdraw the Notification requests when the manager that sent the share request stops"
+          + " managing the Profile")
+  void
+      shouldWithdrawTheNotificationRequestsWhenTheManagerThatSentTheShareRequestStopsManagingTheProfile() {
     var theo = track(authTestSupport.createHouseholdMemberIdentity(sam));
     var kai = steps.profileManagedBy("Kai", sam, sam, theo);
-    var offer = steps.offer(theo, kai, riverside);
+    var shareRequest = steps.requestShare(theo, kai, riverside);
 
     var outcome = profileManagement.relinquishProfileManagement(identityOf(theo), kai.getId());
 
     assertThat(outcome).isInstanceOf(Outcome.Accepted.class);
-    assertThat(stored(offer).getStatus()).isEqualTo(ProfileShareStatus.INVALIDATED);
-    assertWithdrawn(offer);
+    assertThat(stored(shareRequest).getStatus()).isEqualTo(ProfileShareStatus.INVALIDATED);
+    assertWithdrawn(shareRequest);
   }
 
   @Test
   @DisplayName(
-      "Should tell the offering side, except the Account that answered, when an offer is accepted")
-  void shouldTellTheOfferingSideExceptTheAccountThatAnsweredWhenAnOfferIsAccepted() {
+      "Should tell the Profile's side, except the Account that answered, when a share request is"
+          + " accepted")
+  void shouldTellTheProfilesSideExceptTheAccountThatAnsweredWhenAShareRequestIsAccepted() {
     var theo = track(authTestSupport.createHouseholdMemberIdentity(sam));
     var ollie = steps.profileManagedBy("Ollie", sam, sam, theo, riversideAdmin);
-    var offer = steps.offer(sam, ollie, riverside);
+    var shareRequest = steps.requestShare(sam, ollie, riverside);
 
-    var outcome = sharing.acceptProfileShare(identityOf(riversideAdmin), offer.getId());
+    var outcome = sharing.acceptProfileShare(identityOf(riversideAdmin), shareRequest.getId());
 
     assertThat(outcome).isInstanceOf(Outcome.Accepted.class);
-    var answeredAt = stored(offer).getDecidedAt();
-    assertThat(answersAbout(offer))
+    var answeredAt = stored(shareRequest).getDecidedAt();
+    assertThat(answersAbout(shareRequest))
         .allSatisfy(news -> {
           assertThat(news.form()).isEqualTo("NEWS");
           assertThat(news.snapshot())
@@ -519,16 +537,16 @@ class SharingNotificationsIT extends AbstractIntegrationTest {
 
   @Test
   @DisplayName(
-      "Should tell the Profile's own Account of its own Profile and each other manager of the"
-          + " Profile by name when the offer is answered")
-  void shouldTellTheProfilesOwnAccountOfItsOwnProfileWhenTheOfferIsAnswered() {
+      "Should tell the Profile's own Account of its own Profile and the requesting ServerAdmin of the"
+          + " Profile by name when the share request is answered")
+  void shouldTellTheProfilesOwnAccountOfItsOwnProfileWhenTheShareRequestIsAnswered() {
     var serverAdmin = track(authTestSupport.createAdminIdentity());
-    var offer = steps.offer(serverAdmin, sam.profile(), riverside);
+    var shareRequest = steps.requestShare(serverAdmin, sam.profile(), riverside);
 
-    var outcome = sharing.acceptProfileShare(identityOf(riverside), offer.getId());
+    var outcome = sharing.acceptProfileShare(identityOf(riverside), shareRequest.getId());
 
     assertThat(outcome).isInstanceOf(Outcome.Accepted.class);
-    assertThat(answersAbout(offer))
+    assertThat(answersAbout(shareRequest))
         .extracting(Row::recipient, Row::snapshot)
         .containsExactlyInAnyOrder(
             tuple(
@@ -547,16 +565,53 @@ class SharingNotificationsIT extends AbstractIntegrationTest {
 
   @Test
   @DisplayName(
-      "Should tell a ServerAdmin of its own Profile when it offered that Profile and the offer is"
-          + " answered")
-  void shouldTellAServerAdminOfItsOwnProfileWhenItOfferedThatProfileAndTheOfferIsAnswered() {
+      "Should tell a direct manager of someone's own Personal Profile of the Profile by name when the"
+          + " share request is answered")
+  void shouldTellADirectManagerOfAPersonalProfileByNameWhenTheShareRequestIsAnswered() {
     var serverAdmin = track(authTestSupport.createAdminIdentity());
-    var offer = steps.offer(serverAdmin, serverAdmin.profile(), riverside);
+    var theo = track(authTestSupport.createHouseholdMemberIdentity(sam));
+    steps.addManager(sam.profile(), theo);
+    var shareRequest = steps.requestShare(serverAdmin, sam.profile(), riverside);
 
-    var outcome = sharing.acceptProfileShare(identityOf(riverside), offer.getId());
+    var outcome = sharing.acceptProfileShare(identityOf(riverside), shareRequest.getId());
 
     assertThat(outcome).isInstanceOf(Outcome.Accepted.class);
-    assertThat(answersAbout(offer))
+    assertThat(answersAbout(shareRequest))
+        .extracting(Row::recipient, Row::snapshot)
+        .containsExactlyInAnyOrder(
+            tuple(
+                account(sam),
+                answeredByRiverside(
+                    sam.profile(),
+                    ProfileShareReader.PROFILE_ACCOUNT,
+                    ProfileShareAnswer.ACCEPTED)),
+            tuple(
+                account(theo),
+                answeredByRiverside(
+                    sam.profile(),
+                    ProfileShareReader.PROFILE_MANAGER,
+                    ProfileShareAnswer.ACCEPTED)),
+            tuple(
+                account(serverAdmin),
+                answeredByRiverside(
+                    sam.profile(),
+                    ProfileShareReader.PROFILE_MANAGER,
+                    ProfileShareAnswer.ACCEPTED)));
+  }
+
+  @Test
+  @DisplayName(
+      "Should tell a ServerAdmin of its own Profile when it requested that Profile's share and the"
+          + " share request is answered")
+  void
+      shouldTellAServerAdminOfItsOwnProfileWhenItRequestedThatProfilesShareAndTheShareRequestIsAnswered() {
+    var serverAdmin = track(authTestSupport.createAdminIdentity());
+    var shareRequest = steps.requestShare(serverAdmin, serverAdmin.profile(), riverside);
+
+    var outcome = sharing.acceptProfileShare(identityOf(riverside), shareRequest.getId());
+
+    assertThat(outcome).isInstanceOf(Outcome.Accepted.class);
+    assertThat(answersAbout(shareRequest))
         .extracting(Row::recipient, Row::snapshot)
         .containsExactly(
             tuple(
@@ -569,51 +624,53 @@ class SharingNotificationsIT extends AbstractIntegrationTest {
 
   @Test
   @DisplayName(
-      "Should tell the Account of a restricted Personal Profile nothing when an offer of its"
-          + " Profile is answered")
-  void shouldTellTheAccountOfARestrictedPersonalProfileNothingWhenAnOfferOfItsProfileIsAnswered() {
+      "Should tell the Account of a restricted Personal Profile nothing when a share request for"
+          + " its Profile is answered")
+  void
+      shouldTellTheAccountOfARestrictedPersonalProfileNothingWhenAShareRequestForItsProfileIsAnswered() {
     var kid = steps.supervised(track(authTestSupport.createHouseholdMemberIdentity(sam)), sam);
-    var offer = steps.offer(sam, kid.profile(), riverside);
+    var shareRequest = steps.requestShare(sam, kid.profile(), riverside);
 
-    var outcome = sharing.rejectProfileShare(identityOf(riversideAdmin), offer.getId());
+    var outcome = sharing.declineProfileShare(identityOf(riversideAdmin), shareRequest.getId());
 
     assertThat(outcome).isInstanceOf(Outcome.Accepted.class);
-    assertThat(answersAbout(offer)).extracting(Row::recipient).containsExactly(account(sam));
+    assertThat(answersAbout(shareRequest)).extracting(Row::recipient).containsExactly(account(sam));
     assertThat(rows.of(account(kid))).isEmpty();
   }
 
   @Test
   @DisplayName(
-      "Should tell the Account that made the offer when a ServerAdmin offered for a Profile")
-  void shouldTellTheAccountThatMadeTheOfferWhenAServerAdminOfferedForAProfile() {
+      "Should tell the Account that sent the share request when a ServerAdmin requested a Profile's"
+          + " share")
+  void shouldTellTheAccountThatSentTheShareRequestWhenAServerAdminRequestedAProfilesShare() {
     var serverAdmin = track(authTestSupport.createAdminIdentity());
     var ollie = steps.profileManagedBy("Ollie", sam, sam);
-    var offer = steps.offer(serverAdmin, ollie, riverside);
+    var shareRequest = steps.requestShare(serverAdmin, ollie, riverside);
 
-    var outcome = sharing.rejectProfileShare(identityOf(riverside), offer.getId());
+    var outcome = sharing.declineProfileShare(identityOf(riverside), shareRequest.getId());
 
     assertThat(outcome).isInstanceOf(Outcome.Accepted.class);
-    assertThat(answersAbout(offer))
+    assertThat(answersAbout(shareRequest))
         .allSatisfy(news ->
             assertThat(news.snapshot())
                 .isEqualTo(
                     answeredByRiverside(
-                        ollie, ProfileShareReader.PROFILE_MANAGER, ProfileShareAnswer.REJECTED)))
+                        ollie, ProfileShareReader.PROFILE_MANAGER, ProfileShareAnswer.DECLINED)))
         .extracting(Row::recipient)
         .containsExactlyInAnyOrder(account(sam), account(serverAdmin));
   }
 
   @Test
-  @DisplayName("Should tell nobody anything new when the offer is canceled")
-  void shouldTellNobodyAnythingNewWhenTheOfferIsCanceled() {
-    var offer = steps.offer(sam, sam.profile(), riverside);
+  @DisplayName("Should tell nobody anything new when the share request is canceled")
+  void shouldTellNobodyAnythingNewWhenTheShareRequestIsCanceled() {
+    var shareRequest = steps.requestShare(sam, sam.profile(), riverside);
 
-    sharing.cancelProfileShare(identityOf(sam), offer.getId());
+    sharing.cancelProfileShare(identityOf(sam), shareRequest.getId());
 
-    assertThat(stored(offer).getStatus()).isEqualTo(ProfileShareStatus.CANCELED);
-    assertThat(rows.about(SubjectReference.profileShare(offer.getId())))
+    assertThat(stored(shareRequest).getStatus()).isEqualTo(ProfileShareStatus.CANCELED);
+    assertThat(rows.about(SubjectReference.profileShare(shareRequest.getId())))
         .extracting(Row::kind)
-        .containsOnly(OFFERED);
+        .containsOnly(REQUESTED);
   }
 
   @Test
@@ -621,22 +678,22 @@ class SharingNotificationsIT extends AbstractIntegrationTest {
   void shouldMakeNoNotificationWhenTheAcceptanceThatWouldMakeItRollsBack() {
     var ollie = steps.profileManagedBy("Ollie", sam, sam);
     steps.profileManagedBy("Ollie", riverside, riverside);
-    var offer = steps.offer(sam, ollie, riverside);
+    var shareRequest = steps.requestShare(sam, ollie, riverside);
 
-    var outcome = sharing.acceptProfileShare(identityOf(riverside), offer.getId());
+    var outcome = sharing.acceptProfileShare(identityOf(riverside), shareRequest.getId());
 
     assertThat(outcome).isEqualTo(Outcome.rejected(new ShareRejections.NameConflict()));
-    assertThat(answersAbout(offer)).isEmpty();
-    assertThat(requestsAbout(offer))
+    assertThat(answersAbout(shareRequest)).isEmpty();
+    assertThat(requestsAbout(shareRequest))
         .hasSize(2)
         .allSatisfy(request -> assertThat(request.resolution()).isEmpty());
   }
 
   @Test
   @DisplayName(
-      "Should tell the offering side when a HouseholdAdmin of the Household ends the share")
-  void shouldTellTheOfferingSideWhenAHouseholdAdminOfTheHouseholdEndsTheShare() {
-    var share = steps.accept(riverside, steps.offer(sam, sam.profile(), riverside));
+      "Should tell the Profile's side when a HouseholdAdmin of the Household ends the share")
+  void shouldTellTheProfilesSideWhenAHouseholdAdminOfTheHouseholdEndsTheShare() {
+    var share = steps.accept(riverside, steps.requestShare(sam, sam.profile(), riverside));
 
     var outcome = sharing.endProfileShare(identityOf(riversideAdmin), share.getId());
 
@@ -661,13 +718,13 @@ class SharingNotificationsIT extends AbstractIntegrationTest {
   @Test
   @DisplayName("Should tell the Household's side when the Profile's own Account ends the share")
   void shouldTellTheHouseholdsSideWhenTheProfilesOwnAccountEndsTheShare() {
-    var share = steps.accept(riverside, steps.offer(sam, sam.profile(), riverside));
+    var share = steps.accept(riverside, steps.requestShare(sam, sam.profile(), riverside));
 
     sharing.endProfileShare(identityOf(sam), share.getId());
 
     var told =
         endedInRiverside(
-            sam.profile(), ProfileShareReader.HOUSEHOLD_ADMIN, ProfileShareEndedBy.OFFERING_SIDE);
+            sam.profile(), ProfileShareReader.HOUSEHOLD_ADMIN, ProfileShareEndedBy.PROFILE_SIDE);
     assertThat(endingsAbout(share))
         .extracting(Row::recipient, Row::snapshot)
         .containsExactlyInAnyOrder(
@@ -682,14 +739,14 @@ class SharingNotificationsIT extends AbstractIntegrationTest {
     var theo = track(authTestSupport.createHouseholdMemberIdentity(sam));
     var rowan = track(authTestSupport.createHouseholdMemberIdentity(riverside));
     var ollie = steps.profileManagedBy("Ollie", sam, sam, theo, rowan);
-    var share = steps.accept(riverside, steps.offer(sam, ollie, riverside));
+    var share = steps.accept(riverside, steps.requestShare(sam, ollie, riverside));
 
     var outcome = sharing.endProfileShare(identityOf(rowan), share.getId());
 
     assertThat(outcome).isInstanceOf(Outcome.Accepted.class);
     var told =
         endedInRiverside(
-            ollie, ProfileShareReader.HOUSEHOLD_ADMIN, ProfileShareEndedBy.OFFERING_SIDE);
+            ollie, ProfileShareReader.HOUSEHOLD_ADMIN, ProfileShareEndedBy.PROFILE_SIDE);
     assertThat(endingsAbout(share))
         .extracting(Row::recipient, Row::snapshot)
         .containsExactlyInAnyOrder(
@@ -701,7 +758,7 @@ class SharingNotificationsIT extends AbstractIntegrationTest {
       "Should end the share for the Household's side when its ender also manages the Profile")
   void shouldEndTheShareForTheHouseholdsSideWhenItsEnderAlsoManagesTheProfile() {
     var ollie = steps.profileManagedBy("Ollie", sam, sam, riversideAdmin);
-    var share = steps.accept(riverside, steps.offer(sam, ollie, riverside));
+    var share = steps.accept(riverside, steps.requestShare(sam, ollie, riverside));
 
     sharing.endProfileShare(identityOf(riversideAdmin), share.getId());
 
@@ -721,7 +778,7 @@ class SharingNotificationsIT extends AbstractIntegrationTest {
   void shouldTellBothSidesExceptTheServerAdminWhenAServerAdminEndsTheShare() {
     var serverAdmin = track(authTestSupport.createAdminIdentity());
     var ollie = steps.profileManagedBy("Ollie", sam, sam, serverAdmin);
-    var share = steps.accept(riverside, steps.offer(sam, ollie, riverside));
+    var share = steps.accept(riverside, steps.requestShare(sam, ollie, riverside));
 
     var outcome =
         sharing.administrativelyEndProfileShare(
@@ -753,7 +810,7 @@ class SharingNotificationsIT extends AbstractIntegrationTest {
       shouldGiveAnAccountOnBothSidesOneShareEndedNewsAsTheProfilesManagerWhenAServerAdminEndsTheShare() {
     var serverAdmin = track(authTestSupport.createAdminIdentity());
     var ollie = steps.profileManagedBy("Ollie", sam, sam, riversideAdmin);
-    var share = steps.accept(riverside, steps.offer(sam, ollie, riverside));
+    var share = steps.accept(riverside, steps.requestShare(sam, ollie, riverside));
 
     sharing.administrativelyEndProfileShare(
         authTestSupport.freshIdentityOf(serverAdmin), share.getId(), "requested by Sam");
@@ -782,14 +839,14 @@ class SharingNotificationsIT extends AbstractIntegrationTest {
   void shouldTellAnAccountOnBothSidesAsTheHouseholdsWhenAnotherProfileManagerEndsTheShare() {
     var rowan = track(authTestSupport.createHouseholdMemberIdentity(riverside));
     var ollie = steps.profileManagedBy("Ollie", sam, sam, rowan, riversideAdmin);
-    var share = steps.accept(riverside, steps.offer(sam, ollie, riverside));
+    var share = steps.accept(riverside, steps.requestShare(sam, ollie, riverside));
 
     var outcome = sharing.endProfileShare(identityOf(rowan), share.getId());
 
     assertThat(outcome).isInstanceOf(Outcome.Accepted.class);
     var told =
         endedInRiverside(
-            ollie, ProfileShareReader.HOUSEHOLD_ADMIN, ProfileShareEndedBy.OFFERING_SIDE);
+            ollie, ProfileShareReader.HOUSEHOLD_ADMIN, ProfileShareEndedBy.PROFILE_SIDE);
     assertThat(endingsAbout(share))
         .extracting(Row::recipient, Row::snapshot)
         .containsExactlyInAnyOrder(
@@ -802,7 +859,7 @@ class SharingNotificationsIT extends AbstractIntegrationTest {
     var serverAdmin = track(authTestSupport.createAdminIdentity());
     var theo = track(authTestSupport.createHouseholdMemberIdentity(sam));
     steps.addManager(sam.profile(), theo);
-    var share = steps.accept(riverside, steps.offer(sam, sam.profile(), riverside));
+    var share = steps.accept(riverside, steps.requestShare(sam, sam.profile(), riverside));
 
     var outcome =
         sharing.administrativelyEndProfileShare(
@@ -829,12 +886,12 @@ class SharingNotificationsIT extends AbstractIntegrationTest {
 
   @Test
   @DisplayName(
-      "Should tell the former offerer nothing when it stopped managing the Profile before the share"
-          + " ended")
-  void shouldTellTheFormerOffererNothingWhenItStoppedManagingTheProfileBeforeTheShareEnded() {
+      "Should tell the former requester nothing when it stopped managing the Profile before the"
+          + " share ended")
+  void shouldTellTheFormerRequesterNothingWhenItStoppedManagingTheProfileBeforeTheShareEnded() {
     var theo = track(authTestSupport.createHouseholdMemberIdentity(sam));
     var kai = steps.profileManagedBy("Kai", sam, sam, theo);
-    var share = steps.accept(riverside, steps.offer(theo, kai, riverside));
+    var share = steps.accept(riverside, steps.requestShare(theo, kai, riverside));
     var relinquished = profileManagement.relinquishProfileManagement(identityOf(theo), kai.getId());
 
     sharing.endProfileShare(identityOf(riverside), share.getId());
@@ -847,7 +904,7 @@ class SharingNotificationsIT extends AbstractIntegrationTest {
   @DisplayName("Should keep the answer and the end side by side when an accepted share later ends")
   void shouldKeepTheAnswerAndTheEndSideBySideWhenAnAcceptedShareLaterEnds() {
     var ollie = steps.profileManagedBy("Ollie", sam, sam);
-    var share = steps.accept(riverside, steps.offer(sam, ollie, riverside));
+    var share = steps.accept(riverside, steps.requestShare(sam, ollie, riverside));
 
     sharing.endProfileShare(identityOf(riverside), share.getId());
 
@@ -863,8 +920,8 @@ class SharingNotificationsIT extends AbstractIntegrationTest {
   void shouldTellBothSidesOfEachVisitExceptTheNewAccountWhenAProfileIsConnectedToAnAccount() {
     var kai = track(authTestSupport.createIdentity());
     var ollie = steps.profileManagedBy("Ollie", sam, sam);
-    var visit = steps.accept(riverside, steps.offer(sam, ollie, riverside));
-    var waiting = steps.offer(sam, ollie, kai);
+    var visit = steps.accept(riverside, steps.requestShare(sam, ollie, riverside));
+    var waiting = steps.requestShare(sam, ollie, kai);
 
     var connected = connect(ollie, riverside);
 
@@ -887,7 +944,7 @@ class SharingNotificationsIT extends AbstractIntegrationTest {
     assertThat(rows.about(SubjectReference.profileShare(waiting.getId())))
         .singleElement()
         .satisfies(request -> {
-          assertThat(request.kind()).isEqualTo(OFFERED);
+          assertThat(request.kind()).isEqualTo(REQUESTED);
           assertThat(request.resolution()).contains("WITHDRAWN");
         });
   }
@@ -943,12 +1000,12 @@ class SharingNotificationsIT extends AbstractIntegrationTest {
       ProfileDeletion deletion) {
     var serverAdmin = track(authTestSupport.createAdminIdentity());
     var ollie = steps.unsharedProfileManagedBy("Ollie", sam, sam);
-    var share = steps.accept(riverside, steps.offer(sam, ollie, riverside));
+    var share = steps.accept(riverside, steps.requestShare(sam, ollie, riverside));
     sharing.endProfileShare(identityOf(riverside), share.getId());
     var subject = SubjectReference.profileShare(share.getId());
     assertThat(rows.about(subject))
         .extracting(Row::kind)
-        .containsExactlyInAnyOrder(OFFERED, OFFERED, ANSWERED, ENDED);
+        .containsExactlyInAnyOrder(REQUESTED, REQUESTED, ANSWERED, ENDED);
 
     Outcome<?, ?> outcome =
         switch (deletion) {
@@ -988,9 +1045,9 @@ class SharingNotificationsIT extends AbstractIntegrationTest {
     var lakeside = track(authTestSupport.createIdentity());
     var accepted =
         steps.accept(
-            lakeside, steps.offer(sam, steps.profileManagedBy("Ollie", sam, sam), lakeside));
-    var waiting = steps.offer(sam, steps.profileManagedBy("Kai", sam, sam), lakeside);
-    var elsewhere = steps.offer(sam, sam.profile(), riverside);
+            lakeside, steps.requestShare(sam, steps.profileManagedBy("Ollie", sam, sam), lakeside));
+    var waiting = steps.requestShare(sam, steps.profileManagedBy("Kai", sam, sam), lakeside);
+    var elsewhere = steps.requestShare(sam, sam.profile(), riverside);
 
     var outcome =
         householdDeletion.transferLastAccountAndDeleteHousehold(
@@ -1007,21 +1064,23 @@ class SharingNotificationsIT extends AbstractIntegrationTest {
     assertThat(requestsAbout(elsewhere)).hasSize(2);
   }
 
-  private void assertWithdrawn(ProfileHouseholdShare offer) {
-    assertResolvedWithoutAnAnswer(offer, "WITHDRAWN");
+  private void assertWithdrawn(ProfileHouseholdShare shareRequest) {
+    assertResolvedWithoutAnAnswer(shareRequest, "WITHDRAWN");
   }
 
   // Every recipient's request resolves at once, at the instant the share records.
-  private void assertResolvedWithoutAnAnswer(ProfileHouseholdShare offer, String resolution) {
-    var stored = stored(offer);
+  private void assertResolvedWithoutAnAnswer(
+      ProfileHouseholdShare shareRequest, String resolution) {
+    var stored = stored(shareRequest);
     var profileName = profileRepository.findById(stored.getProfileId()).orElseThrow().getName();
-    assertThat(requestsAbout(offer))
+    assertThat(requestsAbout(shareRequest))
         .hasSize(2)
         .allSatisfy(request -> {
           assertThat(request.resolution()).contains(resolution);
           assertThat(request.resolvedAt()).contains(stored.getDecidedAt());
           assertThat(request.snapshot())
-              .isEqualTo(document(new ProfileShareOfferedSnapshot(profileName, Optional.empty())));
+              .isEqualTo(
+                  document(new ProfileShareRequestedSnapshot(profileName, Optional.empty())));
         });
   }
 
@@ -1052,7 +1111,7 @@ class SharingNotificationsIT extends AbstractIntegrationTest {
 
   private List<Row> requestsAbout(ProfileHouseholdShare share) {
     return rows.about(SubjectReference.profileShare(share.getId())).stream()
-        .filter(row -> row.kind().equals(OFFERED))
+        .filter(row -> row.kind().equals(REQUESTED))
         .toList();
   }
 
@@ -1082,9 +1141,10 @@ class SharingNotificationsIT extends AbstractIntegrationTest {
             profile.getName(), riverside.household().getName(), reader, endedBy));
   }
 
-  private UUID connect(Profile profile, TestIdentity reofferedTo) {
+  private UUID connect(Profile profile, TestIdentity requestedAgainFrom) {
     var connected =
-        connections.connect(profile, track(authTestSupport.createAdminIdentity()), reofferedTo);
+        connections.connect(
+            profile, track(authTestSupport.createAdminIdentity()), requestedAgainFrom);
     connectedAccountIds.add(connected);
     return connected;
   }

@@ -4,13 +4,15 @@ package com.streamarr.server.domain.auth;
 public enum ProfileShareStatus {
   PENDING,
   ACTIVE,
-  REJECTED,
+  DECLINED,
   CANCELED,
   EXPIRED,
   INVALIDATED,
   ENDED;
 
-  /** Whether the offer is still pending or the share is active; every other status is over. */
+  /**
+   * Whether the share request is still pending or the share is active; every other status is over.
+   */
   public boolean isLive() {
     return this == PENDING || this == ACTIVE;
   }

@@ -4,7 +4,7 @@ import com.streamarr.server.domain.notification.ChangedNotification;
 import com.streamarr.server.domain.notification.DismissalSelector;
 import com.streamarr.server.domain.notification.NotificationTell;
 import com.streamarr.server.domain.notification.RecipientReference;
-import com.streamarr.server.domain.notification.RequestSettlement;
+import com.streamarr.server.domain.notification.ResolvedRequests;
 import com.streamarr.server.domain.notification.StoredNotification;
 import com.streamarr.server.domain.pagination.Row;
 import com.streamarr.server.domain.pagination.Seek;
@@ -35,11 +35,11 @@ public interface NotificationRepository {
   List<ChangedNotification> tellRequests(NotificationTell tell);
 
   /**
-   * Settles the subject's unresolved requests of the kind. The resolution's instant, never the time
-   * it is handled, is compared with each request's stored expiry: before it, the request takes the
-   * resolution; at or after it, the request expired at its expiry. Its time and read state stay.
+   * Resolves the subject's unresolved requests of the kind. The resolution's instant, never the
+   * time it is handled, is compared with each request's stored expiry: before it, the request takes
+   * the resolution; from it on, the request expired then. Its time and read state stay.
    */
-  List<ChangedNotification> resolve(RequestSettlement resolution);
+  List<ChangedNotification> resolve(ResolvedRequests resolution);
 
   /** Deletes the Notifications the selector selects, for every recipient it names or all. */
   List<ChangedNotification> dismiss(DismissalSelector selector);

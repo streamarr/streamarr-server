@@ -94,7 +94,7 @@ class ProfileManagerInvitationRepositoryCustomImplIT extends AbstractIntegration
 
     try {
       transactionTemplate.executeWithoutResult(_ ->
-          invitationRepository.invalidatePendingByProfileIdAndRecipientAccountId(
+          invitationRepository.invalidatePendingForItsAccountByProfileId(
               inviter.profile().getId(), recipient.account().getId(), "replaced", now));
 
       assertThat(invitationRepository.findById(expiredInvitation.getId()).orElseThrow())

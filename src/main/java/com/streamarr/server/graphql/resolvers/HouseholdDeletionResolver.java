@@ -27,7 +27,7 @@ import com.streamarr.server.services.identity.HouseholdDeletionService;
 import com.streamarr.server.services.identity.HouseholdDeletionService.DeleteEmptyHouseholdCommand;
 import com.streamarr.server.services.identity.HouseholdDeletionService.DeleteLastAccountAndHouseholdCommand;
 import com.streamarr.server.services.identity.HouseholdDeletionService.DeleteLastAccountAndHouseholdPreservingPersonalProfileCommand;
-import com.streamarr.server.services.identity.HouseholdDeletionService.HouseholdDeletionPreflightDetails;
+import com.streamarr.server.services.identity.HouseholdDeletionService.HouseholdDeletionPreviewDetails;
 import com.streamarr.server.services.identity.HouseholdDeletionService.TransferLastAccountAndDeleteHouseholdCommand;
 import com.streamarr.server.services.pagination.ListIdentity;
 import com.streamarr.server.services.pagination.PaginationService;
@@ -174,7 +174,7 @@ public class HouseholdDeletionResolver {
   @DgsQuery
   public HouseholdDeletionPreview householdDeletionPreview(@InputArgument String householdId) {
     return householdDeletionService
-        .deletionPreflight(authorizationService.currentIdentity(), Ids.parseUuid(householdId))
+        .deletionPreview(authorizationService.currentIdentity(), Ids.parseUuid(householdId))
         .map(HouseholdDeletionResolver::toDto)
         .orElse(null);
   }
@@ -206,13 +206,13 @@ public class HouseholdDeletionResolver {
     return relayConnectionAdapter.toConnection(page, list, ProfileActivityDetails::from);
   }
 
-  private static HouseholdDeletionPreview toDto(HouseholdDeletionPreflightDetails preview) {
+  private static HouseholdDeletionPreview toDto(HouseholdDeletionPreviewDetails preview) {
     var profiles =
         preview.unlinkedProfiles().stream()
             .map(profile -> new ProfileDeletionPreview(profile.id(), profile.name()))
             .toList();
     return new HouseholdDeletionPreview(
-        preview.accountCount(), profiles, preview.hostedVisitCount());
+        preview.accountCount(), profiles, preview.visitingProfileCount());
   }
 
   private static DeleteEmptyHouseholdPayload invalidDeleteEmptyHousehold(String inputName) {

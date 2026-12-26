@@ -18,21 +18,21 @@ import org.junit.jupiter.api.Test;
 class ShareErrorsTest {
 
   @Test
-  @DisplayName("Should map every offer rejection when an offer fails")
-  void shouldMapEveryOfferRejectionWhenOfferFails() {
+  @DisplayName("Should map every share request rejection when a share request fails")
+  void shouldMapEveryShareRequestRejectionWhenShareRequestFails() {
     assertSoftly(softly -> {
       softly
-          .assertThat(ShareErrors.toOfferError(new ShareRejections.ProfileNotFound()))
+          .assertThat(ShareErrors.toRequestError(new ShareRejections.ProfileNotFound()))
           .isExactlyInstanceOf(ProfileNotFoundError.class);
       softly
-          .assertThat(ShareErrors.toOfferError(new ShareCodeRejections.ShareCodeRefused()))
+          .assertThat(ShareErrors.toRequestError(new ShareCodeRejections.ShareCodeRefused()))
           .isExactlyInstanceOf(ShareCodeRefusedError.class);
       softly
-          .assertThat(ShareErrors.toOfferError(new ShareRejections.AlreadyShared()))
+          .assertThat(ShareErrors.toRequestError(new ShareRejections.AlreadyShared()))
           .isExactlyInstanceOf(ProfileAlreadySharedError.class);
       softly
           .assertThat(
-              ShareErrors.toOfferError(
+              ShareErrors.toRequestError(
                   new ProfileRejections.ManagersOnly(
                       ProfileRejections.ManagersOnlyReason.NOT_MANAGER)))
           .isEqualTo(
@@ -45,9 +45,9 @@ class ShareErrorsTest {
 
   @Test
   @DisplayName(
-      "Should refuse as a lookup does, on the share code input, when an offer's code fails")
-  void shouldRefuseAsLookupDoesOnShareCodeInputWhenOffersCodeFails() {
-    assertThat(ShareErrors.toOfferError(new ShareCodeRejections.ShareCodeRefused()))
+      "Should refuse as a lookup does, on the share code input, when a share request's code fails")
+  void shouldRefuseAsLookupDoesOnShareCodeInputWhenShareRequestsCodeFails() {
+    assertThat(ShareErrors.toRequestError(new ShareCodeRejections.ShareCodeRefused()))
         .isEqualTo(
             new ShareCodeRefusedError(
                 "This share code does not work. Ask the Household for a new one.",
@@ -57,7 +57,7 @@ class ShareErrorsTest {
   @Test
   @DisplayName("Should point at the Profile when it is already available where the code leads")
   void shouldPointAtProfileWhenItIsAlreadyAvailableWhereCodeLeads() {
-    assertThat(ShareErrors.toOfferError(new ShareRejections.AlreadyShared()))
+    assertThat(ShareErrors.toRequestError(new ShareRejections.AlreadyShared()))
         .isEqualTo(
             new ProfileAlreadySharedError(
                 "That Profile is already available in that Household.", List.of("profileId")));
@@ -127,11 +127,11 @@ class ShareErrorsTest {
           .assertThat(ShareErrors.toAcceptError(new ShareRejections.ShareNotFound()))
           .isExactlyInstanceOf(ShareNotFoundError.class);
       softly
-          .assertThat(ShareErrors.toAcceptError(new ShareRejections.ShareNotPending()))
-          .isExactlyInstanceOf(ShareNotPendingError.class);
+          .assertThat(ShareErrors.toAcceptError(new ShareRejections.ShareRequestNotPending()))
+          .isExactlyInstanceOf(ShareRequestNotPendingError.class);
       softly
-          .assertThat(ShareErrors.toAcceptError(new ShareRejections.OfferInvalidated()))
-          .isExactlyInstanceOf(OfferInvalidatedError.class);
+          .assertThat(ShareErrors.toAcceptError(new ShareRejections.ShareRequestInvalidated()))
+          .isExactlyInstanceOf(ShareRequestInvalidatedError.class);
       softly
           .assertThat(ShareErrors.toAcceptError(new ShareRejections.NoEligibleAdmin()))
           .isExactlyInstanceOf(RestrictedProfileRequiresHouseholdAdminError.class);
@@ -148,17 +148,20 @@ class ShareErrorsTest {
   void shouldNameTheRefusedActionWhenShareRequestIsNotPending() {
     assertSoftly(softly -> {
       softly
-          .assertThat(ShareErrors.toAcceptError(new ShareRejections.ShareNotPending()).message())
+          .assertThat(
+              ShareErrors.toAcceptError(new ShareRejections.ShareRequestNotPending()).message())
           .isEqualTo(
               "This share request can't be accepted anymore. Reload the page to see what"
                   + " changed.");
       softly
-          .assertThat(ShareErrors.toRejectError(new ShareRejections.ShareNotPending()).message())
+          .assertThat(
+              ShareErrors.toDeclineError(new ShareRejections.ShareRequestNotPending()).message())
           .isEqualTo(
               "This share request can't be declined anymore. Reload the page to see what"
                   + " changed.");
       softly
-          .assertThat(ShareErrors.toCancelError(new ShareRejections.ShareNotPending()).message())
+          .assertThat(
+              ShareErrors.toCancelError(new ShareRejections.ShareRequestNotPending()).message())
           .isEqualTo(
               "This share request can't be canceled anymore. Reload the page to see what"
                   + " changed.");
@@ -170,7 +173,7 @@ class ShareErrorsTest {
       "Should say the share request is no longer valid without the stored reason when Accept"
           + " finds it invalidated")
   void shouldSayShareRequestIsNoLongerValidWithoutStoredReasonWhenAcceptFindsItInvalidated() {
-    var error = ShareErrors.toAcceptError(new ShareRejections.OfferInvalidated());
+    var error = ShareErrors.toAcceptError(new ShareRejections.ShareRequestInvalidated());
 
     assertThat(error.message())
         .isEqualTo(
@@ -179,15 +182,15 @@ class ShareErrorsTest {
   }
 
   @Test
-  @DisplayName("Should map every decision rejection when rejecting an offer fails")
-  void shouldMapEveryDecisionRejectionWhenRejectingOfferFails() {
+  @DisplayName("Should map every decline rejection when declining a share request fails")
+  void shouldMapEveryDeclineRejectionWhenDecliningShareRequestFails() {
     assertSoftly(softly -> {
       softly
-          .assertThat(ShareErrors.toRejectError(new ShareRejections.ShareNotFound()))
+          .assertThat(ShareErrors.toDeclineError(new ShareRejections.ShareNotFound()))
           .isExactlyInstanceOf(ShareNotFoundError.class);
       softly
-          .assertThat(ShareErrors.toRejectError(new ShareRejections.ShareNotPending()))
-          .isExactlyInstanceOf(ShareNotPendingError.class);
+          .assertThat(ShareErrors.toDeclineError(new ShareRejections.ShareRequestNotPending()))
+          .isExactlyInstanceOf(ShareRequestNotPendingError.class);
     });
   }
 
@@ -199,8 +202,8 @@ class ShareErrorsTest {
           .assertThat(ShareErrors.toCancelError(new ShareRejections.ShareNotFound()))
           .isExactlyInstanceOf(ShareNotFoundError.class);
       softly
-          .assertThat(ShareErrors.toCancelError(new ShareRejections.ShareNotPending()))
-          .isExactlyInstanceOf(ShareNotPendingError.class);
+          .assertThat(ShareErrors.toCancelError(new ShareRejections.ShareRequestNotPending()))
+          .isExactlyInstanceOf(ShareRequestNotPendingError.class);
     });
   }
 
@@ -215,7 +218,7 @@ class ShareErrorsTest {
           .assertThat(ShareErrors.toEndError(new ShareRejections.ShareNotActive()))
           .isExactlyInstanceOf(ShareNotActiveError.class);
       softly
-          .assertThat(ShareErrors.toEndError(new ShareRejections.StructuralShareCannotEnd()))
+          .assertThat(ShareErrors.toEndError(new ShareRejections.MembershipShareCannotEnd()))
           .isExactlyInstanceOf(MembershipShareCannotEndError.class);
     });
   }
@@ -233,7 +236,7 @@ class ShareErrorsTest {
       softly
           .assertThat(
               ShareErrors.toAdministrativelyEndError(
-                  new ShareRejections.StructuralShareCannotEnd()))
+                  new ShareRejections.MembershipShareCannotEnd()))
           .isExactlyInstanceOf(MembershipShareCannotEndError.class);
       softly
           .assertThat(ShareErrors.toAdministrativelyEndError(new ShareRejections.ReasonRequired()))

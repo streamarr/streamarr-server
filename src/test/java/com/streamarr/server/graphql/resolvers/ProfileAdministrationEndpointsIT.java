@@ -85,14 +85,14 @@ class ProfileAdministrationEndpointsIT extends AbstractIntegrationTest {
                 authTestSupport.accountBearer(admin),
                 """
                 mutation { createProfile(input: {householdId: "%s", name: "Kai", kind: KID}) {
-                  profile { id name kind restricted pinConfigured linked } userErrors { __typename } } }
+                  profile { id name kind restricted pinConfigured personalProfile } userErrors { __typename } } }
                 """
                     .formatted(admin.household().getId()))
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.errors").doesNotExist())
             .andExpect(jsonPath("$.data.createProfile.profile.kind").value("KID"))
             .andExpect(jsonPath("$.data.createProfile.profile.restricted").value(true))
-            .andExpect(jsonPath("$.data.createProfile.profile.linked").value(false))
+            .andExpect(jsonPath("$.data.createProfile.profile.personalProfile").value(false))
             .andExpect(jsonPath("$.data.createProfile.userErrors").isEmpty())
             .andReturn();
 
@@ -805,7 +805,7 @@ class ProfileAdministrationEndpointsIT extends AbstractIntegrationTest {
                         authTestSupport.accountBearer(admin),
                         """
                         mutation { inviteProfileManager(input: {profileId: "%s",
-                          email: "nobody.%s@example.com"}) { issued { invitation { id } } } }
+                          recipientEmail: "nobody.%s@example.com"}) { issued { invitation { id } } } }
                         """
                             .formatted(orphan.getId(), UUID.randomUUID()))
                     .andReturn()
@@ -941,7 +941,7 @@ class ProfileAdministrationEndpointsIT extends AbstractIntegrationTest {
     graphql(
             authTestSupport.accountBearer(admin),
             """
-            query { profileAdministration(profileId: "%s") { name kind household { id } linked } }
+            query { profileAdministration(profileId: "%s") { name kind household { id } personalProfile } }
             """
                 .formatted(kid.getId()))
         .andExpect(status().isOk())

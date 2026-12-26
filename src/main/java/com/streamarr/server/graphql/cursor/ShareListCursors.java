@@ -18,10 +18,10 @@ public final class ShareListCursors {
   private ShareListCursors() {}
 
   public static HouseholdSharesScope householdScope(
-      UUID householdId, List<ProfileShareStatus> statuses, Boolean visitorsOnly) {
+      UUID householdId, List<ProfileShareStatus> statuses, Boolean visitingProfilesOnly) {
     return new HouseholdSharesScope(
         new ShareListScope(householdId, statusesOrEvery(statuses)),
-        Boolean.TRUE.equals(visitorsOnly));
+        Boolean.TRUE.equals(visitingProfilesOnly));
   }
 
   public static ShareListScope profileScope(UUID profileId, List<ProfileShareStatus> statuses) {

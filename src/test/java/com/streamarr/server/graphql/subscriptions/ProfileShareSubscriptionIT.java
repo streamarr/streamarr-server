@@ -73,28 +73,29 @@ class ProfileShareSubscriptionIT extends AbstractIntegrationTest {
           share {
             __typename
             ... on ProfileShare {
-              id status profileId householdId invalidationReason offeredByReader
-              profile { id name } visitor offeredByDisplayName household { id name }
+              id status profileId householdId invalidationReason requestedByReader
+              profile { id name } visitingProfile requestedByDisplayName household { id name }
             }
             ... on RemovedProfileShare { shareId }
           }
         }
       }
       """;
-  // The Household settings page that lists the visitors' active shares.
+  // The Household settings page that lists the visiting Profiles' active shares.
   private static final String ACTIVE_VISITS =
       """
       subscription {
         profileShareChanged {
           shareId
           share { ... on ProfileShare { id status } }
-          householdSharesPlacement(statuses: [ACTIVE], visitorsOnly: true) {
+          householdSharesPlacement(statuses: [ACTIVE], visitingProfilesOnly: true) {
             ... on ProfileShareEdge { cursor orderKey node { id } }
           }
         }
       }
       """;
-  // The Sharing page that lists a Profile's earlier offers and shares, beside a Household's list.
+  // The Sharing page that lists a Profile's earlier share requests and shares, beside a Household's
+  // list.
   private static final String EARLIER_SHARES =
       """
       subscription {
@@ -105,7 +106,7 @@ class ProfileShareSubscriptionIT extends AbstractIntegrationTest {
             ... on ProfileShare { id status }
             ... on RemovedProfileShare { shareId }
           }
-          profileSharesPlacement(statuses: [REJECTED, CANCELED, EXPIRED, INVALIDATED, ENDED]) {
+          profileSharesPlacement(statuses: [DECLINED, CANCELED, EXPIRED, INVALIDATED, ENDED]) {
             ...placement
           }
           householdSharesPlacement { ...placement }
@@ -118,12 +119,12 @@ class ProfileShareSubscriptionIT extends AbstractIntegrationTest {
       }
       """;
 
-  private static final String PENDING_OFFER_COUNT =
+  private static final String PENDING_SHARE_REQUEST_COUNT =
       """
       subscription {
         profileShareChanged {
           shareId
-          pendingOfferCount(householdId: "%s")
+          pendingShareRequestCount(householdId: "%s")
         }
       }
       """;
@@ -149,14 +150,14 @@ class ProfileShareSubscriptionIT extends AbstractIntegrationTest {
   private final List<UUID> households = new ArrayList<>();
   private ActiveSubscriptions activeSubscriptions;
   private GraphQlHttpTestClient http;
-  private AuthTestSupport.TestIdentity owner;
+  private AuthTestSupport.TestIdentity manager;
   private AuthTestSupport.TestIdentity host;
 
   @BeforeEach
   void openClients() {
     activeSubscriptions = new ActiveSubscriptions(meterRegistry);
     http = new GraphQlHttpTestClient(URI.create("http://localhost:%d/graphql".formatted(port)));
-    owner = identity();
+    manager = identity();
     host = identity();
   }
 
@@ -174,27 +175,27 @@ class ProfileShareSubscriptionIT extends AbstractIntegrationTest {
   @Test
   @DisplayName("Should carry the whole current pending count when each share change is delivered")
   void shouldCarryTheWholeCurrentPendingCountWhenEachShareChangeIsDelivered() {
-    var waiting = offer(managedProfile());
-    var expired = offer(managedProfile());
+    var waiting = requestShare(managedProfile());
+    var expired = requestShare(managedProfile());
     var expiredShare = shareRepository.findById(UUID.fromString(expired)).orElseThrow();
     expiredShare.setExpiresAt(Instant.now().minusSeconds(1));
     shareRepository.saveAndFlush(expiredShare);
     var socket =
         subscribedSocket(
             authTestSupport.accountBearer(host),
-            PENDING_OFFER_COUNT.formatted(host.household().getId()));
+            PENDING_SHARE_REQUEST_COUNT.formatted(host.household().getId()));
 
-    var offered = offer(managedProfile());
-    var withOffer = changesUntil(socket, offered).getLast();
-    decide("acceptProfileShare", offered);
-    var withAcceptance = changesUntil(socket, offered).getLast();
+    var requested = requestShare(managedProfile());
+    var withShareRequest = changesUntil(socket, requested).getLast();
+    decide("acceptProfileShare", requested);
+    var withAcceptance = changesUntil(socket, requested).getLast();
     cancel(waiting);
     var withCancellation = changesUntil(socket, waiting).getLast();
-    var another = offer(managedProfile());
-    var withAnotherOffer = changesUntil(socket, another).getLast();
+    var another = requestShare(managedProfile());
+    var withAnotherShareRequest = changesUntil(socket, another).getLast();
 
-    assertThat(List.of(withOffer, withAcceptance, withCancellation, withAnotherOffer))
-        .extracting(change -> change.path("pendingOfferCount").asInt())
+    assertThat(List.of(withShareRequest, withAcceptance, withCancellation, withAnotherShareRequest))
+        .extracting(change -> change.path("pendingShareRequestCount").asInt())
         .containsExactly(2, 1, 0, 1);
   }
 
@@ -202,89 +203,92 @@ class ProfileShareSubscriptionIT extends AbstractIntegrationTest {
   @DisplayName(
       "Should hide another Household's pending count when a Profile manager receives its change")
   void shouldHideAnotherHouseholdsPendingCountWhenAProfileManagerReceivesItsChange() {
-    offer(managedProfile());
+    requestShare(managedProfile());
     var socket =
         subscribedSocket(
-            authTestSupport.accountBearer(owner),
-            PENDING_OFFER_COUNT.formatted(host.household().getId()));
+            authTestSupport.accountBearer(manager),
+            PENDING_SHARE_REQUEST_COUNT.formatted(host.household().getId()));
 
-    var offered = offer(managedProfile());
+    var requested = requestShare(managedProfile());
 
-    assertThat(changesUntil(socket, offered).getLast().path("pendingOfferCount").asInt()).isZero();
+    assertThat(changesUntil(socket, requested).getLast().path("pendingShareRequestCount").asInt())
+        .isZero();
   }
 
   @Test
   @DisplayName(
-      "Should deliver the offer, acceptance and end to both sides when a share runs its course")
-  void shouldDeliverTheOfferAcceptanceAndEndToBothSidesWhenAShareRunsItsCourse() {
+      "Should deliver the share request, acceptance and end to both sides when a share runs its"
+          + " course")
+  void shouldDeliverTheShareRequestAcceptanceAndEndToBothSidesWhenAShareRunsItsCourse() {
     var hostSocket = subscribedSocket(authTestSupport.accountBearer(host));
-    var ownerSocket = subscribedSocket(authTestSupport.accountBearer(owner));
+    var managerSocket = subscribedSocket(authTestSupport.accountBearer(manager));
     var orphan = managedProfile();
 
-    var shareId = offer(orphan);
-    var offeredToHost = nextShare(hostSocket, shareId);
-    var offeredToOwner = nextShare(ownerSocket, shareId);
+    var shareId = requestShare(orphan);
+    var requestedForHost = nextShare(hostSocket, shareId);
+    var requestedForManager = nextShare(managerSocket, shareId);
     decide("acceptProfileShare", shareId);
     var acceptedForHost = nextShare(hostSocket, shareId);
-    var acceptedForOwner = nextShare(ownerSocket, shareId);
+    var acceptedForManager = nextShare(managerSocket, shareId);
     decide("endProfileShare", shareId);
     var endedForHost = nextShare(hostSocket, shareId);
-    var endedForOwner = nextShare(ownerSocket, shareId);
+    var endedForManager = nextShare(managerSocket, shareId);
 
-    assertThat(List.of(offeredToHost, acceptedForHost, endedForHost))
+    assertThat(List.of(requestedForHost, acceptedForHost, endedForHost))
         .extracting(share -> share.path("status").asString())
         .containsExactly("PENDING", "ACTIVE", "ENDED");
-    assertThat(List.of(offeredToOwner, acceptedForOwner, endedForOwner))
+    assertThat(List.of(requestedForManager, acceptedForManager, endedForManager))
         .extracting(share -> share.path("status").asString())
         .containsExactly("PENDING", "ACTIVE", "ENDED");
-    assertThat(List.of(offeredToHost, acceptedForHost))
+    assertThat(List.of(requestedForHost, acceptedForHost))
         .hasSize(2)
         .allSatisfy(share -> {
           assertThat(share.path("profile").path("name").asString()).isEqualTo(orphan.getName());
-          assertThat(share.path("offeredByDisplayName").asString())
-              .isEqualTo(owner.account().getDisplayName());
+          assertThat(share.path("requestedByDisplayName").asString())
+              .isEqualTo(manager.account().getDisplayName());
         });
     // The Household's name belongs to the Profile's managers and ServerAdmins.
-    assertThat(offeredToHost.path("household").isNull()).isTrue();
-    // Once the share has ended, its Household no longer sees the Profile or who offered it.
+    assertThat(requestedForHost.path("household").isNull()).isTrue();
+    // Once the share has ended, its Household no longer sees the Profile or who requested it.
     assertPartiesHidden(endedForHost);
-    assertThat(List.of(offeredToOwner, endedForOwner))
+    assertThat(List.of(requestedForManager, endedForManager))
         .hasSize(2)
         .allSatisfy(share -> {
           assertThat(share.path("profile").path("name").asString()).isEqualTo(orphan.getName());
           assertThat(share.path("household").path("name").asString())
               .isEqualTo(host.household().getName());
-          // The offerer's name belongs to the target side, as in the share queries.
-          assertThat(share.path("offeredByDisplayName").isNull()).isTrue();
+          // The requester's name belongs to the target side, as in the share queries.
+          assertThat(share.path("requestedByDisplayName").isNull()).isTrue();
         });
-    // The Profile's side is told whether it made the offer at every change; the Household's side
-    // only while the offer waits or the share is active.
-    assertThat(List.of(offeredToOwner, acceptedForOwner, endedForOwner))
-        .extracting(share -> share.path("offeredByReader").toString())
+    // The Profile's side is told whether it sent the share request at every change; the Household's
+    // side only while the share request waits or the share is active.
+    assertThat(List.of(requestedForManager, acceptedForManager, endedForManager))
+        .extracting(share -> share.path("requestedByReader").toString())
         .containsOnly("true");
-    assertThat(List.of(offeredToHost, acceptedForHost))
-        .extracting(share -> share.path("offeredByReader").toString())
+    assertThat(List.of(requestedForHost, acceptedForHost))
+        .extracting(share -> share.path("requestedByReader").toString())
         .containsOnly("false");
   }
 
   @Test
   @DisplayName(
-      "Should tell the Household's side nothing about who made the offer when the change that"
-          + " ends it reaches the admin that made it")
-  void shouldTellHouseholdsSideNothingAboutWhoMadeOfferWhenEndingChangeReachesAdminThatMadeIt() {
+      "Should tell the Household's side nothing about who sent the share request when the change"
+          + " that ends it reaches the admin that sent it")
+  void
+      shouldTellHouseholdsSideNothingAboutWhoSentShareRequestWhenEndingChangeReachesAdminThatSentIt() {
     var profile = managedProfile();
     grantManagement(host, profile);
     var hostSocket = subscribedSocket(authTestSupport.accountBearer(host));
-    var offered =
+    var requested =
         http.execute(
             authTestSupport.accountBearer(host),
             """
-            mutation { offerProfileShare(input: {profileId: "%s", shareCode: "%s"}) {
+            mutation { requestProfileShare(input: {profileId: "%s", shareCode: "%s"}) {
               share { id } userErrors { __typename } } }
             """
                 .formatted(profile.getId(), authTestSupport.shareCodeFor(host)));
-    var shareId = offered.at("/data/offerProfileShare/share/id").asString();
-    var offeredWhileManaging = nextShare(hostSocket, shareId);
+    var shareId = requested.at("/data/requestProfileShare/share/id").asString();
+    var requestedWhileManaging = nextShare(hostSocket, shareId);
 
     var relinquished =
         http.execute(
@@ -299,72 +303,77 @@ class ProfileShareSubscriptionIT extends AbstractIntegrationTest {
     assertThat(relinquished.at("/data/relinquishProfileManagement/userErrors").isEmpty())
         .as("relinquish in %s", relinquished)
         .isTrue();
-    assertThat(offeredWhileManaging.path("offeredByReader").asBoolean()).isTrue();
+    assertThat(requestedWhileManaging.path("requestedByReader").asBoolean()).isTrue();
     assertThat(withdrawn.path("status").asString()).isEqualTo("INVALIDATED");
-    // The admin made the offer as a manager, and hears the end only as the Household's admin.
+    // The admin sent the share request as a manager, and hears the end only as the Household's
+    // admin.
     assertPartiesHidden(withdrawn);
   }
 
   @Test
   @DisplayName(
-      "Should tell a visitor from the Household's own Profile when a change reaches those who see"
+      "Should tell a visiting Profile from the Household's own when a change reaches those who see"
           + " the Profile")
-  void shouldTellVisitorFromHouseholdsOwnProfileWhenChangeReachesThoseWhoSeeProfile() {
+  void shouldTellVisitingProfileFromHouseholdsOwnWhenChangeReachesThoseWhoSeeProfile() {
     var hostSocket = subscribedSocket(authTestSupport.accountBearer(host));
-    var ownerSocket = subscribedSocket(authTestSupport.accountBearer(owner));
+    var managerSocket = subscribedSocket(authTestSupport.accountBearer(manager));
 
-    var visitId = offer(managedProfile());
+    var visitId = requestShare(managedProfile());
     var visitForHost = nextShare(hostSocket, visitId);
-    var visitForOwner = nextShare(ownerSocket, visitId);
+    var visitForManager = nextShare(managerSocket, visitId);
     var ownId = createProfileAtHome(host);
     var ownForHost = nextShare(hostSocket, ownId);
 
-    assertThat(List.of(visitForHost, visitForOwner, ownForHost))
+    assertThat(List.of(visitForHost, visitForManager, ownForHost))
         .hasSize(3)
         .allSatisfy(share -> assertThat(share.path("profile").isObject()).isTrue());
-    assertThat(visitForHost.path("visitor").isBoolean()).isTrue();
-    assertThat(visitForHost.path("visitor").asBoolean()).isTrue();
-    assertThat(visitForOwner.path("visitor").asBoolean()).isTrue();
-    assertThat(ownForHost.path("visitor").isBoolean()).isTrue();
-    assertThat(ownForHost.path("visitor").asBoolean()).isFalse();
+    assertThat(visitForHost.path("visitingProfile").isBoolean()).isTrue();
+    assertThat(visitForHost.path("visitingProfile").asBoolean()).isTrue();
+    assertThat(visitForManager.path("visitingProfile").asBoolean()).isTrue();
+    assertThat(ownForHost.path("visitingProfile").isBoolean()).isTrue();
+    assertThat(ownForHost.path("visitingProfile").asBoolean()).isFalse();
   }
 
   @Test
-  @DisplayName("Should deliver a declined offer and a canceled offer when either side turns down")
-  void shouldDeliverADeclinedOfferAndACanceledOfferWhenEitherSideTurnsDown() {
+  @DisplayName(
+      "Should deliver the change when the Household declines a share request and when the Profile's"
+          + " side cancels one")
+  void
+      shouldDeliverTheChangeWhenTheHouseholdDeclinesAShareRequestAndWhenTheProfilesSideCancelsOne() {
     var hostSocket = subscribedSocket(authTestSupport.accountBearer(host));
-    var ownerSocket = subscribedSocket(authTestSupport.accountBearer(owner));
+    var managerSocket = subscribedSocket(authTestSupport.accountBearer(manager));
     var orphan = managedProfile();
 
-    var declinedId = offer(orphan);
-    decide("rejectProfileShare", declinedId);
-    var declinedForOwner = nextShareWithStatus(ownerSocket, declinedId, "REJECTED");
-    var declinedForHost = nextShareWithStatus(hostSocket, declinedId, "REJECTED");
-    var canceledId = offer(orphan);
+    var declinedId = requestShare(orphan);
+    decide("declineProfileShare", declinedId);
+    var declinedForManager = nextShareWithStatus(managerSocket, declinedId, "DECLINED");
+    var declinedForHost = nextShareWithStatus(hostSocket, declinedId, "DECLINED");
+    var canceledId = requestShare(orphan);
     cancel(canceledId);
     var canceledForHost = nextShareWithStatus(hostSocket, canceledId, "CANCELED");
-    var canceledForOwner = nextShareWithStatus(ownerSocket, canceledId, "CANCELED");
+    var canceledForManager = nextShareWithStatus(managerSocket, canceledId, "CANCELED");
 
-    assertThat(List.of(declinedForOwner, canceledForOwner))
+    assertThat(List.of(declinedForManager, canceledForManager))
         .hasSize(2)
         .allSatisfy(share -> {
           assertThat(share.path("profile").path("name").asString()).isEqualTo(orphan.getName());
           assertThat(share.path("household").path("name").asString())
               .isEqualTo(host.household().getName());
         });
-    // The Household still hears that the offer is over, so its client can take the row away.
+    // The Household still hears that the share request is over, so its client can take the row
+    // away.
     assertPartiesHidden(declinedForHost);
     assertPartiesHidden(canceledForHost);
   }
 
   @Test
   @DisplayName(
-      "Should place an older visit after a newer one when the Household accepts the older offer"
-          + " last")
-  void shouldPlaceAnOlderVisitAfterANewerOneWhenTheHouseholdAcceptsTheOlderOfferLast() {
+      "Should place an older visit after a newer one when the Household accepts the older share"
+          + " request last")
+  void shouldPlaceAnOlderVisitAfterANewerOneWhenTheHouseholdAcceptsTheOlderShareRequestLast() {
     var hostSocket = subscribedSocket(authTestSupport.accountBearer(host), ACTIVE_VISITS);
-    var olderId = offer(managedProfile());
-    var newerId = offer(managedProfile());
+    var olderId = requestShare(managedProfile());
+    var newerId = requestShare(managedProfile());
     decide("acceptProfileShare", newerId);
     nextChangeWithStatus(hostSocket, newerId, "ACTIVE");
     var loaded = activeVisits(1);
@@ -388,42 +397,44 @@ class ProfileShareSubscriptionIT extends AbstractIntegrationTest {
 
   @Test
   @DisplayName(
-      "Should place a declined offer among the Profile's earlier shares when the Household"
+      "Should place a declined share request among the Profile's earlier shares when the Household"
           + " declines it")
-  void shouldPlaceADeclinedOfferAmongTheProfilesEarlierSharesWhenTheHouseholdDeclinesIt() {
-    var ownerSocket = subscribedSocket(authTestSupport.accountBearer(owner), EARLIER_SHARES);
+  void shouldPlaceADeclinedShareRequestAmongTheProfilesEarlierSharesWhenTheHouseholdDeclinesIt() {
+    var managerSocket = subscribedSocket(authTestSupport.accountBearer(manager), EARLIER_SHARES);
     var profile = managedProfile();
-    var shareId = offer(profile);
-    var offered = nextChangeWithStatus(ownerSocket, shareId, "PENDING");
+    var shareId = requestShare(profile);
+    var requested = nextChangeWithStatus(managerSocket, shareId, "PENDING");
 
-    decide("rejectProfileShare", shareId);
-    var declined = nextChangeWithStatus(ownerSocket, shareId, "REJECTED");
+    decide("declineProfileShare", shareId);
+    var declined = nextChangeWithStatus(managerSocket, shareId, "DECLINED");
     var listed = earlierShares(profile);
 
-    // The list of earlier offers and shares holds no offer that still waits for an answer.
-    assertRemovedFromList(offered.path("profileSharesPlacement"), shareId);
+    // The list of earlier share requests and shares holds no share request that still waits for an
+    // answer.
+    assertRemovedFromList(requested.path("profileSharesPlacement"), shareId);
     assertThat(listed.findValuesAsString("id")).containsExactly(shareId);
     assertThat(declined.at("/profileSharesPlacement/orderKey").asString())
         .isEqualTo(listed.at("/edges/0/orderKey").asString());
     assertThat(declined.at("/profileSharesPlacement/cursor").asString())
         .isEqualTo(listed.at("/edges/0/cursor").asString());
-    // The owner administers their own Household, not the one the Profile was offered to.
+    // The manager administers their own Household, not the one the share request went to.
     assertRemovedFromList(declined.path("householdSharesPlacement"), shareId);
   }
 
   @Test
   @DisplayName(
-      "Should take a declined offer off the Household's list when the Household declines it")
-  void shouldTakeADeclinedOfferOffTheHouseholdsListWhenTheHouseholdDeclinesIt() {
+      "Should take a declined share request off the Household's list when the Household declines it")
+  void shouldTakeADeclinedShareRequestOffTheHouseholdsListWhenTheHouseholdDeclinesIt() {
     var hostSocket = subscribedSocket(authTestSupport.accountBearer(host), EARLIER_SHARES);
-    var shareId = offer(managedProfile());
-    var offered = nextChangeWithStatus(hostSocket, shareId, "PENDING");
+    var shareId = requestShare(managedProfile());
+    var requested = nextChangeWithStatus(hostSocket, shareId, "PENDING");
 
-    decide("rejectProfileShare", shareId);
-    var declined = nextChangeWithStatus(hostSocket, shareId, "REJECTED");
+    decide("declineProfileShare", shareId);
+    var declined = nextChangeWithStatus(hostSocket, shareId, "DECLINED");
 
-    assertThat(offered.at("/householdSharesPlacement/node/id").asString()).isEqualTo(shareId);
-    // A HouseholdAdmin's list of the shares into their Household holds no offer that is over.
+    assertThat(requested.at("/householdSharesPlacement/node/id").asString()).isEqualTo(shareId);
+    // A HouseholdAdmin's list of the shares into their Household holds no share request that is
+    // over.
     assertRemovedFromList(declined.path("householdSharesPlacement"), shareId);
     // The host does not manage the Profile, so the Profile's shares are not theirs to list.
     assertRemovedFromList(declined.path("profileSharesPlacement"), shareId);
@@ -433,7 +444,7 @@ class ProfileShareSubscriptionIT extends AbstractIntegrationTest {
   @DisplayName("Should take a share off every list when it is deleted with its Profile")
   void shouldTakeAShareOffEveryListWhenItIsDeletedWithItsProfile() {
     var orphan = managedProfile();
-    var shareId = offer(orphan);
+    var shareId = requestShare(orphan);
     decide("acceptProfileShare", shareId);
     var hostSocket = subscribedSocket(authTestSupport.accountBearer(host), EARLIER_SHARES);
     var serverAdmin = adminIdentity();
@@ -449,10 +460,10 @@ class ProfileShareSubscriptionIT extends AbstractIntegrationTest {
   }
 
   @Test
-  @DisplayName("Should deliver the withdrawn offer when the system invalidates it")
-  void shouldDeliverTheWithdrawnOfferWhenTheSystemInvalidatesIt() {
+  @DisplayName("Should deliver the withdrawn share request when the server withdraws it")
+  void shouldDeliverTheWithdrawnShareRequestWhenTheServerWithdrawsIt() {
     var hostSocket = subscribedSocket(authTestSupport.accountBearer(host));
-    var shareId = offer(managedProfile());
+    var shareId = requestShare(managedProfile());
     nextShare(hostSocket, shareId);
     var serverAdmin = adminIdentity();
 
@@ -462,7 +473,7 @@ class ProfileShareSubscriptionIT extends AbstractIntegrationTest {
             """
             mutation { disableAccount(input: {accountId: "%s"}) { userErrors { __typename } } }
             """
-                .formatted(owner.account().getId()));
+                .formatted(manager.account().getId()));
     var invalidated = nextShare(hostSocket, shareId);
 
     assertThat(disabled.path("errors").isMissingNode()).as("errors in %s", disabled).isTrue();
@@ -472,35 +483,36 @@ class ProfileShareSubscriptionIT extends AbstractIntegrationTest {
 
   @Test
   @DisplayName(
-      "Should tell only the Profile's side why the offer was withdrawn when its offerer stops"
-          + " managing the Profile")
-  void shouldTellOnlyTheProfilesSideWhyTheOfferWasWithdrawnWhenItsOffererStopsManagingTheProfile() {
-    var manager = authTestSupport.createHouseholdMemberIdentity(owner);
-    identities.add(manager);
+      "Should tell only the Profile's side why the share request was withdrawn when its requester"
+          + " stops managing the Profile")
+  void
+      shouldTellOnlyTheProfilesSideWhyTheShareRequestWasWithdrawnWhenItsRequesterStopsManagingTheProfile() {
+    var otherManager = authTestSupport.createHouseholdMemberIdentity(manager);
+    identities.add(otherManager);
     var profile = managedProfile();
-    grantManagement(manager, profile);
+    grantManagement(otherManager, profile);
     var hostSocket = subscribedSocket(authTestSupport.accountBearer(host));
-    var managerSocket = subscribedSocket(authTestSupport.accountBearer(manager));
-    var shareId = offer(profile);
+    var otherManagerSocket = subscribedSocket(authTestSupport.accountBearer(otherManager));
+    var shareId = requestShare(profile);
     nextShare(hostSocket, shareId);
-    nextShare(managerSocket, shareId);
+    nextShare(otherManagerSocket, shareId);
 
     var relinquished =
         http.execute(
-            authTestSupport.accountBearer(owner),
+            authTestSupport.accountBearer(manager),
             """
             mutation { relinquishProfileManagement(input: {profileId: "%s"}) {
               profileId userErrors { __typename } } }
             """
                 .formatted(profile.getId()));
     var forHost = nextShare(hostSocket, shareId);
-    var forManager = nextShare(managerSocket, shareId);
+    var forManager = nextShare(otherManagerSocket, shareId);
 
     assertThat(relinquished.at("/data/relinquishProfileManagement/userErrors").isEmpty())
         .as("relinquish in %s", relinquished)
         .isTrue();
     assertThat(forHost.path("status").asString()).isEqualTo("INVALIDATED");
-    // The reason tells what became of the offerer, which the Household no longer sees.
+    // The reason tells what became of the requester, which the Household no longer sees.
     assertPartiesHidden(forHost);
     assertThat(forManager.path("status").asString()).isEqualTo("INVALIDATED");
     assertThat(forManager.path("invalidationReason").asString())
@@ -509,16 +521,17 @@ class ProfileShareSubscriptionIT extends AbstractIntegrationTest {
 
   @Test
   @DisplayName(
-      "Should deliver the withdrawn offer when its acceptance finds the offerer no longer"
+      "Should deliver the withdrawn share request when its acceptance finds the requester no longer"
           + " authorized")
-  void shouldDeliverTheWithdrawnOfferWhenItsAcceptanceFindsTheOffererNoLongerAuthorized() {
+  void shouldDeliverTheWithdrawnShareRequestWhenItsAcceptanceFindsTheRequesterNoLongerAuthorized() {
     var hostSocket = subscribedSocket(authTestSupport.accountBearer(host));
-    var shareId = offer(managedProfile());
+    var shareId = requestShare(managedProfile());
     nextShare(hostSocket, shareId);
-    // Disabled in the database alone, so the offer is still pending when the host accepts it.
-    var offerer = userAccountRepository.findById(owner.account().getId()).orElseThrow();
-    offerer.setEnabled(false);
-    userAccountRepository.saveAndFlush(offerer);
+    // Disabled in the database alone, so the share request is still pending when the host accepts
+    // it.
+    var requester = userAccountRepository.findById(manager.account().getId()).orElseThrow();
+    requester.setEnabled(false);
+    userAccountRepository.saveAndFlush(requester);
 
     var accepted =
         http.execute(
@@ -531,27 +544,27 @@ class ProfileShareSubscriptionIT extends AbstractIntegrationTest {
 
     assertThat(accepted.at("/data/acceptProfileShare/userErrors/0/__typename").asString())
         .as("acceptance in %s", accepted)
-        .isEqualTo("OfferInvalidatedError");
+        .isEqualTo("ShareRequestInvalidatedError");
     assertThat(withdrawn.path("status").asString()).isEqualTo("INVALIDATED");
     assertPartiesHidden(withdrawn);
   }
 
   @Test
-  @DisplayName("Should deliver EXPIRED when an offer's time runs out before anyone decides")
-  void shouldDeliverExpiredWhenAnOffersTimeRunsOutBeforeAnyoneDecides() {
+  @DisplayName("Should deliver EXPIRED when a share request's time runs out before anyone decides")
+  void shouldDeliverExpiredWhenAShareRequestsTimeRunsOutBeforeAnyoneDecides() {
     var hostSocket = subscribedSocket(authTestSupport.accountBearer(host));
-    var shareId = offer(managedProfile());
+    var shareId = requestShare(managedProfile());
     nextShare(hostSocket, shareId);
-    var offer = shareRepository.findById(UUID.fromString(shareId)).orElseThrow();
-    offer.setExpiresAt(Instant.now().minusSeconds(1));
-    shareRepository.saveAndFlush(offer);
+    var shareRequest = shareRepository.findById(UUID.fromString(shareId)).orElseThrow();
+    shareRequest.setExpiresAt(Instant.now().minusSeconds(1));
+    shareRepository.saveAndFlush(shareRequest);
 
     expirySweeper.sweep();
 
     var expired = nextShare(hostSocket, shareId);
     assertThat(expired.path("status").asString()).isEqualTo("EXPIRED");
     assertPartiesHidden(expired);
-    assertThat(shareRepository.findById(offer.getId()).orElseThrow().getLastModifiedBy())
+    assertThat(shareRepository.findById(shareRequest.getId()).orElseThrow().getLastModifiedBy())
         .isEqualTo(SystemActor.ID);
   }
 
@@ -560,10 +573,10 @@ class ProfileShareSubscriptionIT extends AbstractIntegrationTest {
       "Should deliver the removal of an active share to its Household when its Profile is deleted")
   void shouldDeliverTheRemovalOfAnActiveShareToItsHouseholdWhenItsProfileIsDeleted() {
     var orphan = managedProfile();
-    var shareId = offer(orphan);
+    var shareId = requestShare(orphan);
     decide("acceptProfileShare", shareId);
     var hostSocket = subscribedSocket(authTestSupport.accountBearer(host));
-    var ownerSocket = subscribedSocket(authTestSupport.accountBearer(owner));
+    var managerSocket = subscribedSocket(authTestSupport.accountBearer(manager));
     var stranger = identity();
     var strangerSocket = subscribedSocket(authTestSupport.accountBearer(stranger));
     var serverAdmin = adminIdentity();
@@ -581,11 +594,11 @@ class ProfileShareSubscriptionIT extends AbstractIntegrationTest {
         .as("deletion in %s", deleted)
         .isEqualTo(orphan.getId().toString());
     var removal = nextRemoval(hostSocket, shareId);
-    var visibleId = offer(managedProfile(), stranger);
+    var visibleId = requestShare(managedProfile(), stranger);
 
     assertThat(removal.path("shareId").asString()).isEqualTo(shareId);
     // The managers lose the Profile with it: they get no removal, and their operation stays open.
-    assertThat(changesUntil(ownerSocket, visibleId))
+    assertThat(changesUntil(managerSocket, visibleId))
         .extracting(
             change -> change.path("shareId").asString(), ProfileShareSubscriptionIT::isRemoval)
         .isNotEmpty()
@@ -599,29 +612,30 @@ class ProfileShareSubscriptionIT extends AbstractIntegrationTest {
   @Test
   @DisplayName(
       "Should deliver the removal to a ServerAdmin and not to the Household when the Profile of a"
-          + " declined offer is deleted")
-  void shouldDeliverRemovalToServerAdminAndNotToHouseholdWhenProfileOfDeclinedOfferIsDeleted() {
+          + " declined share request is deleted")
+  void
+      shouldDeliverRemovalToServerAdminAndNotToHouseholdWhenProfileOfDeclinedShareRequestIsDeleted() {
     var hostSocket = subscribedSocket(authTestSupport.accountBearer(host));
-    var ownerSocket = subscribedSocket(authTestSupport.accountBearer(owner));
+    var managerSocket = subscribedSocket(authTestSupport.accountBearer(manager));
     var serverAdmin = adminIdentity();
     var serverAdminSocket = subscribedSocket(authTestSupport.accountBearer(serverAdmin));
     // Only a Profile with no active or pending share may be deleted.
     var orphan = unsharedManagedProfile();
-    var shareId = offer(orphan);
+    var shareId = requestShare(orphan);
     // Each change is read as it is delivered, so every side hears each step before the next one.
-    var sides = List.of(hostSocket, ownerSocket, serverAdminSocket);
+    var sides = List.of(hostSocket, managerSocket, serverAdminSocket);
     sides.forEach(socket -> nextShare(socket, shareId));
-    decide("rejectProfileShare", shareId);
+    decide("declineProfileShare", shareId);
     var declinedForHost = nextShare(hostSocket, shareId);
-    nextShare(ownerSocket, shareId);
+    nextShare(managerSocket, shareId);
     var declinedForServerAdmin = nextShare(serverAdminSocket, shareId);
     assertThat(List.of(declinedForHost, declinedForServerAdmin))
         .extracting(share -> share.path("status").asString())
-        .containsOnly("REJECTED");
+        .containsOnly("DECLINED");
 
     var deleted =
         http.execute(
-            authTestSupport.freshAccountBearer(owner),
+            authTestSupport.freshAccountBearer(manager),
             """
             mutation { deleteProfile(input: {profileId: "%s"}) {
               deletedProfileId userErrors { __typename } } }
@@ -631,9 +645,10 @@ class ProfileShareSubscriptionIT extends AbstractIntegrationTest {
         .as("deletion in %s", deleted)
         .isEqualTo(orphan.getId().toString());
     var removal = nextRemoval(serverAdminSocket, shareId);
-    var laterId = offer(managedProfile());
+    var laterId = requestShare(managedProfile());
 
-    // The decline was the Household's last change of the offer: it hears no removal after it.
+    // The decline was the Household's last change of the share request: it hears no removal after
+    // it.
     assertPartiesHidden(declinedForHost);
     assertThat(changesUntil(hostSocket, laterId))
         .extracting(change -> change.path("shareId").asString())
@@ -641,10 +656,10 @@ class ProfileShareSubscriptionIT extends AbstractIntegrationTest {
         .doesNotContain(shareId);
     assertThat(declinedForServerAdmin.path("profile").path("name").asString())
         .isEqualTo(orphan.getName());
-    assertThat(declinedForServerAdmin.path("offeredByDisplayName").asString())
-        .isEqualTo(owner.account().getDisplayName());
+    assertThat(declinedForServerAdmin.path("requestedByDisplayName").asString())
+        .isEqualTo(manager.account().getDisplayName());
     assertThat(removal.path("shareId").asString()).isEqualTo(shareId);
-    assertThat(changesUntil(ownerSocket, laterId))
+    assertThat(changesUntil(managerSocket, laterId))
         .extracting(
             change -> change.path("shareId").asString(), ProfileShareSubscriptionIT::isRemoval)
         .isNotEmpty()
@@ -653,13 +668,13 @@ class ProfileShareSubscriptionIT extends AbstractIntegrationTest {
 
   @Test
   @DisplayName(
-      "Should deliver the withdrawn offer to its Household and nothing after it when the Profile of"
-          + " a pending offer is deleted")
+      "Should deliver the withdrawn share request to its Household and nothing after it when the"
+          + " Profile of a pending share request is deleted")
   void
-      shouldDeliverWithdrawnOfferToItsHouseholdAndNothingAfterWhenProfileOfPendingOfferIsDeleted() {
+      shouldDeliverWithdrawnShareRequestToItsHouseholdAndNothingAfterWhenProfileOfPendingShareRequestIsDeleted() {
     var hostSocket = subscribedSocket(authTestSupport.accountBearer(host));
     var orphan = managedProfile();
-    var shareId = offer(orphan);
+    var shareId = requestShare(orphan);
     nextShare(hostSocket, shareId);
     var serverAdmin = adminIdentity();
 
@@ -675,9 +690,10 @@ class ProfileShareSubscriptionIT extends AbstractIntegrationTest {
         .as("deletion in %s", deleted)
         .isEqualTo(orphan.getId().toString());
     var withdrawn = changesUntil(hostSocket, shareId).getLast();
-    var laterId = offer(managedProfile());
+    var laterId = requestShare(managedProfile());
 
-    // The deletion withdrew the offer first; the Household hears that, and not the deletion.
+    // The deletion withdrew the share request first; the Household hears that, and not the
+    // deletion.
     assertThat(withdrawn.path("share").path("status").asString())
         .as("change in %s", withdrawn)
         .isEqualTo("INVALIDATED");
@@ -690,14 +706,15 @@ class ProfileShareSubscriptionIT extends AbstractIntegrationTest {
 
   @Test
   @DisplayName(
-      "Should deliver the expiry and not the deletion to the Household when the Profile of an offer"
-          + " whose time ran out is deleted before the sweep")
-  void shouldDeliverExpiryAndNotDeletionToHouseholdWhenProfileOfLapsedOfferIsDeletedBeforeSweep() {
+      "Should deliver the expiry and not the deletion to the Household when the Profile of a share"
+          + " request whose time ran out is deleted before the sweep")
+  void
+      shouldDeliverExpiryAndNotDeletionToHouseholdWhenProfileOfExpiredShareRequestIsDeletedBeforeSweep() {
     var hostSocket = subscribedSocket(authTestSupport.accountBearer(host));
-    // An offer whose time ran out is no longer pending, so its Profile may be deleted, though the
-    // offer stays stored pending until the sweep reaches it.
+    // A share request whose time ran out is no longer pending, so its Profile may be deleted,
+    // though the share request stays stored pending until the sweep reaches it.
     var orphan = unsharedManagedProfile();
-    var shareId = offer(orphan);
+    var shareId = requestShare(orphan);
     nextShare(hostSocket, shareId);
     var lapsed = shareRepository.findById(UUID.fromString(shareId)).orElseThrow();
     lapsed.setExpiresAt(Instant.now().minusSeconds(1));
@@ -705,7 +722,7 @@ class ProfileShareSubscriptionIT extends AbstractIntegrationTest {
 
     var deleted =
         http.execute(
-            authTestSupport.freshAccountBearer(owner),
+            authTestSupport.freshAccountBearer(manager),
             """
             mutation { deleteProfile(input: {profileId: "%s"}) {
               deletedProfileId userErrors { __typename } } }
@@ -715,10 +732,10 @@ class ProfileShareSubscriptionIT extends AbstractIntegrationTest {
         .as("deletion in %s", deleted)
         .isEqualTo(orphan.getId().toString());
     var ending = changesUntil(hostSocket, shareId).getLast();
-    var laterId = offer(managedProfile());
+    var laterId = requestShare(managedProfile());
 
-    // The offer was over before its Profile went: the Household hears that it expired, and not
-    // that the Profile was deleted.
+    // The share request was over before its Profile went: the Household hears that it expired, and
+    // not that the Profile was deleted.
     assertThat(ending.path("share").path("status").asString())
         .as("change in %s", ending)
         .isEqualTo("EXPIRED");
@@ -736,7 +753,7 @@ class ProfileShareSubscriptionIT extends AbstractIntegrationTest {
   void shouldTellHouseholdOnceThatShareIsOverWhenHouseholdEndsItWhileItsProfileIsDeleted()
       throws Exception {
     var orphan = managedProfile();
-    var shareId = offer(orphan);
+    var shareId = requestShare(orphan);
     decide("acceptProfileShare", shareId);
     var hostSocket = subscribedSocket(authTestSupport.accountBearer(host));
     var serverAdmin = adminIdentity();
@@ -748,7 +765,7 @@ class ProfileShareSubscriptionIT extends AbstractIntegrationTest {
             row("profile_manager_invitation", invitationId),
             () -> administrativelyDeleteProfile(serverAdmin, orphan),
             shareId);
-    var laterId = offer(managedProfile());
+    var laterId = requestShare(managedProfile());
 
     assertThat(deleted.at("/data/administrativelyDeleteProfile/profileId").asString())
         .as("deletion in %s", deleted)
@@ -767,18 +784,18 @@ class ProfileShareSubscriptionIT extends AbstractIntegrationTest {
           + " visitor deletes their Account")
   void shouldTellHouseholdOnceThatVisitIsOverWhenHouseholdEndsItWhileVisitorDeletesAccount()
       throws Exception {
-    var visitor = authTestSupport.createHouseholdMemberIdentity(owner);
+    var visitor = authTestSupport.createHouseholdMemberIdentity(manager);
     identities.add(visitor);
     var shareId = activeVisit(visitor.profile());
     var hostSocket = subscribedSocket(authTestSupport.accountBearer(host));
     // The deletion returns sessions that select the Profile at home to the Profile picker after
     // it has read the Profile's shares.
-    var sessionId = sessionSelecting(owner, visitor.profile());
+    var sessionId = sessionSelecting(manager, visitor.profile());
 
     var deleted =
         endWhileDeletionWaits(
             row("auth_session", sessionId), () -> deleteMyAccount(visitor), shareId);
-    var laterId = offer(managedProfile());
+    var laterId = requestShare(managedProfile());
 
     assertThat(deleted.at("/data/deleteMyAccount/accountId").asString())
         .as("deletion in %s", deleted)
@@ -797,7 +814,7 @@ class ProfileShareSubscriptionIT extends AbstractIntegrationTest {
   void shouldTellHouseholdOnceThatShareIsOverWhenItEndsWhileDeletionWaitsForProfile()
       throws Exception {
     var orphan = managedProfile();
-    var shareId = offer(orphan);
+    var shareId = requestShare(orphan);
     decide("acceptProfileShare", shareId);
     var hostSocket = subscribedSocket(authTestSupport.accountBearer(host));
     var serverAdmin = adminIdentity();
@@ -805,7 +822,7 @@ class ProfileShareSubscriptionIT extends AbstractIntegrationTest {
     var deleted =
         endWhileDeletionWaitsForProfile(
             orphan, () -> administrativelyDeleteProfile(serverAdmin, orphan), shareId);
-    var laterId = offer(managedProfile());
+    var laterId = requestShare(managedProfile());
 
     assertThat(deleted.at("/data/administrativelyDeleteProfile/profileId").asString())
         .as("deletion in %s", deleted)
@@ -823,14 +840,14 @@ class ProfileShareSubscriptionIT extends AbstractIntegrationTest {
           + " Account deletion waits for their Profile")
   void shouldTellHouseholdOnceThatVisitIsOverWhenItEndsWhileAccountDeletionWaitsForProfile()
       throws Exception {
-    var visitor = authTestSupport.createHouseholdMemberIdentity(owner);
+    var visitor = authTestSupport.createHouseholdMemberIdentity(manager);
     identities.add(visitor);
     var shareId = activeVisit(visitor.profile());
     var hostSocket = subscribedSocket(authTestSupport.accountBearer(host));
 
     var deleted =
         endWhileDeletionWaitsForProfile(visitor.profile(), () -> deleteMyAccount(visitor), shareId);
-    var laterId = offer(managedProfile());
+    var laterId = requestShare(managedProfile());
 
     assertThat(deleted.at("/data/deleteMyAccount/accountId").asString())
         .as("deletion in %s", deleted)
@@ -844,16 +861,16 @@ class ProfileShareSubscriptionIT extends AbstractIntegrationTest {
 
   @Test
   @DisplayName(
-      "Should tell the Household only that an offer expired when its time runs out while a"
+      "Should tell the Household only that a share request expired when its time runs out while a"
           + " ServerAdmin deletes its Profile")
-  void shouldTellHouseholdOnlyThatOfferExpiredWhenItsTimeRunsOutWhileItsProfileIsDeleted()
+  void shouldTellHouseholdOnlyThatShareRequestExpiredWhenItsTimeRunsOutWhileItsProfileIsDeleted()
       throws Exception {
     var hostSocket = subscribedSocket(authTestSupport.accountBearer(host));
     var orphan = managedProfile();
-    var shareId = offer(orphan);
+    var shareId = requestShare(orphan);
     nextShare(hostSocket, shareId);
     var serverAdmin = adminIdentity();
-    // The deletion withdraws the Profile's manager invitations before its offers.
+    // The deletion withdraws the Profile's manager invitations before its share requests.
     var invitationId = pendingManagerInvitation(orphan);
 
     var deleted =
@@ -861,7 +878,7 @@ class ProfileShareSubscriptionIT extends AbstractIntegrationTest {
             row("profile_manager_invitation", invitationId),
             () -> administrativelyDeleteProfile(serverAdmin, orphan),
             shareId);
-    var laterId = offer(managedProfile());
+    var laterId = requestShare(managedProfile());
 
     assertThat(deleted.at("/data/administrativelyDeleteProfile/profileId").asString())
         .as("deletion in %s", deleted)
@@ -871,21 +888,22 @@ class ProfileShareSubscriptionIT extends AbstractIntegrationTest {
 
   @Test
   @DisplayName(
-      "Should tell the Household only that an offer expired when its time runs out while its"
-          + " offerer deletes their Account")
-  void shouldTellHouseholdOnlyThatOfferExpiredWhenItsTimeRunsOutWhileItsOffererDeletesAccount()
-      throws Exception {
-    var visitor = authTestSupport.createHouseholdMemberIdentity(owner);
+      "Should tell the Household only that a share request expired when its time runs out while its"
+          + " requester deletes their Account")
+  void
+      shouldTellHouseholdOnlyThatShareRequestExpiredWhenItsTimeRunsOutWhileItsRequesterDeletesAccount()
+          throws Exception {
+    var visitor = authTestSupport.createHouseholdMemberIdentity(manager);
     identities.add(visitor);
     var hostSocket = subscribedSocket(authTestSupport.accountBearer(host));
-    var shareId = offer(visitor, visitor.profile(), authTestSupport.shareCodeFor(host));
+    var shareId = requestShare(visitor, visitor.profile(), authTestSupport.shareCodeFor(host));
     nextShare(hostSocket, shareId);
 
-    // The deletion locks the Personal Profile before the offers that the Account made.
+    // The deletion locks the Personal Profile before the share requests that the Account sent.
     var deleted =
         runOutWhileDeletionWaits(
             row("profile", visitor.profile().getId()), () -> deleteMyAccount(visitor), shareId);
-    var laterId = offer(managedProfile());
+    var laterId = requestShare(managedProfile());
 
     assertThat(deleted.at("/data/deleteMyAccount/accountId").asString())
         .as("deletion in %s", deleted)
@@ -897,7 +915,7 @@ class ProfileShareSubscriptionIT extends AbstractIntegrationTest {
   @DisplayName(
       "Should deliver the share's removal to the Profile's managers when its Household is deleted")
   void shouldDeliverTheSharesRemovalToTheProfilesManagersWhenItsHouseholdIsDeleted() {
-    var ownerSocket = subscribedSocket(authTestSupport.accountBearer(owner));
+    var managerSocket = subscribedSocket(authTestSupport.accountBearer(manager));
     var stranger = identity();
     var strangerSocket = subscribedSocket(authTestSupport.accountBearer(stranger));
     var empty =
@@ -905,8 +923,9 @@ class ProfileShareSubscriptionIT extends AbstractIntegrationTest {
             householdRepository.saveAndFlush(HouseholdFixture.defaultHouseholdBuilder().build()));
     households.add(empty.getId());
     var serverAdmin = adminIdentity();
-    var shareId = offer(managedProfile(), authTestSupport.shareCodeFor(serverAdmin, empty.getId()));
-    nextShare(ownerSocket, shareId);
+    var shareId =
+        requestShare(managedProfile(), authTestSupport.shareCodeFor(serverAdmin, empty.getId()));
+    nextShare(managerSocket, shareId);
 
     var deleted =
         http.execute(
@@ -919,8 +938,8 @@ class ProfileShareSubscriptionIT extends AbstractIntegrationTest {
     assertThat(deleted.at("/data/deleteEmptyHousehold/deletedHouseholdId").asString())
         .as("deletion in %s", deleted)
         .isEqualTo(empty.getId().toString());
-    var removal = nextRemoval(ownerSocket, shareId);
-    var visibleId = offer(managedProfile(), stranger);
+    var removal = nextRemoval(managerSocket, shareId);
+    var visibleId = requestShare(managedProfile(), stranger);
 
     assertThat(removal.path("shareId").asString()).isEqualTo(shareId);
     assertThat(changesUntil(strangerSocket, visibleId))
@@ -940,7 +959,8 @@ class ProfileShareSubscriptionIT extends AbstractIntegrationTest {
     var visitId = activeVisit(managedProfile(), departing.household().getId());
     var residentId = createProfileAtHome(departing);
     nextShare(departingSocket, residentId);
-    // A Profile they manage elsewhere; its later offer marks the end of what the deletion sent.
+    // A Profile they manage elsewhere; its later share request marks the end of what the deletion
+    // sent.
     var managed = managedProfile();
     grantManagement(departing, managed);
     var serverAdmin = adminIdentity();
@@ -950,7 +970,7 @@ class ProfileShareSubscriptionIT extends AbstractIntegrationTest {
             deleted.at("/data/transferLastAccountAndDeleteHousehold/deletedHouseholdId").asString())
         .as("deletion in %s", deleted)
         .isEqualTo(departing.household().getId().toString());
-    var laterId = offer(managed);
+    var laterId = requestShare(managed);
 
     // Their open session still carries the claims of the deleted Household's HouseholdAdmin: it
     // hears each share into that Household end, and not that the share was deleted afterwards.
@@ -967,16 +987,18 @@ class ProfileShareSubscriptionIT extends AbstractIntegrationTest {
 
   @Test
   @DisplayName(
-      "Should tell a moved HouseholdAdmin only that each offer into their former Household ended"
-          + " when a ServerAdmin deletes it")
-  void shouldTellMovedHouseholdAdminOnlyThatEachOfferEndedWhenTheirFormerHouseholdIsDeleted() {
+      "Should tell a moved HouseholdAdmin only that each share request to their former Household"
+          + " ended when a ServerAdmin deletes it")
+  void
+      shouldTellMovedHouseholdAdminOnlyThatEachShareRequestEndedWhenTheirFormerHouseholdIsDeleted() {
     var departing = identity();
     var refuge = identity();
     var departingSocket = subscribedSocket(authTestSupport.accountBearer(departing));
-    var offerId = offer(managedProfile(), departing);
-    nextShare(departingSocket, offerId);
-    // An offer whose time ran out, still stored pending because the sweep has not reached it.
-    var lapsedId = offer(managedProfile(), departing);
+    var shareRequestId = requestShare(managedProfile(), departing);
+    nextShare(departingSocket, shareRequestId);
+    // A share request whose time ran out, still stored pending because the sweep has not reached
+    // it.
+    var lapsedId = requestShare(managedProfile(), departing);
     nextShare(departingSocket, lapsedId);
     var lapsed = shareRepository.findById(UUID.fromString(lapsedId)).orElseThrow();
     lapsed.setExpiresAt(Instant.now().minusSeconds(1));
@@ -990,46 +1012,49 @@ class ProfileShareSubscriptionIT extends AbstractIntegrationTest {
             deleted.at("/data/transferLastAccountAndDeleteHousehold/deletedHouseholdId").asString())
         .as("deletion in %s", deleted)
         .isEqualTo(departing.household().getId().toString());
-    var laterId = offer(managed);
+    var laterId = requestShare(managed);
 
-    // The deletion withdraws the waiting offer and stores the lapsed one as expired before it
-    // deletes both with the Household: they hear each end without who was asking, and no removal.
-    var offerChanges =
+    // The deletion withdraws the waiting share request and stores the one whose time ran out as
+    // expired before it deletes both with the Household: they hear each end without who was asking,
+    // and no removal.
+    var shareRequestChanges =
         changesUntil(departingSocket, laterId).stream()
-            .filter(
-                change -> List.of(offerId, lapsedId).contains(change.path("shareId").asString()))
+            .filter(change ->
+                List.of(shareRequestId, lapsedId).contains(change.path("shareId").asString()))
             .toList();
-    assertThat(offerChanges)
-        .as("changes in %s", offerChanges)
+    assertThat(shareRequestChanges)
+        .as("changes in %s", shareRequestChanges)
         .extracting(
             change -> change.path("shareId").asString(),
             change -> change.path("share").path("status").asString())
-        .containsExactlyInAnyOrder(tuple(offerId, "INVALIDATED"), tuple(lapsedId, "EXPIRED"));
-    offerChanges.forEach(change -> assertPartiesHidden(change.path("share")));
+        .containsExactlyInAnyOrder(
+            tuple(shareRequestId, "INVALIDATED"), tuple(lapsedId, "EXPIRED"));
+    shareRequestChanges.forEach(change -> assertPartiesHidden(change.path("share")));
   }
 
   @Test
   @DisplayName(
-      "Should tell a moved HouseholdAdmin only that an offer expired when its time runs out while a"
-          + " ServerAdmin deletes their former Household")
-  void shouldTellMovedHouseholdAdminOnlyThatOfferExpiredWhenItsTimeRunsOutWhileHouseholdIsDeleted()
-      throws Exception {
+      "Should tell a moved HouseholdAdmin only that a share request expired when its time runs out"
+          + " while a ServerAdmin deletes their former Household")
+  void
+      shouldTellMovedHouseholdAdminOnlyThatShareRequestExpiredWhenItsTimeRunsOutWhileHouseholdIsDeleted()
+          throws Exception {
     var departing = identity();
     var refuge = identity();
     var departingSocket = subscribedSocket(authTestSupport.accountBearer(departing));
-    var shareId = offer(managedProfile(), departing);
+    var shareId = requestShare(managedProfile(), departing);
     nextShare(departingSocket, shareId);
     var managed = managedProfile();
     grantManagement(departing, managed);
     var serverAdmin = adminIdentity();
 
-    // The deletion locks the Household before it withdraws the offers into it.
+    // The deletion locks the Household before it withdraws the share requests to it.
     var deleted =
         runOutWhileDeletionWaits(
             row("household", departing.household().getId()),
             () -> transferLastAccountAndDeleteHousehold(serverAdmin, departing, refuge),
             shareId);
-    var laterId = offer(managed);
+    var laterId = requestShare(managed);
 
     assertThat(
             deleted.at("/data/transferLastAccountAndDeleteHousehold/deletedHouseholdId").asString())
@@ -1042,8 +1067,9 @@ class ProfileShareSubscriptionIT extends AbstractIntegrationTest {
   @DisplayName(
       "Should tell a moved HouseholdAdmin only that a visit ended when a ServerAdmin deletes the"
           + " visiting Profile while their former Household is deleted")
-  void shouldTellMovedHouseholdAdminOnlyThatVisitEndedWhenVisitorIsDeletedWithTheirHousehold()
-      throws Exception {
+  void
+      shouldTellMovedHouseholdAdminOnlyThatVisitEndedWhenVisitingProfileIsDeletedWithTheirHousehold()
+          throws Exception {
     var departing = identity();
     var refuge = identity();
     var departingSocket = subscribedSocket(authTestSupport.accountBearer(departing));
@@ -1081,7 +1107,7 @@ class ProfileShareSubscriptionIT extends AbstractIntegrationTest {
       profileDeleted = deletingProfile.get(10, TimeUnit.SECONDS);
     }
 
-    var laterId = offer(managed);
+    var laterId = requestShare(managed);
 
     assertThat(
             householdDeleted
@@ -1107,8 +1133,8 @@ class ProfileShareSubscriptionIT extends AbstractIntegrationTest {
     var strangerSocket = subscribedSocket(authTestSupport.accountBearer(stranger));
     var orphan = managedProfile();
 
-    var hiddenId = offer(orphan);
-    var visibleId = offer(orphan, stranger);
+    var hiddenId = requestShare(orphan);
+    var visibleId = requestShare(orphan, stranger);
 
     var received = changesUntil(strangerSocket, visibleId);
     assertThat(received)
@@ -1120,28 +1146,28 @@ class ProfileShareSubscriptionIT extends AbstractIntegrationTest {
   @Test
   @DisplayName("Should stop delivering a Profile's shares when the subscriber stops managing it")
   void shouldStopDeliveringAProfilesSharesWhenTheSubscriberStopsManagingIt() {
-    var manager = authTestSupport.createHouseholdMemberIdentity(owner);
-    identities.add(manager);
-    var managerSocket = subscribedSocket(authTestSupport.accountBearer(manager));
+    var otherManager = authTestSupport.createHouseholdMemberIdentity(manager);
+    identities.add(otherManager);
+    var otherManagerSocket = subscribedSocket(authTestSupport.accountBearer(otherManager));
     var leaving = managedProfile();
     var kept = managedProfile();
-    grantManagement(manager, leaving);
-    grantManagement(manager, kept);
-    var leavingShareId = offer(leaving);
-    var keptShareId = offer(kept);
-    nextShare(managerSocket, leavingShareId);
-    nextShare(managerSocket, keptShareId);
+    grantManagement(otherManager, leaving);
+    grantManagement(otherManager, kept);
+    var leavingShareId = requestShare(leaving);
+    var keptShareId = requestShare(kept);
+    nextShare(otherManagerSocket, leavingShareId);
+    nextShare(otherManagerSocket, keptShareId);
 
-    revokeManagement(manager, leaving);
-    decide("rejectProfileShare", leavingShareId);
-    decide("rejectProfileShare", keptShareId);
+    revokeManagement(otherManager, leaving);
+    decide("declineProfileShare", leavingShareId);
+    decide("declineProfileShare", keptShareId);
 
-    var received = changesUntil(managerSocket, keptShareId);
+    var received = changesUntil(otherManagerSocket, keptShareId);
     assertThat(received)
         .extracting(change -> change.path("shareId").asString())
         .isNotEmpty()
         .doesNotContain(leavingShareId);
-    assertThat(received.getLast().path("share").path("status").asString()).isEqualTo("REJECTED");
+    assertThat(received.getLast().path("share").path("status").asString()).isEqualTo("DECLINED");
   }
 
   @Test
@@ -1149,12 +1175,12 @@ class ProfileShareSubscriptionIT extends AbstractIntegrationTest {
       "Should not deliver where else a Profile visits when a HouseholdAdmin only hosts the Profile")
   void shouldNotDeliverWhereElseAProfileVisitsWhenAHouseholdAdminOnlyHostsTheProfile() {
     var orphan = managedProfile();
-    var hostedId = offer(orphan);
+    var hostedId = requestShare(orphan);
     decide("acceptProfileShare", hostedId);
     var hostSocket = subscribedSocket(authTestSupport.accountBearer(host));
 
-    var elsewhereId = offer(orphan, identity());
-    var visibleId = offer(managedProfile());
+    var elsewhereId = requestShare(orphan, identity());
+    var visibleId = requestShare(managedProfile());
 
     var received = changesUntil(hostSocket, visibleId);
     assertThat(received)
@@ -1187,7 +1213,7 @@ class ProfileShareSubscriptionIT extends AbstractIntegrationTest {
     account.setEnabled(false);
     userAccountRepository.saveAndFlush(account);
 
-    offer(managedProfile(), identity());
+    requestShare(managedProfile(), identity());
 
     var ending = socket.nextMessageFor(OPERATION);
     assertThat(ending.path("type").asString()).isEqualTo("error");
@@ -1213,7 +1239,7 @@ class ProfileShareSubscriptionIT extends AbstractIntegrationTest {
     var hostSocket = subscribedSocket(authTestSupport.accountBearer(host));
     var twin =
         managedProfile(ProfileFixture.defaultProfileBuilder().name(host.profile().getName()));
-    var shareId = offer(twin);
+    var shareId = requestShare(twin);
     nextShare(hostSocket, shareId);
 
     var conflict =
@@ -1223,37 +1249,42 @@ class ProfileShareSubscriptionIT extends AbstractIntegrationTest {
             mutation { acceptProfileShare(input: {shareId: "%s"}) { userErrors { __typename } } }
             """
                 .formatted(shareId));
-    decide("rejectProfileShare", shareId);
+    decide("declineProfileShare", shareId);
 
     assertThat(conflict.at("/data/acceptProfileShare/userErrors/0/__typename").asString())
         .isEqualTo("ShareNameConflictError");
-    assertThat(nextShare(hostSocket, shareId).path("status").asString()).isEqualTo("REJECTED");
+    assertThat(nextShare(hostSocket, shareId).path("status").asString()).isEqualTo("DECLINED");
   }
 
-  private String offer(Profile profile) {
-    return offer(profile, host);
+  private String requestShare(Profile profile) {
+    return requestShare(profile, host);
   }
 
-  /** The owner offers the Profile with a code that the target HouseholdAdmin issues for it. */
-  private String offer(Profile profile, AuthTestSupport.TestIdentity target) {
-    return offer(profile, authTestSupport.shareCodeFor(target));
+  /**
+   * The manager requests to share the Profile, with a code that the target HouseholdAdmin issues.
+   */
+  private String requestShare(Profile profile, AuthTestSupport.TestIdentity target) {
+    return requestShare(profile, authTestSupport.shareCodeFor(target));
   }
 
-  private String offer(Profile profile, String shareCode) {
-    return offer(owner, profile, shareCode);
+  private String requestShare(Profile profile, String shareCode) {
+    return requestShare(manager, profile, shareCode);
   }
 
-  private String offer(AuthTestSupport.TestIdentity offerer, Profile profile, String shareCode) {
+  private String requestShare(
+      AuthTestSupport.TestIdentity requester, Profile profile, String shareCode) {
     var response =
         http.execute(
-            authTestSupport.accountBearer(offerer),
+            authTestSupport.accountBearer(requester),
             """
-            mutation { offerProfileShare(input: {profileId: "%s", shareCode: "%s"}) {
+            mutation { requestProfileShare(input: {profileId: "%s", shareCode: "%s"}) {
               share { id status } userErrors { __typename } } }
             """
                 .formatted(profile.getId(), shareCode));
-    var share = response.at("/data/offerProfileShare/share");
-    assertThat(share.path("status").asString()).as("offer in %s", response).isEqualTo("PENDING");
+    var share = response.at("/data/requestProfileShare/share");
+    assertThat(share.path("status").asString())
+        .as("share request in %s", response)
+        .isEqualTo("PENDING");
     return share.path("id").asString();
   }
 
@@ -1274,7 +1305,7 @@ class ProfileShareSubscriptionIT extends AbstractIntegrationTest {
   private void cancel(String shareId) {
     var response =
         http.execute(
-            authTestSupport.accountBearer(owner),
+            authTestSupport.accountBearer(manager),
             """
             mutation { cancelProfileShare(input: {shareId: "%s"}) { userErrors { __typename } } }
             """
@@ -1338,9 +1369,9 @@ class ProfileShareSubscriptionIT extends AbstractIntegrationTest {
   }
 
   /**
-   * Holds a row the deletion writes before it withdraws the offer, lets the offer's time run out
-   * while the deletion waits for that row, after the deletion first read the time, then lets the
-   * deletion finish; answers the deletion's response.
+   * Holds a row the deletion writes before it withdraws the share request, lets the share request's
+   * time run out while the deletion waits for that row, after the deletion first read the time,
+   * then lets the deletion finish; answers the deletion's response.
    */
   private JsonNode runOutWhileDeletionWaits(
       RowLockTarget heldRow, Callable<JsonNode> deletion, String shareId) throws Exception {
@@ -1348,9 +1379,9 @@ class ProfileShareSubscriptionIT extends AbstractIntegrationTest {
         var held = lockRow(heldRow)) {
       var deleting = executor.submit(deletion);
       awaitWaitersBehind(jdbcTemplate, held.backendPid(), 1);
-      var offer = shareRepository.findById(UUID.fromString(shareId)).orElseThrow();
-      offer.setExpiresAt(Instant.now());
-      shareRepository.saveAndFlush(offer);
+      var shareRequest = shareRepository.findById(UUID.fromString(shareId)).orElseThrow();
+      shareRequest.setExpiresAt(Instant.now());
+      shareRepository.saveAndFlush(shareRequest);
 
       held.release();
       return deleting.get(10, TimeUnit.SECONDS);
@@ -1402,7 +1433,7 @@ class ProfileShareSubscriptionIT extends AbstractIntegrationTest {
             .formatted(departing.household().getId(), refuge.household().getId()));
   }
 
-  /** The owner's pending invitation for the host to manage the Profile too. */
+  /** The manager's pending invitation for the host to manage the Profile too. */
   private UUID pendingManagerInvitation(Profile profile) {
     return transactionTemplate
         .execute(_ ->
@@ -1410,8 +1441,8 @@ class ProfileShareSubscriptionIT extends AbstractIntegrationTest {
                 ProfileManagerInvitation.builder()
                     .profileId(profile.getId())
                     .profileName(profile.getName())
-                    .inviterAccountId(owner.account().getId())
-                    .inviterDisplayName(owner.account().getDisplayName())
+                    .inviterAccountId(manager.account().getId())
+                    .inviterDisplayName(manager.account().getDisplayName())
                     .recipientAccountId(host.account().getId())
                     .recipientEmail(host.account().getEmail())
                     .expiresAt(Instant.now().plusSeconds(3600))
@@ -1482,55 +1513,55 @@ class ProfileShareSubscriptionIT extends AbstractIntegrationTest {
     return managedProfile(ProfileFixture.defaultProfileBuilder());
   }
 
-  /** A Profile the owner manages, available nowhere. */
+  /** A Profile the manager manages, available nowhere. */
   private Profile unsharedManagedProfile() {
     return transactionTemplate.execute(_ -> {
       var profile =
           profileRepository.saveAndFlush(
               ProfileFixture.defaultProfileBuilder()
-                  .householdId(owner.household().getId())
+                  .householdId(manager.household().getId())
                   .build());
       profileManagerRepository.saveAndFlush(
           ProfileManager.builder()
-              .accountId(owner.account().getId())
+              .accountId(manager.account().getId())
               .profileId(profile.getId())
               .build());
       return profile;
     });
   }
 
-  /** A Profile the owner manages, available in the owner's Household. */
+  /** A Profile the manager manages, available in the manager's Household. */
   private Profile managedProfile(Profile.ProfileBuilder<?, ?> builder) {
     return transactionTemplate.execute(_ -> {
       var profile =
-          profileRepository.saveAndFlush(builder.householdId(owner.household().getId()).build());
+          profileRepository.saveAndFlush(builder.householdId(manager.household().getId()).build());
       profileManagerRepository.saveAndFlush(
           ProfileManager.builder()
-              .accountId(owner.account().getId())
+              .accountId(manager.account().getId())
               .profileId(profile.getId())
               .build());
       shareRepository.saveAndFlush(
           ProfileHouseholdShare.builder()
               .profileId(profile.getId())
-              .householdId(owner.household().getId())
+              .householdId(manager.household().getId())
               .status(ProfileShareStatus.ACTIVE)
               .build());
       return profile;
     });
   }
 
-  private void grantManagement(AuthTestSupport.TestIdentity manager, Profile profile) {
+  private void grantManagement(AuthTestSupport.TestIdentity grantee, Profile profile) {
     profileManagerRepository.saveAndFlush(
         ProfileManager.builder()
-            .accountId(manager.account().getId())
+            .accountId(grantee.account().getId())
             .profileId(profile.getId())
             .build());
   }
 
-  private void revokeManagement(AuthTestSupport.TestIdentity manager, Profile profile) {
+  private void revokeManagement(AuthTestSupport.TestIdentity grantee, Profile profile) {
     transactionTemplate.executeWithoutResult(_ ->
         profileManagerRepository.findByProfileId(profile.getId()).stream()
-            .filter(grant -> grant.getAccountId().equals(manager.account().getId()))
+            .filter(grant -> grant.getAccountId().equals(grantee.account().getId()))
             .forEach(profileManagerRepository::delete));
   }
 
@@ -1558,13 +1589,14 @@ class ProfileShareSubscriptionIT extends AbstractIntegrationTest {
     return socket;
   }
 
-  // The first page of the visitors' active shares in the host's Household, as its settings show.
+  // The first page of the visiting Profiles' active shares in the host's Household, as its settings
+  // show.
   private JsonNode activeVisits(int first) {
     var response =
         http.execute(
             authTestSupport.accountBearer(host),
             """
-            query { householdShares(householdId: "%s", statuses: [ACTIVE], visitorsOnly: true,
+            query { householdShares(householdId: "%s", statuses: [ACTIVE], visitingProfilesOnly: true,
               first: %d) { edges { cursor orderKey node { id } } } }
             """
                 .formatted(host.household().getId(), first));
@@ -1572,14 +1604,14 @@ class ProfileShareSubscriptionIT extends AbstractIntegrationTest {
     return response.at("/data/householdShares");
   }
 
-  // The Profile's earlier offers and shares, as the owner's Sharing page shows them.
+  // The Profile's earlier share requests and shares, as the manager's Sharing page shows them.
   private JsonNode earlierShares(Profile profile) {
     var response =
         http.execute(
-            authTestSupport.accountBearer(owner),
+            authTestSupport.accountBearer(manager),
             """
             query { profileShares(profileId: "%s",
-              statuses: [REJECTED, CANCELED, EXPIRED, INVALIDATED, ENDED]) {
+              statuses: [DECLINED, CANCELED, EXPIRED, INVALIDATED, ENDED]) {
               edges { cursor orderKey node { id } } } }
             """
                 .formatted(profile.getId()));
@@ -1593,31 +1625,33 @@ class ProfileShareSubscriptionIT extends AbstractIntegrationTest {
     return socket;
   }
 
-  // What the target Household's HouseholdAdmins still get once the offer or the share is over: the
-  // share's own fields, and none of the Profile's details, who made the offer, or why the system
-  // withdrew the offer (ADR 0024).
+  // What the target Household's HouseholdAdmins still get once the share request or the share is
+  // over: the share's own fields, and none of the Profile's details, who sent the share request, or
+  // why the server withdrew the share request (ADR 0024).
   private static void assertPartiesHidden(JsonNode share) {
     assertThat(share.path("id").asString()).as("id in %s", share).isNotEmpty();
     assertThat(share.path("profile").isNull()).as("profile in %s", share).isTrue();
-    assertThat(share.path("visitor").isNull()).as("visitor in %s", share).isTrue();
-    assertThat(share.path("offeredByDisplayName").isNull()).as("offerer in %s", share).isTrue();
-    assertThat(share.path("offeredByReader").isNull()).as("offeredByReader in %s", share).isTrue();
+    assertThat(share.path("visitingProfile").isNull()).as("visiting Profile in %s", share).isTrue();
+    assertThat(share.path("requestedByDisplayName").isNull()).as("requester in %s", share).isTrue();
+    assertThat(share.path("requestedByReader").isNull())
+        .as("requestedByReader in %s", share)
+        .isTrue();
     assertThat(share.path("household").isNull()).as("household in %s", share).isTrue();
     assertThat(share.path("invalidationReason").isNull()).as("reason in %s", share).isTrue();
   }
 
-  // The offer was over before the deletion withdrew anything: its Household hears that it
+  // The share request was over before the deletion withdrew anything: its Household hears that it
   // expired, without who was asking, and nothing else of it.
   private static void assertHeardOnlyExpiry(List<JsonNode> changes, String shareId) {
-    var ofOffer =
+    var ofShareRequest =
         changes.stream()
             .filter(change -> shareId.equals(change.path("shareId").asString()))
             .toList();
-    assertThat(ofOffer)
+    assertThat(ofShareRequest)
         .as("changes in %s", changes)
         .extracting(change -> change.path("share").path("status").asString())
         .containsExactly("EXPIRED");
-    assertPartiesHidden(ofOffer.getFirst().path("share"));
+    assertPartiesHidden(ofShareRequest.getFirst().path("share"));
   }
 
   private static JsonNode nextChange(GraphQlTransportWsTestClient socket) {

@@ -67,7 +67,8 @@ class ProfileAdministrationConcurrencyIT extends AbstractIntegrationTest {
 
   @Test
   @DisplayName(
-      "Should reject an administrative PIN reset when ServerAdmin authority is revoked before the write")
+      "Should reject an administrative PIN reset when ServerAdmin authority is revoked before the"
+          + " write")
   void shouldRejectAdministrativePinResetWhenServerAdminAuthorityIsRevokedBeforeWrite()
       throws Exception {
     var actor = identity(authTestSupport.createAdminIdentity());
@@ -106,13 +107,13 @@ class ProfileAdministrationConcurrencyIT extends AbstractIntegrationTest {
   @DisplayName("Should finish an authorized rename before supervision is revoked concurrently")
   void shouldFinishAuthorizedRenameBeforeSupervisionIsRevokedConcurrently() throws Exception {
     var supervisor = identity(authTestSupport.createIdentity());
-    var owner = identity(authTestSupport.createIdentity());
+    var admin = identity(authTestSupport.createIdentity());
     var profile =
         accepted(
             profileAdministrationService.createProfile(
-                authenticatedIdentity(owner),
+                authenticatedIdentity(admin),
                 ProfileAdministrationService.CreateProfileCommand.builder()
-                    .householdId(owner.household().getId())
+                    .householdId(admin.household().getId())
                     .name("Shared Kid")
                     .kind(ProfileKind.KID)
                     .build()));
@@ -128,7 +129,7 @@ class ProfileAdministrationConcurrencyIT extends AbstractIntegrationTest {
     var rename =
         commitBeforeRevocation(
             RevocationRace.builder()
-                .committingHouseholdId(owner.household().getId())
+                .committingHouseholdId(admin.household().getId())
                 .authorizedOperation(() ->
                     profileAdministrationService.renameProfile(
                         authenticatedIdentity(supervisor), profile.getId(), "Renamed Kid"))

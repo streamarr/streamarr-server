@@ -402,7 +402,7 @@ public class UserAccount extends TableImpl<UserAccountRecord> {
      */
     public ProfileHouseholdSharePath profileHouseholdShare() {
         if (_profileHouseholdShare == null)
-            _profileHouseholdShare = new ProfileHouseholdSharePath(this, null, Keys.PROFILE_HOUSEHOLD_SHARE__FK_PROFILE_HOUSEHOLD_SHARE_OFFERED_BY.getInverseKey());
+            _profileHouseholdShare = new ProfileHouseholdSharePath(this, null, Keys.PROFILE_HOUSEHOLD_SHARE__FK_PROFILE_HOUSEHOLD_SHARE_REQUESTED_BY.getInverseKey());
 
         return _profileHouseholdShare;
     }

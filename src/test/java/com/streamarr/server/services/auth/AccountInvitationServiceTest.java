@@ -5,7 +5,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.streamarr.server.domain.auth.AccountInvitation;
 import com.streamarr.server.domain.auth.AccountInvitationMode;
-import com.streamarr.server.domain.auth.AccountInvitationReoffer;
+import com.streamarr.server.domain.auth.AccountInvitationShareHousehold;
 import com.streamarr.server.domain.auth.AccountInvitationStatus;
 import com.streamarr.server.domain.auth.AuthSession;
 import com.streamarr.server.domain.auth.ChangedShare;
@@ -22,8 +22,8 @@ import com.streamarr.server.exceptions.InvalidOneTimeCodeException;
 import com.streamarr.server.exceptions.InvitationNotAcceptableException;
 import com.streamarr.server.exceptions.TooManyCredentialAttemptsException;
 import com.streamarr.server.fakes.CapturingEventPublisher;
-import com.streamarr.server.fakes.FakeAccountInvitationReofferRepository;
 import com.streamarr.server.fakes.FakeAccountInvitationRepository;
+import com.streamarr.server.fakes.FakeAccountInvitationShareHouseholdRepository;
 import com.streamarr.server.fakes.FakeAuthSessionRepository;
 import com.streamarr.server.fakes.FakeCredentialAttemptRepository;
 import com.streamarr.server.fakes.FakeHouseholdRepository;
@@ -84,8 +84,8 @@ class AccountInvitationServiceTest {
   private final FakeProfileHouseholdShareRepository shares =
       new FakeProfileHouseholdShareRepository();
   private final FakeAuthSessionRepository sessions = new FakeAuthSessionRepository();
-  private final FakeAccountInvitationReofferRepository reoffers =
-      new FakeAccountInvitationReofferRepository();
+  private final FakeAccountInvitationShareHouseholdRepository shareHouseholds =
+      new FakeAccountInvitationShareHouseholdRepository();
   private final FakeHouseholdRepository households = new FakeHouseholdRepository();
   private final FakeRefreshTokenRepository refreshTokens = new FakeRefreshTokenRepository();
   private final OpaqueOneTimeCodes opaqueCodes = new OpaqueOneTimeCodes();
@@ -294,7 +294,8 @@ class AccountInvitationServiceTest {
 
   @Test
   @DisplayName(
-      "Should journal a success against the invitation when the correct code is presented repeatedly")
+      "Should journal a success against the invitation when the correct code is presented"
+          + " repeatedly")
   void shouldJournalSuccessAgainstInvitationWhenCorrectCodeIsPresentedRepeatedly() {
     var issued = pendingInvitation(pendingInvitationBuilder().build());
     var invitationId = invitations.findAll().getFirst().getId();
@@ -344,7 +345,7 @@ class AccountInvitationServiceTest {
         new ProfileManagerInvitationLifecycle(managerInvitations, new CapturingEventPublisher()),
         shares,
         new ProfileShareLifecycle(shares, shareEvents),
-        reoffers,
+        shareHouseholds,
         households,
         sessions,
         new RefreshTokenService(
@@ -407,56 +408,56 @@ class AccountInvitationServiceTest {
   }
 
   @Test
-  @DisplayName("Should invalidate every pending offer when LINK wins")
-  void shouldInvalidateEveryPendingOfferWhenLinkWins() {
+  @DisplayName("Should invalidate every pending share request when LINK wins")
+  void shouldInvalidateEveryPendingShareRequestWhenLinkWins() {
     var fixture = linkAcceptanceFixture();
 
     service.accept(acceptCommand(fixture.code()));
 
-    assertThat(fixture.pendingOfferIds())
-        .allSatisfy(offerId ->
-            assertThat(shares.findById(offerId).orElseThrow().getStatus())
+    assertThat(fixture.pendingShareRequestIds())
+        .allSatisfy(shareRequestId ->
+            assertThat(shares.findById(shareRequestId).orElseThrow().getStatus())
                 .isEqualTo(ProfileShareStatus.INVALIDATED));
   }
 
   @Test
-  @DisplayName("Should reoffer every recorded Household once when LINK wins")
-  void shouldReofferEveryRecordedHouseholdOnceWhenLinkWins() {
+  @DisplayName("Should send every recorded Household one share request when LINK wins")
+  void shouldSendEveryRecordedHouseholdOneShareRequestWhenLinkWins() {
     var fixture = linkAcceptanceFixture();
 
     var accepted = service.accept(acceptCommand(fixture.code()));
 
-    var reoffered =
+    var requestedAgain =
         shares.findAll().stream()
-            .filter(share -> fixture.reofferHouseholdIds().contains(share.getHouseholdId()))
+            .filter(share -> fixture.householdIdsToRequestAgain().contains(share.getHouseholdId()))
             .filter(share -> share.getStatus() == ProfileShareStatus.PENDING)
             .toList();
-    assertThat(reoffered)
+    assertThat(requestedAgain)
         .extracting(ProfileHouseholdShare::getHouseholdId)
-        .containsExactlyInAnyOrderElementsOf(fixture.reofferHouseholdIds());
-    assertThat(reoffered)
+        .containsExactlyInAnyOrderElementsOf(fixture.householdIdsToRequestAgain());
+    assertThat(requestedAgain)
         .hasSize(2)
         .allSatisfy(share -> {
-          assertThat(share.getOfferedByAccountId()).isEqualTo(accepted.account().getId());
+          assertThat(share.getRequestedByAccountId()).isEqualTo(accepted.account().getId());
           assertThat(share.getExpiresAt()).isEqualTo(NOW.plus(INVITATION_LIFETIME));
         });
   }
 
   @Test
-  @DisplayName("Should omit a reoffer when Profile removal invalidates its invitation plan")
-  void shouldOmitReofferWhenProfileRemovalInvalidatesInvitationPlan() {
+  @DisplayName("Should omit a share request when Profile removal invalidates its invitation plan")
+  void shouldOmitShareRequestWhenProfileRemovalInvalidatesInvitationPlan() {
     var fixture = linkAcceptanceFixture();
-    var removedHouseholdId = fixture.reofferHouseholdIds().getFirst();
-    var retainedHouseholdId = fixture.reofferHouseholdIds().getLast();
+    var removedHouseholdId = fixture.householdIdsToRequestAgain().getFirst();
+    var retainedHouseholdId = fixture.householdIdsToRequestAgain().getLast();
     assertThat(shares.tryEndActive(fixture.visitIds().getFirst(), NOW)).isPresent();
-    reoffers.findByInvitationId(invitations.findAll().getFirst().getId()).stream()
-        .filter(reoffer -> reoffer.getHouseholdId().equals(removedHouseholdId))
-        .forEach(reoffers::delete);
+    shareHouseholds.findByInvitationId(invitations.findAll().getFirst().getId()).stream()
+        .filter(household -> household.getHouseholdId().equals(removedHouseholdId))
+        .forEach(shareHouseholds::delete);
 
     var preview = lookup(fixture.code());
     service.accept(acceptCommand(fixture.code()));
 
-    assertThat(preview.profileShareOfferTargets()).containsExactly("Lodge");
+    assertThat(preview.householdsToRequestAgain()).containsExactly("Lodge");
     assertThat(
             shares.findByProfileIdAndHouseholdIdAndStatus(
                 fixture.profileId(), removedHouseholdId, ProfileShareStatus.PENDING))
@@ -469,8 +470,9 @@ class AccountInvitationServiceTest {
 
   @Test
   @DisplayName(
-      "Should attribute a restricted Profile reoffer to the invitation issuer when LINK wins")
-  void shouldAttributeRestrictedProfileReofferToInvitationIssuerWhenLinkWins() {
+      "Should attribute a restricted Profile's share request to the invitation issuer when LINK"
+          + " wins")
+  void shouldAttributeRestrictedProfilesShareRequestToInvitationIssuerWhenLinkWins() {
     var fixture = linkAcceptanceFixture();
     profiles.findById(fixture.profileId()).orElseThrow().setKind(ProfileKind.KID);
     var issuerAccountId = invitations.findAll().getFirst().getIssuerAccountId();
@@ -478,9 +480,9 @@ class AccountInvitationServiceTest {
     service.accept(acceptCommand(fixture.code()));
 
     assertThat(shares.findAll())
-        .filteredOn(share -> fixture.reofferHouseholdIds().contains(share.getHouseholdId()))
+        .filteredOn(share -> fixture.householdIdsToRequestAgain().contains(share.getHouseholdId()))
         .filteredOn(share -> share.getStatus() == ProfileShareStatus.PENDING)
-        .extracting(ProfileHouseholdShare::getOfferedByAccountId)
+        .extracting(ProfileHouseholdShare::getRequestedByAccountId)
         .containsOnly(issuerAccountId);
   }
 
@@ -495,19 +497,19 @@ class AccountInvitationServiceTest {
 
     service.accept(acceptCommand(fixture.code()));
 
-    var reoffered =
+    var requestedAgain =
         shares.findAll().stream()
-            .filter(share -> fixture.reofferHouseholdIds().contains(share.getHouseholdId()))
+            .filter(share -> fixture.householdIdsToRequestAgain().contains(share.getHouseholdId()))
             .filter(share -> share.getStatus() == ProfileShareStatus.PENDING)
             .toList();
-    // The home share, both visits and both pending offers change, and both reoffers are new; each
-    // is announced with the status the link left it in.
+    // The home share, both visits and both pending share requests change, and the two sent again
+    // are new; each is announced with the status the link left it in.
     assertThat(announcedShares())
         .containsExactlyInAnyOrderElementsOf(
-            Stream.concat(sharesBefore.stream(), reoffered.stream())
+            Stream.concat(sharesBefore.stream(), requestedAgain.stream())
                 .map(ChangedShare::of)
                 .toList());
-    assertThat(reoffered).hasSize(fixture.reofferHouseholdIds().size());
+    assertThat(requestedAgain).hasSize(fixture.householdIdsToRequestAgain().size());
   }
 
   private List<ChangedShare> announcedShares() {
@@ -531,7 +533,7 @@ class AccountInvitationServiceTest {
     shares.share(orphan.getId(), home.getId(), false);
     var firstVisit = shares.share(orphan.getId(), previous.getId(), false);
     var secondVisit = shares.share(orphan.getId(), otherPrevious.getId(), false);
-    var firstPendingOffer =
+    var firstPendingShareRequest =
         shares.save(
             ProfileHouseholdShare.builder()
                 .profileId(orphan.getId())
@@ -539,7 +541,7 @@ class AccountInvitationServiceTest {
                 .status(ProfileShareStatus.PENDING)
                 .expiresAt(NOW.plus(Duration.ofDays(7)))
                 .build());
-    var secondPendingOffer =
+    var secondPendingShareRequest =
         shares.save(
             ProfileHouseholdShare.builder()
                 .profileId(orphan.getId())
@@ -576,13 +578,13 @@ class AccountInvitationServiceTest {
             LinkInvitationFixture.builder()
                 .profileId(orphan.getId())
                 .householdId(home.getId())
-                .reoffers(
+                .householdsToRequestAgain(
                     List.of(
-                        ReofferHouseholdFixture.builder()
+                        HouseholdToRequestAgainFixture.builder()
                             .householdId(previous.getId())
                             .householdName(previous.getName())
                             .build(),
-                        ReofferHouseholdFixture.builder()
+                        HouseholdToRequestAgainFixture.builder()
                             .householdId(otherPrevious.getId())
                             .householdName(otherPrevious.getName())
                             .build()))
@@ -592,10 +594,11 @@ class AccountInvitationServiceTest {
         .profileId(orphan.getId())
         .homeHouseholdId(home.getId())
         .visitIds(List.of(firstVisit.getId(), secondVisit.getId()))
-        .pendingOfferIds(List.of(firstPendingOffer.getId(), secondPendingOffer.getId()))
+        .pendingShareRequestIds(
+            List.of(firstPendingShareRequest.getId(), secondPendingShareRequest.getId()))
         .visitingSessionIds(List.of(firstWatching.getId(), secondWatching.getId()))
         .homeSessionId(homeWatching.getId())
-        .reofferHouseholdIds(List.of(previous.getId(), otherPrevious.getId()))
+        .householdIdsToRequestAgain(List.of(previous.getId(), otherPrevious.getId()))
         .code(issued.code())
         .build();
   }
@@ -710,8 +713,10 @@ class AccountInvitationServiceTest {
 
   @Test
   @DisplayName(
-      "Should preview remaining managers, ending visits, and reoffers when looking up a LINK invitation")
-  void shouldPreviewRemainingManagersEndingVisitsAndReoffersWhenLookingUpLinkInvitation() {
+      "Should preview remaining managers, ending visits, and Households to request again when"
+          + " looking up a LINK invitation")
+  void
+      shouldPreviewRemainingManagersEndingVisitsAndHouseholdsToRequestAgainWhenLookingUpLinkInvitation() {
     var home = households.save(HouseholdFixture.defaultHouseholdBuilder().build());
     var previous =
         households.save(HouseholdFixture.defaultHouseholdBuilder().name("Cabin").build());
@@ -731,9 +736,9 @@ class AccountInvitationServiceTest {
             LinkInvitationFixture.builder()
                 .profileId(orphan.getId())
                 .householdId(home.getId())
-                .reoffers(
+                .householdsToRequestAgain(
                     List.of(
-                        ReofferHouseholdFixture.builder()
+                        HouseholdToRequestAgainFixture.builder()
                             .householdId(previous.getId())
                             .householdName(previous.getName())
                             .build()))
@@ -744,7 +749,7 @@ class AccountInvitationServiceTest {
     assertThat(preview.mode()).isEqualTo(AccountInvitationMode.LINK);
     assertThat(preview.remainingManagers()).containsExactly("Nina");
     assertThat(preview.householdsLosingProfileAccess()).containsExactly("Cabin");
-    assertThat(preview.profileShareOfferTargets()).containsExactly("Cabin");
+    assertThat(preview.householdsToRequestAgain()).containsExactly("Cabin");
   }
 
   private OpaqueOneTimeCodes.IssuedCode pendingLinkInvitation(LinkInvitationFixture fixture) {
@@ -765,13 +770,13 @@ class AccountInvitationServiceTest {
                 .publicId(issued.publicId())
                 .secretDigest(issued.digest())
                 .build());
-    if (fixture.reoffers() != null) {
-      for (var reoffer : fixture.reoffers()) {
-        reoffers.save(
-            AccountInvitationReoffer.builder()
+    if (fixture.householdsToRequestAgain() != null) {
+      for (var household : fixture.householdsToRequestAgain()) {
+        shareHouseholds.save(
+            AccountInvitationShareHousehold.builder()
                 .invitationId(invitation.getId())
-                .householdId(reoffer.householdId())
-                .householdName(reoffer.householdName())
+                .householdId(household.householdId())
+                .householdName(household.householdName())
                 .build());
       }
     }
@@ -781,20 +786,22 @@ class AccountInvitationServiceTest {
 
   @Builder
   private record LinkInvitationFixture(
-      UUID profileId, UUID householdId, List<ReofferHouseholdFixture> reoffers) {}
+      UUID profileId,
+      UUID householdId,
+      List<HouseholdToRequestAgainFixture> householdsToRequestAgain) {}
 
   @Builder
-  private record ReofferHouseholdFixture(UUID householdId, String householdName) {}
+  private record HouseholdToRequestAgainFixture(UUID householdId, String householdName) {}
 
   @Builder
   private record LinkAcceptanceFixture(
       UUID profileId,
       UUID homeHouseholdId,
       List<UUID> visitIds,
-      List<UUID> pendingOfferIds,
+      List<UUID> pendingShareRequestIds,
       List<UUID> visitingSessionIds,
       UUID homeSessionId,
-      List<UUID> reofferHouseholdIds,
+      List<UUID> householdIdsToRequestAgain,
       String code) {}
 
   private static AcceptInvitationCommand acceptCommand(String code) {

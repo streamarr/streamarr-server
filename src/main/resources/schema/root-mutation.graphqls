@@ -209,11 +209,11 @@ type Mutation {
     """
     Deletes a Profile with its watch history, progress and preferences, for good. Only its last
     direct manager may, with a recent password (ReauthenticationRequiredError), and only while it is
-    nobody's Personal Profile (ProfileAdministration.linked), has no active or pending share in any
-    Household, its own included (profileShares with statuses [PENDING, ACTIVE]), no other Account
-    holds a direct grant for it (profileManagers), and no invitation to manage it waits
-    (pendingManagerInvitationsForProfile) until it is canceled or expires. A ServerAdmin has no
-    shortcut here; administrativelyDeleteProfile is its override. A caller who may read
+    nobody's Personal Profile (ProfileAdministration.personalProfile), has no active or pending
+    share in any Household, its own included (profileShares with statuses [PENDING, ACTIVE]), no
+    other Account holds a direct grant for it (profileManagers), and no invitation to manage it
+    waits (pendingManagerInvitationsForProfile) until it is canceled or expires. A ServerAdmin has
+    no shortcut here; administrativelyDeleteProfile is its override. A caller who may read
     profileAdministration of the Profile only as a HouseholdAdmin where it is available gets
     ProfileManagersOnlyError; any other caller who may read it but may not delete it gets
     ProfileNotDeletableError; everyone else, a device-bound session included, gets
@@ -238,86 +238,86 @@ type Mutation {
     cancelAccountInvitation(input: CancelAccountInvitationInput!): CancelAccountInvitationPayload
     issuePasswordReset(input: IssuePasswordResetInput!): IssuePasswordResetPayload
     """
-    Offer a Profile to the Household that a share code names. A share code is the only way to name
-    the Household. The offer waits as PENDING until a HouseholdAdmin of that Household, or a
-    ServerAdmin, accepts or rejects it: holding a code consents to nothing, and the caller may offer
-    only a Profile they may already offer. The offer spends the code, and a spent code stays spent
-    whatever becomes of the offer. An offer that is refused spends nothing. Of two offers that
-    present one code, exactly one is made. A code that does not work gets ShareCodeRefusedError,
-    which names no Household. Each offer is a credential attempt by the Account that presents the
-    code, counted as lookUpShareCode counts it; a device-bound session and a disabled Account get
-    FORBIDDEN. A newer offer of the same Profile to the same Household replaces a pending one. The
-    Profile's managers and ServerAdmins may offer it; someone's own unrestricted Personal Profile
-    only that Account or a ServerAdmin. A caller who may read profileAdministration of the Profile
-    only as a HouseholdAdmin where it is available gets ProfileManagersOnlyError; any other caller
-    who may read it but may not offer it, a manager offering someone's own Personal Profile
-    included, gets FORBIDDEN; everyone else gets ProfileNotFoundError.
+    Sends a share request for a Profile to the Household that a share code names. A share code is
+    the only way to name the Household. The share request waits as PENDING until a HouseholdAdmin of
+    that Household, or a ServerAdmin, accepts or declines it. Holding a code consents to nothing,
+    and it gives the caller no authority over a Profile. The share request spends the code, and a
+    spent code stays spent whatever becomes of the share request. A refused call spends nothing.
+    When two calls present one code, exactly one share request is made. A code that does not work
+    gets ShareCodeRefusedError, which names no Household. Each call is a credential attempt by the
+    Account that presents the code, counted as lookUpShareCode counts it; a device-bound session and
+    a disabled Account get FORBIDDEN. A newer share request for the same Profile and Household
+    replaces a pending one. The Profile's managers and ServerAdmins may send one. For someone's own
+    unrestricted Personal Profile, only that Account or a ServerAdmin may. A caller who may read
+    profileAdministration of the Profile only as a HouseholdAdmin where it is available gets
+    ProfileManagersOnlyError; any other caller who may read it but may not send the share request,
+    such as a manager of someone's own Personal Profile, gets FORBIDDEN; everyone else gets
+    ProfileNotFoundError.
     """
-    offerProfileShare(input: OfferProfileShareInput!): OfferProfileSharePayload
+    requestProfileShare(input: RequestProfileShareInput!): RequestProfileSharePayload
     """
-    Accepts a pending offer of a Profile, which makes it available in the target Household. A
-    HouseholdAdmin of the target Household, or a ServerAdmin. A caller who may read the Profile's or
-    the target Household's administration but may not accept gets FORBIDDEN; everyone else, a
-    device-bound session included, gets ShareNotFoundError.
+    Accepts a pending share request, which makes the Profile available in the target Household. A
+    HouseholdAdmin of the target Household, or a ServerAdmin. A caller who may read the share but
+    may not accept it gets FORBIDDEN; everyone else, a device-bound session included, gets
+    ShareNotFoundError.
     """
     acceptProfileShare(input: AcceptProfileShareInput!): AcceptProfileSharePayload
     """
-    Rejects a pending offer of a Profile. A HouseholdAdmin of the target Household, or a
-    ServerAdmin. A caller who may read the Profile's or the target Household's administration but
-    may not reject gets FORBIDDEN; everyone else, a device-bound session included, gets
+    Declines a pending share request. A HouseholdAdmin of the target Household, or a ServerAdmin. A
+    caller who may read the share but may not decline it gets FORBIDDEN; everyone else, a
+    device-bound session included, gets ShareNotFoundError.
+    """
+    declineProfileShare(input: DeclineProfileShareInput!): DeclineProfileSharePayload
+    """
+    Cancels a pending share request. The Account that sent it, the Account whose own unrestricted
+    Adult Personal Profile it would share, or a ServerAdmin. A caller who may read the share but may
+    not cancel it gets FORBIDDEN; everyone else, a device-bound session included, gets
     ShareNotFoundError.
-    """
-    rejectProfileShare(input: RejectProfileShareInput!): RejectProfileSharePayload
-    """
-    Withdraws a pending offer of a Profile. The Account that offered it, the Account whose own
-    unrestricted Adult Personal Profile is on offer, or a ServerAdmin. A caller who may read the
-    Profile's or the target Household's administration but may not withdraw it gets FORBIDDEN;
-    everyone else, a device-bound session included, gets ShareNotFoundError.
     """
     cancelProfileShare(input: CancelProfileShareInput!): CancelProfileSharePayload
     """
     Ends an active share, so the Profile is no longer available in that Household. A HouseholdAdmin
     of that Household, a direct manager of the Profile who is a member of that Household, or the
-    Account whose own unrestricted Adult Personal Profile it is. A share that an Account's
-    membership requires cannot end (MembershipShareCannotEndError). A caller who may read the
-    Profile's or the Household's administration but may not end it gets FORBIDDEN; everyone else, a
-    device-bound session included, gets ShareNotFoundError.
+    Account whose own unrestricted Adult Personal Profile it is. A share whose
+    requiredByAccountMembership is true cannot be ended: every caller who may read it gets
+    MembershipShareCannotEndError. A caller who may read another share but may not end it gets
+    FORBIDDEN; everyone else, a device-bound session included, gets ShareNotFoundError.
     """
     endProfileShare(input: EndProfileShareInput!): EndProfileSharePayload
     """
     Ends an active share as a ServerAdmin override, with a recent password
-    (ReauthenticationRequiredError). A share that an Account's membership requires cannot end
-    (MembershipShareCannotEndError). A caller who may read the Profile's or the Household's
-    administration but may not end it gets FORBIDDEN; everyone else, a device-bound session
-    included, gets ShareNotFoundError.
+    (ReauthenticationRequiredError). A share whose requiredByAccountMembership is true cannot be
+    ended: every caller who may read it gets MembershipShareCannotEndError. A caller who may read
+    another share but may not end it gets FORBIDDEN; everyone else, a device-bound session included,
+    gets ShareNotFoundError.
     """
     administrativelyEndProfileShare(input: AdministrativelyEndProfileShareInput!): AdministrativelyEndProfileSharePayload
     """
     Issue a share code for a Household, for its HouseholdAdmins and for ServerAdmins. The code
     expires after the server's share code lifetime, 7 days unless the server sets another, and the
-    answer is the only place it appears. A Household may hold several live codes, up to the
-    server's share code limit, 10 unless the server sets another; at the limit the answer is
+    answer is the only place it appears. A Household may hold several live codes, up to the server's
+    share code limit, 10 unless the server sets another; at the limit the answer is
     ShareCodeLimitReachedError until a code is spent, withdrawn or invalidated, or expires. Issuing
-    a code invites an offer and consents to nothing: every offer still waits for a HouseholdAdmin
-    to accept or reject it. Everyone else gets HouseholdNotFoundError, and so does a device-bound
-    session.
+    a code consents to nothing. Its holder may send one share request, and a HouseholdAdmin or a
+    ServerAdmin still accepts or declines it. Everyone else gets HouseholdNotFoundError, and so does
+    a device-bound session.
     """
     issueShareCode(input: IssueShareCodeInput!): IssueShareCodePayload
     """
-    Withdraw a live share code, so that no offer can present it. Any HouseholdAdmin of its
+    Withdraws a live share code, so that no share request can use it. Any HouseholdAdmin of its
     Household, or a ServerAdmin, may withdraw any of the Household's codes, whoever issued it. A
     code that no longer works gets ShareCodeNotLiveError. Everyone else gets ShareCodeNotFoundError.
     """
     withdrawShareCode(input: WithdrawShareCodeInput!): WithdrawShareCodePayload
     """
-    Look a share code up before offering a Profile with it. A live code answers with the name of
-    the Household it was issued for, and nothing else about that Household. Every other code gets
-    ShareCodeRefusedError, which names no Household. Any signed-in Account may look a code up; a
-    device-bound session and a disabled Account get FORBIDDEN. Every lookup counts as a credential
-    attempt by the Account that presents the code, and a lookup that succeeds does not clear its
-    failures. After too many failures the request ends with TOO_MANY_CREDENTIAL_ATTEMPTS and
-    retryAfterSeconds. It is a mutation because each lookup is recorded, and so that the code never
-    travels in a URL.
+    Looks a share code up before its holder sends a share request with it. A live code answers with
+    the name of the Household it was issued for, and nothing else about that Household. Every other
+    code gets ShareCodeRefusedError, which names no Household. Any signed-in Account may look a code
+    up; a device-bound session and a disabled Account get FORBIDDEN. Every lookup counts as a
+    credential attempt by the Account that presents the code, and a lookup that succeeds does not
+    clear its failures. After too many failures the request ends with TOO_MANY_CREDENTIAL_ATTEMPTS
+    and retryAfterSeconds. It is a mutation because each lookup is recorded, and so that the code
+    never travels in a URL.
     """
     lookUpShareCode(input: LookUpShareCodeInput!): LookUpShareCodePayload
     """
@@ -338,12 +338,12 @@ type Mutation {
     """
     inviteProfileManager(input: InviteProfileManagerInput!): InviteProfileManagerPayload
     """
-    Withdraws a pending invitation to manage a Profile, one that nobody can accept included. The
-    Account that sent it, or a ServerAdmin. An invitation that was already decided, canceled or
-    withdrawn, or that expired, gets InvitationNotPendingError. A caller who may read the invitation
+    Cancels a pending invitation to manage a Profile, even one that nobody can accept. The Account
+    that sent it, or a ServerAdmin. An invitation that was already decided, canceled or withdrawn,
+    or that expired, gets InvitationNotPendingError. A caller who may read the invitation
     (managerInvitation: its named Account, the Profile's managers and ServerAdmins) but may not
-    withdraw it gets FORBIDDEN; everyone else, a HouseholdAdmin who only supervises the Profile and
-    a device-bound session included, gets ManagerInvitationNotFoundError.
+    cancel it gets FORBIDDEN; everyone else, a HouseholdAdmin who only supervises the Profile and a
+    device-bound session included, gets ManagerInvitationNotFoundError.
     """
     cancelManagerInvitation(input: CancelManagerInvitationInput!): CancelManagerInvitationPayload
     """
@@ -451,8 +451,8 @@ type Mutation {
     "Changes how long a share code issued from now on stays live. Requires a ServerAdmin."
     changeShareCodeLifetime(input: ChangeShareCodeLifetimeInput!): ChangeShareCodeLifetimePayload
     """
-    Changes how long an invitation or an offer of a Profile made from now on waits for its answer.
-    Requires a ServerAdmin; anyone else gets FORBIDDEN.
+    Changes how long an Account invitation, a ProfileManager invitation or a share request that is
+    sent from now on waits for its answer. Requires a ServerAdmin; anyone else gets FORBIDDEN.
     """
     changeInvitationLifetime(input: ChangeInvitationLifetimeInput!): ChangeInvitationLifetimePayload
     """

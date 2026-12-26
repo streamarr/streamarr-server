@@ -81,7 +81,7 @@ class CredentialAdministrationResolverTest {
           recipientEmail: "invitee@example.com"
           profileId: "%s"
           householdRole: MEMBER
-          reofferHouseholdIds: []
+          householdIdsToRequestAgain: []
         }) {
           issued { code }
           userErrors { __typename ... on InputMutationError { inputPath } }
@@ -321,13 +321,13 @@ class CredentialAdministrationResolverTest {
             "ProfileAlreadyLinkedError",
             List.of("profileId")),
         new IssuanceErrorCase(
-            new CredentialRejections.ReofferHouseholdNotFound(),
-            "ReofferHouseholdNotFoundError",
-            List.of("reofferHouseholdIds")),
+            new CredentialRejections.HouseholdToRequestAgainNotFound(),
+            "HouseholdToRequestAgainNotFoundError",
+            List.of("householdIdsToRequestAgain")),
         new IssuanceErrorCase(
-            new CredentialRejections.ReofferHouseholdNotShared(),
-            "ReofferHouseholdNotSharedError",
-            List.of("reofferHouseholdIds")));
+            new CredentialRejections.HouseholdToRequestAgainNotShared(),
+            "HouseholdToRequestAgainNotSharedError",
+            List.of("householdIdsToRequestAgain")));
   }
 
   private static Stream<ResetErrorCase> resetErrorCases() {

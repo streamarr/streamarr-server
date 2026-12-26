@@ -150,7 +150,7 @@ public class ProfileManagerInvitationRepositoryCustomImpl
   }
 
   @Override
-  public List<ChangedManagerInvitation> tryInvalidatePending(
+  public List<ChangedManagerInvitation> invalidatePendingById(
       UUID invitationId, String reason, Instant now) {
     return invalidate(PROFILE_MANAGER_INVITATION.ID.eq(invitationId), reason, now);
   }
@@ -168,7 +168,7 @@ public class ProfileManagerInvitationRepositoryCustomImpl
   }
 
   @Override
-  public List<ChangedManagerInvitation> invalidatePendingByProfileIdAndRecipientAccountId(
+  public List<ChangedManagerInvitation> invalidatePendingForItsAccountByProfileId(
       UUID profileId, UUID recipientAccountId, String reason, Instant now) {
     return invalidateForItsAccount(
         PROFILE_MANAGER_INVITATION
@@ -186,8 +186,8 @@ public class ProfileManagerInvitationRepositoryCustomImpl
   }
 
   @Override
-  public List<ChangedManagerInvitation> invalidatePendingInvitationsByInviterAccountIdAndProfileId(
-      UUID inviterAccountId, UUID profileId, String reason, Instant now) {
+  public List<ChangedManagerInvitation> invalidatePendingByProfileIdAndInviterAccountId(
+      UUID profileId, UUID inviterAccountId, String reason, Instant now) {
     return invalidate(
         PROFILE_MANAGER_INVITATION
             .INVITER_ACCOUNT_ID
@@ -205,7 +205,7 @@ public class ProfileManagerInvitationRepositoryCustomImpl
   }
 
   @Override
-  public List<ChangedManagerInvitation> invalidatePendingByRecipientAccountId(
+  public List<ChangedManagerInvitation> invalidatePendingForItsAccount(
       UUID recipientAccountId, String reason, Instant now) {
     return invalidateForItsAccount(
         PROFILE_MANAGER_INVITATION.RECIPIENT_ACCOUNT_ID.eq(recipientAccountId), reason, now);
@@ -220,7 +220,7 @@ public class ProfileManagerInvitationRepositoryCustomImpl
   }
 
   private List<ChangedManagerInvitation> invalidate(Condition scope, String reason, Instant now) {
-    var expired = materializeExpiredPending(scope, now);
+    var expired = expirePending(scope, now);
     var invalidated =
         changed(
             dsl.update(PROFILE_MANAGER_INVITATION)
@@ -236,7 +236,7 @@ public class ProfileManagerInvitationRepositoryCustomImpl
   // The status keeps what the Profile's side reads, to which the invitation still waits.
   private List<ChangedManagerInvitation> invalidateForItsAccount(
       Condition scope, String reason, Instant now) {
-    var expired = materializeExpiredPending(scope, now);
+    var expired = expirePending(scope, now);
     var invalidated =
         changed(
             dsl.update(PROFILE_MANAGER_INVITATION)
@@ -252,11 +252,11 @@ public class ProfileManagerInvitationRepositoryCustomImpl
   }
 
   @Override
-  public List<ChangedManagerInvitation> materializeExpiredPending(Instant now) {
-    return materializeExpiredPending(noCondition(), now);
+  public List<ChangedManagerInvitation> expirePending(Instant now) {
+    return expirePending(noCondition(), now);
   }
 
-  private List<ChangedManagerInvitation> materializeExpiredPending(Condition scope, Instant now) {
+  private List<ChangedManagerInvitation> expirePending(Condition scope, Instant now) {
     var nowUtc = now.atOffset(ZoneOffset.UTC);
     return changed(
         dsl.update(PROFILE_MANAGER_INVITATION)

@@ -29,8 +29,8 @@ public record ShareListScope(@NonNull UUID id, @NonNull List<ProfileShareStatus>
   }
 
   /**
-   * The same scope kept to the offers still pending and the active shares, or nothing when every
-   * status it names is over.
+   * The same scope kept to the share requests still pending and the active shares, or nothing when
+   * every status it names is over.
    */
   public Optional<ShareListScope> keptToLive() {
     var live =

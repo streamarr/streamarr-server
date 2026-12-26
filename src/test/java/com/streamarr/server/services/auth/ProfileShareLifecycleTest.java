@@ -29,7 +29,7 @@ import org.junit.jupiter.params.provider.MethodSource;
 class ProfileShareLifecycleTest {
 
   private static final Instant NOW = Instant.parse("2026-08-21T12:00:00Z");
-  private static final String REASON = "offerer lost authority";
+  private static final String REASON = "requester lost authority";
   private static final UUID ACTOR = UUID.randomUUID();
 
   private final FakeProfileHouseholdShareRepository shares =
@@ -76,12 +76,13 @@ class ProfileShareLifecycleTest {
 
   @Test
   @DisplayName(
-      "Should announce the change of a live share when a share is created or an offer expires")
-  void shouldAnnounceTheChangeOfALiveShareWhenAShareIsCreatedOrAnOfferExpires() {
+      "Should announce the change of a live share when a share is created or a share request"
+          + " expires")
+  void shouldAnnounceTheChangeOfALiveShareWhenAShareIsCreatedOrAShareRequestExpires() {
     var created = lifecycle.create(pending(UUID.randomUUID()).build(), NOW);
     var lapsed = shares.save(pending(UUID.randomUUID()).expiresAt(NOW.minusSeconds(1)).build());
 
-    lifecycle.expireLapsedOffers(NOW);
+    lifecycle.expirePendingShareRequests(NOW);
 
     assertThat(liveness())
         .containsOnly(
@@ -101,8 +102,8 @@ class ProfileShareLifecycleTest {
       expected.put(ChangedShare.of(share), status.isLive());
     }
 
-    // An offer past its expiry that the sweep has not reached is announced as the change that ends
-    // it, the expiry the sweep would have stored.
+    // A share request past its expiry that the sweep has not reached is announced as the change
+    // that ends it, the expiry the sweep would have stored.
     var lapsed =
         shares.save(
             pending(UUID.randomUUID()).profileId(profileId).expiresAt(NOW.minusSeconds(1)).build());
@@ -119,17 +120,17 @@ class ProfileShareLifecycleTest {
           + " be deleted or a Profile moves")
   void
       shouldAnnounceOnlyPendingAndActiveSharesAsLiveWhenHouseholdIsAboutToBeDeletedOrProfileMoves() {
-    var offer = shares.save(pending(UUID.randomUUID()).build());
-    var rejected =
+    var shareRequest = shares.save(pending(UUID.randomUUID()).build());
+    var declined =
         shares.save(
             pending(UUID.randomUUID())
-                .householdId(offer.getHouseholdId())
-                .status(ProfileShareStatus.REJECTED)
+                .householdId(shareRequest.getHouseholdId())
+                .status(ProfileShareStatus.DECLINED)
                 .build());
     var lapsed =
         shares.save(
             pending(UUID.randomUUID())
-                .householdId(offer.getHouseholdId())
+                .householdId(shareRequest.getHouseholdId())
                 .expiresAt(NOW.minusSeconds(1))
                 .build());
     var left = shares.save(pending(UUID.randomUUID()).status(ProfileShareStatus.ACTIVE).build());
@@ -140,13 +141,13 @@ class ProfileShareLifecycleTest {
                 .status(ProfileShareStatus.ENDED)
                 .build());
 
-    lifecycle.announceDeletionWithHousehold(offer.getHouseholdId(), NOW);
+    lifecycle.announceDeletionWithHousehold(shareRequest.getHouseholdId(), NOW);
     lifecycle.announceMove(left.getProfileId(), left.getHouseholdId(), ended.getHouseholdId());
 
     assertThat(liveness())
         .containsOnly(
-            Map.entry(ChangedShare.of(offer), true),
-            Map.entry(ChangedShare.of(rejected), false),
+            Map.entry(ChangedShare.of(shareRequest), true),
+            Map.entry(ChangedShare.of(declined), false),
             Map.entry(expiredAs(lapsed), true),
             Map.entry(ChangedShare.of(left), true),
             Map.entry(ChangedShare.of(ended), false));
@@ -155,13 +156,13 @@ class ProfileShareLifecycleTest {
   @ParameterizedTest(name = "{0}")
   @MethodSource("timedWrites")
   @DisplayName(
-      "Should announce the write's instant, the offerer and the expiry when a share changes")
-  void shouldAnnounceTheWritesInstantTheOffererAndTheExpiryWhenAShareChanges(
+      "Should announce the write's instant, the requester and the expiry when a share changes")
+  void shouldAnnounceTheWritesInstantTheRequesterAndTheExpiryWhenAShareChanges(
       String write,
       ProfileShareStatus before,
       BiConsumer<ProfileShareLifecycle, ProfileHouseholdShare> change) {
-    var offerer = UUID.randomUUID();
-    var share = shares.save(pending(offerer).status(before).build());
+    var requester = UUID.randomUUID();
+    var share = shares.save(pending(requester).status(before).build());
 
     change.accept(lifecycle, share);
 
@@ -169,23 +170,24 @@ class ProfileShareLifecycleTest {
         .singleElement()
         .satisfies(announced -> {
           assertThat(announced.changedAt()).contains(NOW);
-          assertThat(announced.share().offeredByAccountId()).contains(offerer);
+          assertThat(announced.share().requestedByAccountId()).contains(requester);
           assertThat(announced.share().expiresAt()).contains(share.getExpiresAt());
         });
   }
 
-  // Every write that took an instant, an offer included: a new offer made like the arranged one.
+  // Every write that took an instant, a share request included: a new one sent like the arranged
+  // one.
   static Stream<Arguments> timedWrites() {
     return Stream.concat(
         singleShareWrites(),
         Stream.of(
             write(
-                "offer",
+                "send",
                 ProfileShareStatus.PENDING,
                 (lifecycle, share) -> {
-                  var offer =
-                      pending(share.getOfferedByAccountId()).expiresAt(share.getExpiresAt());
-                  lifecycle.create(offer.build(), NOW);
+                  var shareRequest =
+                      pending(share.getRequestedByAccountId()).expiresAt(share.getExpiresAt());
+                  lifecycle.create(shareRequest.build(), NOW);
                 })));
   }
 
@@ -208,11 +210,11 @@ class ProfileShareLifecycleTest {
         write(
             "accept",
             ProfileShareStatus.PENDING,
-            (lifecycle, share) -> lifecycle.tryActivatePending(share.getId(), ACTOR, NOW)),
+            (lifecycle, share) -> lifecycle.tryAcceptPending(share.getId(), ACTOR, NOW)),
         write(
-            "reject",
+            "decline",
             ProfileShareStatus.PENDING,
-            (lifecycle, share) -> lifecycle.tryRejectPending(share.getId(), ACTOR, NOW)),
+            (lifecycle, share) -> lifecycle.tryDeclinePending(share.getId(), ACTOR, NOW)),
         write(
             "cancel",
             ProfileShareStatus.PENDING,
@@ -232,21 +234,21 @@ class ProfileShareLifecycleTest {
             (lifecycle, share) ->
                 lifecycle.supersedePending(share.getProfileId(), share.getHouseholdId(), NOW)),
         write(
-            "invalidate the Profile's offers",
+            "invalidate the Profile's share requests",
             ProfileShareStatus.PENDING,
             (lifecycle, share) ->
                 lifecycle.invalidatePendingByProfileId(share.getProfileId(), REASON, NOW)),
         write(
-            "invalidate the offers into the Household",
+            "invalidate the share requests to the Household",
             ProfileShareStatus.PENDING,
             (lifecycle, share) ->
                 lifecycle.invalidatePendingByHouseholdId(share.getHouseholdId(), REASON, NOW)),
         write(
-            "invalidate the leaving manager's offers",
+            "invalidate the leaving manager's share requests",
             ProfileShareStatus.PENDING,
             (lifecycle, share) ->
-                lifecycle.invalidatePendingOffersByProfileIdAndOffererAccountId(
-                    share.getProfileId(), share.getOfferedByAccountId(), REASON, NOW)));
+                lifecycle.invalidatePendingByProfileIdAndRequesterAccountId(
+                    share.getProfileId(), share.getRequestedByAccountId(), REASON, NOW)));
   }
 
   private static Arguments write(
@@ -257,14 +259,15 @@ class ProfileShareLifecycleTest {
   }
 
   @Test
-  @DisplayName("Should announce every offer the Account made when its offers are withdrawn")
-  void shouldAnnounceEveryOfferTheAccountMadeWhenItsOffersAreWithdrawn() {
-    var offerer = UUID.randomUUID();
-    var first = shares.save(pending(offerer).build());
-    var second = shares.save(pending(offerer).build());
+  @DisplayName(
+      "Should announce every share request the Account sent when its share requests are withdrawn")
+  void shouldAnnounceEveryShareRequestTheAccountSentWhenItsShareRequestsAreWithdrawn() {
+    var requester = UUID.randomUUID();
+    var first = shares.save(pending(requester).build());
+    var second = shares.save(pending(requester).build());
     shares.save(pending(UUID.randomUUID()).build());
 
-    var withdrawn = lifecycle.invalidatePendingOfferedBy(offerer, REASON, NOW);
+    var withdrawn = lifecycle.invalidatePendingRequestedBy(requester, REASON, NOW);
 
     assertThat(withdrawn).isEqualTo(2);
     assertThat(announced())
@@ -273,8 +276,9 @@ class ProfileShareLifecycleTest {
 
   @Test
   @DisplayName(
-      "Should announce the lapsed offer and the membership share when a Profile is linked home")
-  void shouldAnnounceTheLapsedOfferAndTheMembershipShareWhenAProfileIsLinkedHome() {
+      "Should announce the expired share request and the membership share when a Profile is linked"
+          + " home")
+  void shouldAnnounceTheExpiredShareRequestAndTheMembershipShareWhenAProfileIsLinkedHome() {
     var lapsed = shares.save(pending(UUID.randomUUID()).expiresAt(NOW.minusSeconds(1)).build());
 
     lifecycle.ensureActiveMembershipShare(lapsed.getProfileId(), lapsed.getHouseholdId(), NOW);
@@ -293,19 +297,19 @@ class ProfileShareLifecycleTest {
   void shouldAnnounceTheShareWhenItStopsBeingRequiredByAccountMembership() {
     var membership = shares.share(UUID.randomUUID(), UUID.randomUUID(), true);
 
-    lifecycle.convertMembershipShareToVisitorShare(
+    lifecycle.convertMembershipShareToOrdinaryShare(
         membership.getProfileId(), membership.getHouseholdId());
 
     assertThat(announced()).containsExactly(ChangedShare.of(membership));
   }
 
   @Test
-  @DisplayName("Should announce every lapsed offer when the offers whose time ran out are expired")
-  void shouldAnnounceEveryLapsedOfferWhenTheOffersWhoseTimeRanOutAreExpired() {
+  @DisplayName("Should announce every share request whose time ran out when they are expired")
+  void shouldAnnounceEveryShareRequestWhoseTimeRanOutWhenTheyAreExpired() {
     var lapsed = shares.save(pending(UUID.randomUUID()).expiresAt(NOW.minusSeconds(1)).build());
     var live = shares.save(pending(UUID.randomUUID()).build());
 
-    var expired = lifecycle.expireLapsedOffers(NOW);
+    var expired = lifecycle.expirePendingShareRequests(NOW);
 
     assertThat(expired).isEqualTo(1);
     assertThat(announced()).containsExactly(ChangedShare.of(lapsed));
@@ -317,38 +321,38 @@ class ProfileShareLifecycleTest {
   @Test
   @DisplayName("Should announce every share of the Profile when the Profile is about to be deleted")
   void shouldAnnounceEveryShareOfTheProfileWhenTheProfileIsAboutToBeDeleted() {
-    var offer = shares.save(pending(UUID.randomUUID()).build());
+    var shareRequest = shares.save(pending(UUID.randomUUID()).build());
     var ended =
         shares.save(
             pending(UUID.randomUUID())
-                .profileId(offer.getProfileId())
+                .profileId(shareRequest.getProfileId())
                 .status(ProfileShareStatus.ENDED)
                 .build());
     shares.save(pending(UUID.randomUUID()).build());
 
-    lifecycle.announceDeletionWithProfile(offer.getProfileId(), NOW);
+    lifecycle.announceDeletionWithProfile(shareRequest.getProfileId(), NOW);
 
     assertThat(announced())
-        .containsExactlyInAnyOrder(ChangedShare.of(offer), ChangedShare.of(ended));
+        .containsExactlyInAnyOrder(ChangedShare.of(shareRequest), ChangedShare.of(ended));
   }
 
   @Test
   @DisplayName(
       "Should announce every share into the Household when the Household is about to be deleted")
   void shouldAnnounceEveryShareIntoTheHouseholdWhenTheHouseholdIsAboutToBeDeleted() {
-    var offer = shares.save(pending(UUID.randomUUID()).build());
-    var rejected =
+    var shareRequest = shares.save(pending(UUID.randomUUID()).build());
+    var declined =
         shares.save(
             pending(UUID.randomUUID())
-                .householdId(offer.getHouseholdId())
-                .status(ProfileShareStatus.REJECTED)
+                .householdId(shareRequest.getHouseholdId())
+                .status(ProfileShareStatus.DECLINED)
                 .build());
     shares.save(pending(UUID.randomUUID()).build());
 
-    lifecycle.announceDeletionWithHousehold(offer.getHouseholdId(), NOW);
+    lifecycle.announceDeletionWithHousehold(shareRequest.getHouseholdId(), NOW);
 
     assertThat(announced())
-        .containsExactlyInAnyOrder(ChangedShare.of(offer), ChangedShare.of(rejected));
+        .containsExactlyInAnyOrder(ChangedShare.of(shareRequest), ChangedShare.of(declined));
   }
 
   @Test
@@ -362,7 +366,7 @@ class ProfileShareLifecycleTest {
         shares.save(
             pending(UUID.randomUUID())
                 .profileId(profileId)
-                .status(ProfileShareStatus.REJECTED)
+                .status(ProfileShareStatus.DECLINED)
                 .build());
     shares.save(pending(UUID.randomUUID()).profileId(profileId).build());
     shares.save(pending(UUID.randomUUID()).householdId(joined.getHouseholdId()).build());
@@ -374,11 +378,11 @@ class ProfileShareLifecycleTest {
   }
 
   @Test
-  @DisplayName("Should announce an offer when a pending share is created")
-  void shouldAnnounceAnOfferWhenAPendingShareIsCreated() {
+  @DisplayName("Should announce a share request when a pending share is created")
+  void shouldAnnounceAShareRequestWhenAPendingShareIsCreated() {
     lifecycle.create(pending(UUID.randomUUID()).build(), NOW);
 
-    assertThat(actions()).containsExactly(new ShareAction.Offered());
+    assertThat(actions()).containsExactly(new ShareAction.Requested());
   }
 
   @Test
@@ -391,8 +395,9 @@ class ProfileShareLifecycleTest {
 
   @ParameterizedTest(name = "{0}")
   @MethodSource("answers")
-  @DisplayName("Should announce the Account that answered when an offer is accepted or rejected")
-  void shouldAnnounceTheAccountThatAnsweredWhenAnOfferIsAcceptedOrRejected(
+  @DisplayName(
+      "Should announce the Account that answered when a share request is accepted or declined")
+  void shouldAnnounceTheAccountThatAnsweredWhenAShareRequestIsAcceptedOrDeclined(
       String answer,
       ProfileShareStatus before,
       BiConsumer<ProfileShareLifecycle, ProfileHouseholdShare> change) {
@@ -408,11 +413,11 @@ class ProfileShareLifecycleTest {
         write(
             "accept",
             ProfileShareStatus.PENDING,
-            (lifecycle, share) -> lifecycle.tryActivatePending(share.getId(), ACTOR, NOW)),
+            (lifecycle, share) -> lifecycle.tryAcceptPending(share.getId(), ACTOR, NOW)),
         write(
-            "reject",
+            "decline",
             ProfileShareStatus.PENDING,
-            (lifecycle, share) -> lifecycle.tryRejectPending(share.getId(), ACTOR, NOW)));
+            (lifecycle, share) -> lifecycle.tryDeclinePending(share.getId(), ACTOR, NOW)));
   }
 
   @ParameterizedTest
@@ -436,17 +441,18 @@ class ProfileShareLifecycleTest {
 
   @Test
   @DisplayName(
-      "Should announce that the offer stopped waiting when an offer is canceled, withdrawn or"
-          + " expires")
-  void shouldAnnounceThatTheOfferStoppedWaitingWhenAnOfferIsCanceledWithdrawnOrExpires() {
-    var offerer = UUID.randomUUID();
+      "Should announce that the share request stopped waiting when a share request is canceled,"
+          + " withdrawn or expires")
+  void
+      shouldAnnounceThatTheShareRequestStoppedWaitingWhenAShareRequestIsCanceledWithdrawnOrExpires() {
+    var requester = UUID.randomUUID();
     var canceled = shares.save(pending(UUID.randomUUID()).build());
     var invalidated = shares.save(pending(UUID.randomUUID()).build());
     var replaced = shares.save(pending(UUID.randomUUID()).build());
     var ofTheProfile = shares.save(pending(UUID.randomUUID()).build());
     var ofTheLeavingManager = shares.save(pending(UUID.randomUUID()).build());
     var intoTheHousehold = shares.save(pending(UUID.randomUUID()).build());
-    shares.save(pending(offerer).build());
+    shares.save(pending(requester).build());
     shares.save(pending(UUID.randomUUID()).expiresAt(NOW.minusSeconds(1)).build());
 
     lifecycle.tryCancelPending(canceled.getId(), NOW);
@@ -454,29 +460,30 @@ class ProfileShareLifecycleTest {
     lifecycle.supersedePending(replaced.getProfileId(), replaced.getHouseholdId(), NOW);
     lifecycle.invalidatePendingByProfileId(ofTheProfile.getProfileId(), REASON, NOW);
     lifecycle.invalidatePendingByHouseholdId(intoTheHousehold.getHouseholdId(), REASON, NOW);
-    lifecycle.invalidatePendingOffersByProfileIdAndOffererAccountId(
+    lifecycle.invalidatePendingByProfileIdAndRequesterAccountId(
         ofTheLeavingManager.getProfileId(),
-        ofTheLeavingManager.getOfferedByAccountId(),
+        ofTheLeavingManager.getRequestedByAccountId(),
         REASON,
         NOW);
-    lifecycle.invalidatePendingOfferedBy(offerer, REASON, NOW);
-    lifecycle.expireLapsedOffers(NOW);
+    lifecycle.invalidatePendingRequestedBy(requester, REASON, NOW);
+    lifecycle.expirePendingShareRequests(NOW);
 
-    assertThat(actions()).hasSize(8).containsOnly(new ShareAction.OfferStoppedWaiting());
+    assertThat(actions()).hasSize(8).containsOnly(new ShareAction.StoppedWaiting());
   }
 
   @Test
   @DisplayName(
-      "Should announce once that the offer stopped waiting when a Profile is linked home while its"
-          + " offer into that Household waits")
-  void shouldAnnounceOnceThatTheOfferStoppedWaitingWhenAProfileIsLinkedHomeWhileItsOfferWaits() {
+      "Should announce once that the share request stopped waiting when a Profile is linked home"
+          + " while its share request to that Household waits")
+  void
+      shouldAnnounceOnceThatTheShareRequestStoppedWaitingWhenAProfileIsLinkedHomeWhileItsShareRequestWaits() {
     var waiting = shares.save(pending(UUID.randomUUID()).build());
 
     lifecycle.ensureActiveMembershipShare(waiting.getProfileId(), waiting.getHouseholdId(), NOW);
 
     assertThat(actionsByShare())
         .containsExactly(
-            Map.entry(ChangedShare.of(waiting), List.of(new ShareAction.OfferStoppedWaiting())));
+            Map.entry(ChangedShare.of(waiting), List.of(new ShareAction.StoppedWaiting())));
     assertThat(shares.findById(waiting.getId()))
         .hasValueSatisfying(
             share -> assertThat(share.getStatus()).isEqualTo(ProfileShareStatus.ACTIVE));
@@ -484,10 +491,10 @@ class ProfileShareLifecycleTest {
 
   @Test
   @DisplayName(
-      "Should announce that the lapsed offer stopped waiting and no action to tell for the"
+      "Should announce that the expired share request stopped waiting and no action to tell for the"
           + " membership share when a Profile is linked home")
   void
-      shouldAnnounceThatTheLapsedOfferStoppedWaitingAndNoActionToTellForTheMembershipShareWhenAProfileIsLinkedHome() {
+      shouldAnnounceThatTheExpiredShareRequestStoppedWaitingAndNoActionToTellForTheMembershipShareWhenAProfileIsLinkedHome() {
     var lapsed = shares.save(pending(UUID.randomUUID()).expiresAt(NOW.minusSeconds(1)).build());
 
     lifecycle.ensureActiveMembershipShare(lapsed.getProfileId(), lapsed.getHouseholdId(), NOW);
@@ -499,7 +506,7 @@ class ProfileShareLifecycleTest {
             .orElseThrow();
     assertThat(actionsByShare())
         .containsOnly(
-            Map.entry(ChangedShare.of(lapsed), List.of(new ShareAction.OfferStoppedWaiting())),
+            Map.entry(ChangedShare.of(lapsed), List.of(new ShareAction.StoppedWaiting())),
             Map.entry(ChangedShare.of(membership), List.of(new ShareAction.Other())));
   }
 
@@ -519,7 +526,9 @@ class ProfileShareLifecycleTest {
 
   private Map<ChangedShare, Boolean> liveness() {
     return events.getEventsOfType(ProfileShareChangedEvent.class).stream()
-        .collect(Collectors.toMap(ProfileShareChangedEvent::share, ProfileShareChangedEvent::live));
+        .collect(
+            Collectors.toMap(
+                ProfileShareChangedEvent::share, ProfileShareChangedEvent::liveBefore));
   }
 
   private List<ChangedShare> announced() {
@@ -532,12 +541,12 @@ class ProfileShareLifecycleTest {
     return ChangedShare.of(lapsed).toBuilder().status(ProfileShareStatus.EXPIRED).build();
   }
 
-  private static ProfileHouseholdShare.ProfileHouseholdShareBuilder<?, ?> pending(UUID offerer) {
+  private static ProfileHouseholdShare.ProfileHouseholdShareBuilder<?, ?> pending(UUID requester) {
     return ProfileHouseholdShare.builder()
         .profileId(UUID.randomUUID())
         .householdId(UUID.randomUUID())
         .status(ProfileShareStatus.PENDING)
-        .offeredByAccountId(offerer)
+        .requestedByAccountId(requester)
         .expiresAt(NOW.plusSeconds(3600));
   }
 }

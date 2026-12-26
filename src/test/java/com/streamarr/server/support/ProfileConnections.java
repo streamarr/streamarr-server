@@ -29,23 +29,24 @@ public final class ProfileConnections {
   @NonNull private final String recipientEmail;
 
   /**
-   * The ServerAdmin issues an Account invitation for the Profile, which offers it again to the
-   * Household, and the invitation is accepted: the Profile becomes the new Account's Personal
-   * Profile. Answers the new Account's id.
+   * The ServerAdmin issues an Account invitation for the Profile, whose share it requests again
+   * from the Household, and the invitation is accepted: the Profile becomes the new Account's
+   * Personal Profile. Answers the new Account's id.
    */
-  public UUID connect(Profile profile, TestIdentity serverAdmin, TestIdentity reofferedTo) {
-    return connect(profile, serverAdmin, List.of(reofferedTo.household().getId()));
+  public UUID connect(Profile profile, TestIdentity serverAdmin, TestIdentity requestedAgainFrom) {
+    return connect(profile, serverAdmin, List.of(requestedAgainFrom.household().getId()));
   }
 
   /**
-   * The ServerAdmin issues an Account invitation for the Profile that offers it again to nobody,
-   * and the invitation is accepted. Answers the new Account's id.
+   * The ServerAdmin issues an Account invitation for the Profile that requests its share again from
+   * nobody, and the invitation is accepted. Answers the new Account's id.
    */
   public UUID connect(Profile profile, TestIdentity serverAdmin) {
     return connect(profile, serverAdmin, List.of());
   }
 
-  private UUID connect(Profile profile, TestIdentity serverAdmin, List<UUID> reofferHouseholdIds) {
+  private UUID connect(
+      Profile profile, TestIdentity serverAdmin, List<UUID> householdIdsToRequestAgain) {
     var issued =
         credentialIssuance
             .issueAccountInvitationForProfile(
@@ -54,7 +55,7 @@ public final class ProfileConnections {
                     .recipientEmail(recipientEmail)
                     .householdRole(HouseholdRole.MEMBER)
                     .profileId(profile.getId())
-                    .reofferHouseholdIds(reofferHouseholdIds)
+                    .householdIdsToRequestAgain(householdIdsToRequestAgain)
                     .build())
             .fold(
                 invitation -> invitation,

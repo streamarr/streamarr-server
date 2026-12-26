@@ -332,20 +332,20 @@ type InvitationNotPendingError implements InputMutationError & MutationError {
 }
 
 """
-No share with that id that the caller may see. Once an offer is declined, canceled, expired or
-withdrawn, or a share has ended, the target Household's HouseholdAdmins get this too, as for a share
-that no longer exists, unless they manage the Profile or are ServerAdmins. A HouseholdAdmin who
-only hosts the Profile gets it for every share of the Profile into another Household, at every
-status, required by Account membership or not. An Account that offered a share, and may no longer
-read it because it stopped managing the Profile, gets it too unless the offer is still pending,
-which it may still cancel.
+No share with that id that the caller may see. Once a share request is declined, canceled or
+withdrawn by the server, or expires, or a share ends, the target Household's HouseholdAdmins get
+this too, as for a share that no longer exists, unless they manage the Profile or are ServerAdmins.
+A HouseholdAdmin who only hosts the Profile gets it for every share of the Profile into another
+Household, at every status, required by Account membership or not. An Account that sent a share
+request, and may no longer read it because it stopped managing the Profile, gets it too, unless the
+share request is still pending. It may still cancel a pending one.
 """
 type ShareNotFoundError implements InputMutationError & MutationError {
     message: String!
     inputPath: [String!]!
 }
 
-type ShareNotPendingError implements InputMutationError & MutationError {
+type ShareRequestNotPendingError implements InputMutationError & MutationError {
     message: String!
     inputPath: [String!]!
 }
@@ -381,8 +381,8 @@ type ShareCodeRefusedError implements InputMutationError & MutationError {
     inputPath: [String!]!
 }
 
-"The system withdrew the offer, so it cannot be accepted. The message does not say why: the share's invalidationReason says why to the Profile's managers and ServerAdmins."
-type OfferInvalidatedError implements InputMutationError & MutationError {
+"The server withdrew the share request, so nobody can accept it. The message does not say why: the share's invalidationReason says why to the Profile's managers and ServerAdmins."
+type ShareRequestInvalidatedError implements InputMutationError & MutationError {
     message: String!
     inputPath: [String!]!
 }
@@ -392,7 +392,7 @@ type ShareNotActiveError implements InputMutationError & MutationError {
     inputPath: [String!]!
 }
 
-"The Profile is already available in that Household; a pending offer is replaced by a new one, not refused."
+"The Profile is already available in that Household. A share request that still waits does not cause this error: the new one replaces it."
 type ProfileAlreadySharedError implements InputMutationError & MutationError {
     message: String!
     inputPath: [String!]!
@@ -423,12 +423,12 @@ type ProfileAlreadyLinkedError implements InputMutationError & MutationError {
     inputPath: [String!]!
 }
 
-type ReofferHouseholdNotFoundError implements InputMutationError & MutationError {
+type HouseholdToRequestAgainNotFoundError implements InputMutationError & MutationError {
     message: String!
     inputPath: [String!]!
 }
 
-type ReofferHouseholdNotSharedError implements InputMutationError & MutationError {
+type HouseholdToRequestAgainNotSharedError implements InputMutationError & MutationError {
     message: String!
     inputPath: [String!]!
 }

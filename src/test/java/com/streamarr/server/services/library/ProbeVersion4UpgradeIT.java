@@ -21,6 +21,7 @@ import com.streamarr.server.services.mutation.Outcome;
 import com.streamarr.server.services.streaming.CreateStreamSessionRejection;
 import com.streamarr.server.services.streaming.playlist.HlsPlaylistService;
 import com.streamarr.server.services.streaming.probe.FfprobeService;
+import com.streamarr.server.support.UpgradeDatabaseConfiguration;
 import java.io.IOException;
 import java.sql.Connection;
 import java.sql.SQLException;

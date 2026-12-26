@@ -22,7 +22,7 @@ import org.springframework.stereotype.Component;
 class ShareFactsContributor implements FactContributor {
 
   static final String STRUCTURAL = "structural";
-  static final String OFFERED_BY_PRINCIPAL = "offeredByPrincipal";
+  static final String REQUESTED_BY_PRINCIPAL = "requestedByPrincipal";
   static final String PRINCIPAL_MEMBER_OF_TARGET = "principalMemberOfTarget";
   static final String PRINCIPAL_ADMIN_OF_TARGET = "principalAdminOfTarget";
   static final String DIRECTLY_MANAGED_BY_PRINCIPAL = "directlyManagedByPrincipal";
@@ -54,8 +54,8 @@ class ShareFactsContributor implements FactContributor {
         profileManagerRepository.lockDirectManagement(identity.accountId(), found.getProfileId());
     slice.resourceAttribute(STRUCTURAL, new PrimBool(found.isStructural()));
     slice.resourceAttribute(
-        OFFERED_BY_PRINCIPAL,
-        new PrimBool(identity.accountId().equals(found.getOfferedByAccountId())));
+        REQUESTED_BY_PRINCIPAL,
+        new PrimBool(identity.accountId().equals(found.getRequestedByAccountId())));
     slice.resourceAttribute(
         PRINCIPAL_MEMBER_OF_TARGET, new PrimBool(memberOfTarget(principal, found)));
     slice.resourceAttribute(

@@ -110,7 +110,7 @@ class ProfileManagerInvitationLifecycleTest {
             timedWrite(
                 "expire one whose time ran out",
                 NOW.minusSeconds(1),
-                (lifecycle, _) -> lifecycle.expireLapsed(NOW))));
+                (lifecycle, _) -> lifecycle.expirePending(NOW))));
   }
 
   @ParameterizedTest(name = "{0}")
@@ -152,11 +152,11 @@ class ProfileManagerInvitationLifecycleTest {
 
   @Test
   @DisplayName(
-      "Should announce the expiry when an invalidation for its Account finds the invitation lapsed")
-  void shouldAnnounceTheExpiryWhenAnInvalidationForItsAccountFindsTheInvitationLapsed() {
+      "Should announce the expiry when an invalidation for its Account finds the invitation expired")
+  void shouldAnnounceTheExpiryWhenAnInvalidationForItsAccountFindsTheInvitationExpired() {
     var lapsed = invitations.save(pending().expiresAt(NOW.minusSeconds(1)).build());
 
-    lifecycle.invalidatePendingByProfileIdAndRecipientAccountId(
+    lifecycle.invalidatePendingForItsAccountByProfileId(
         lapsed.getProfileId(), lapsed.getRecipientAccountId(), REASON, NOW);
 
     assertThat(announced())
@@ -191,13 +191,13 @@ class ProfileManagerInvitationLifecycleTest {
             invalidated,
             stoppedWaiting,
             (lifecycle, invitation) ->
-                lifecycle.tryInvalidatePending(invitation.getId(), REASON, NOW)),
+                lifecycle.invalidatePendingById(invitation.getId(), REASON, NOW)),
         write(
             "invalidate for an Account that becomes or stops being a manager",
             ProfileManagerInvitationStatus.PENDING,
             new ManagerInvitationAction.InvalidatedForItsAccount(),
             (lifecycle, invitation) ->
-                lifecycle.invalidatePendingByProfileIdAndRecipientAccountId(
+                lifecycle.invalidatePendingForItsAccountByProfileId(
                     invitation.getProfileId(), invitation.getRecipientAccountId(), REASON, NOW)),
         write(
             "invalidate the Profile's invitations",
@@ -210,8 +210,8 @@ class ProfileManagerInvitationLifecycleTest {
             invalidated,
             stoppedWaiting,
             (lifecycle, invitation) ->
-                lifecycle.invalidatePendingInvitationsByInviterAccountIdAndProfileId(
-                    invitation.getInviterAccountId(), invitation.getProfileId(), REASON, NOW)),
+                lifecycle.invalidatePendingByProfileIdAndInviterAccountId(
+                    invitation.getProfileId(), invitation.getInviterAccountId(), REASON, NOW)),
         write(
             "invalidate the deleted inviter's invitations",
             invalidated,
@@ -224,7 +224,7 @@ class ProfileManagerInvitationLifecycleTest {
             ProfileManagerInvitationStatus.PENDING,
             new ManagerInvitationAction.InvalidatedForItsAccount(),
             (lifecycle, invitation) ->
-                lifecycle.invalidatePendingByRecipientAccountId(
+                lifecycle.invalidatePendingForItsAccount(
                     invitation.getRecipientAccountId(), REASON, NOW)));
   }
 

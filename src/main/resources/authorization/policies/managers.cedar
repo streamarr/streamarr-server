@@ -77,7 +77,7 @@ when {
   resource has recipientIsPrincipal && resource.recipientIsPrincipal
 };
 
-// The inviter may withdraw while pending; ServerAdmin may always.
+// The inviter may cancel it while it is pending; ServerAdmin may always.
 @id("cancel-manager-invitation-as-inviter-or-server-admin")
 permit (
   principal,

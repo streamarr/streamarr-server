@@ -42,14 +42,14 @@ public class ProfileHouseholdShareRepositoryCustomImpl
     implements ProfileHouseholdShareRepositoryCustom {
 
   // The columns a write returns to name each share it changed, the status it left it in, who
-  // offered it and when the offer expires.
+  // requested it and when the share request expires.
   private static final List<Field<?>> CHANGED_SHARE =
       List.of(
           PROFILE_HOUSEHOLD_SHARE.ID,
           PROFILE_HOUSEHOLD_SHARE.PROFILE_ID,
           PROFILE_HOUSEHOLD_SHARE.HOUSEHOLD_ID,
           PROFILE_HOUSEHOLD_SHARE.STATUS,
-          PROFILE_HOUSEHOLD_SHARE.OFFERED_BY_ACCOUNT_ID,
+          PROFILE_HOUSEHOLD_SHARE.REQUESTED_BY_ACCOUNT_ID,
           PROFILE_HOUSEHOLD_SHARE.EXPIRES_AT);
 
   private static final Keyset<OffsetDateTime> BY_CREATION =
@@ -90,13 +90,13 @@ public class ProfileHouseholdShareRepositoryCustomImpl
   }
 
   @Override
-  public List<ChangedShare> invalidatePendingOfferedBy(
-      UUID offererAccountId, String reason, Instant now) {
+  public List<ChangedShare> invalidatePendingRequestedBy(
+      UUID requesterAccountId, String reason, Instant now) {
     var nowUtc = now.atOffset(ZoneOffset.UTC);
     return invalidatePending(
         PROFILE_HOUSEHOLD_SHARE
-            .OFFERED_BY_ACCOUNT_ID
-            .eq(offererAccountId)
+            .REQUESTED_BY_ACCOUNT_ID
+            .eq(requesterAccountId)
             .and(unexpiredAt(val(nowUtc))),
         reason,
         now);
@@ -124,7 +124,7 @@ public class ProfileHouseholdShareRepositoryCustomImpl
         .profileId(shareRecord.getProfileId())
         .householdId(shareRecord.getHouseholdId())
         .status(domainStatusOf(shareRecord.getStatus()))
-        .offeredByAccountId(Optional.ofNullable(shareRecord.getOfferedByAccountId()))
+        .requestedByAccountId(Optional.ofNullable(shareRecord.getRequestedByAccountId()))
         .expiresAt(Optional.ofNullable(shareRecord.getExpiresAt()).map(OffsetDateTime::toInstant))
         .build();
   }
@@ -179,11 +179,11 @@ public class ProfileHouseholdShareRepositoryCustomImpl
         .HOUSEHOLD_ID
         .eq(filter.householdId())
         .and(keptBy(filter.statuses()))
-        .and(filter.visitorsOnly() ? ofVisitor() : DSL.noCondition());
+        .and(filter.visitingProfilesOnly() ? ofVisitingProfile() : DSL.noCondition());
   }
 
   /** A share of a Profile that belongs to another Household than the one the share is into. */
-  private static Condition ofVisitor() {
+  private static Condition ofVisitingProfile() {
     return DSL.exists(
         DSL.selectOne()
             .from(PROFILE)
@@ -257,7 +257,7 @@ public class ProfileHouseholdShareRepositoryCustomImpl
   }
 
   @Override
-  public Optional<ChangedShare> tryActivatePending(UUID shareId, Instant now) {
+  public Optional<ChangedShare> tryAcceptPending(UUID shareId, Instant now) {
     return onlyChanged(
         changed(
             dsl.update(PROFILE_HOUSEHOLD_SHARE)
@@ -270,11 +270,17 @@ public class ProfileHouseholdShareRepositoryCustomImpl
   }
 
   @Override
-  @SuppressWarnings("checkstyle:fullyQualifiedName")
-  public Optional<ChangedShare> tryDeclinePending(
-      UUID shareId, com.streamarr.server.domain.auth.ProfileShareStatus target, Instant now)
-      throws IllegalArgumentException {
-    ProfileHouseholdShareRepositoryCustom.requireDeclineTarget(target);
+  public Optional<ChangedShare> tryDeclinePending(UUID shareId, Instant now) {
+    return tryResolvePending(shareId, ProfileShareStatus.DECLINED, now);
+  }
+
+  @Override
+  public Optional<ChangedShare> tryCancelPending(UUID shareId, Instant now) {
+    return tryResolvePending(shareId, ProfileShareStatus.CANCELED, now);
+  }
+
+  private Optional<ChangedShare> tryResolvePending(
+      UUID shareId, ProfileShareStatus resolved, Instant now) {
     var nowUtc = now.atOffset(ZoneOffset.UTC);
     return onlyChanged(
         changed(
@@ -282,8 +288,8 @@ public class ProfileHouseholdShareRepositoryCustomImpl
                 .set(
                     PROFILE_HOUSEHOLD_SHARE.STATUS,
                     when(PROFILE_HOUSEHOLD_SHARE.EXPIRES_AT.le(nowUtc), ProfileShareStatus.EXPIRED)
-                        .otherwise(ProfileShareStatus.valueOf(target.name())))
-                .set(PROFILE_HOUSEHOLD_SHARE.DECIDED_AT, now.atOffset(ZoneOffset.UTC))
+                        .otherwise(resolved))
+                .set(PROFILE_HOUSEHOLD_SHARE.DECIDED_AT, nowUtc)
                 .where(PROFILE_HOUSEHOLD_SHARE.ID.eq(shareId))
                 .and(PROFILE_HOUSEHOLD_SHARE.STATUS.eq(ProfileShareStatus.PENDING))
                 .returning(CHANGED_SHARE)));
@@ -304,7 +310,7 @@ public class ProfileHouseholdShareRepositoryCustomImpl
   @Override
   public MembershipShareChanges ensureActiveMembershipShare(
       UUID profileId, UUID householdId, Instant now) {
-    var stoppedWaiting = new ArrayList<>(materializeExpiredPending(profileId, householdId, now));
+    var stoppedWaiting = new ArrayList<>(expirePending(profileId, householdId, now));
     var timestamp = now.atOffset(ZoneOffset.UTC);
     stoppedWaiting.addAll(
         changed(
@@ -342,13 +348,12 @@ public class ProfileHouseholdShareRepositoryCustomImpl
   }
 
   @Override
-  public List<ChangedShare> materializeExpiredPending(Instant now) {
-    return materializeExpiredPending(DSL.noCondition(), now);
+  public List<ChangedShare> expirePending(Instant now) {
+    return expirePending(DSL.noCondition(), now);
   }
 
-  private List<ChangedShare> materializeExpiredPending(
-      UUID profileId, UUID householdId, Instant now) {
-    return materializeExpiredPending(
+  private List<ChangedShare> expirePending(UUID profileId, UUID householdId, Instant now) {
+    return expirePending(
         PROFILE_HOUSEHOLD_SHARE
             .PROFILE_ID
             .eq(profileId)
@@ -356,11 +361,11 @@ public class ProfileHouseholdShareRepositoryCustomImpl
         now);
   }
 
-  private List<ChangedShare> materializeExpiredPending(UUID profileId, Instant now) {
-    return materializeExpiredPending(PROFILE_HOUSEHOLD_SHARE.PROFILE_ID.eq(profileId), now);
+  private List<ChangedShare> expirePending(UUID profileId, Instant now) {
+    return expirePending(PROFILE_HOUSEHOLD_SHARE.PROFILE_ID.eq(profileId), now);
   }
 
-  private List<ChangedShare> materializeExpiredPending(Condition scope, Instant now) {
+  private List<ChangedShare> expirePending(Condition scope, Instant now) {
     var nowUtc = now.atOffset(ZoneOffset.UTC);
     return changed(
         dsl.update(PROFILE_HOUSEHOLD_SHARE)
@@ -376,7 +381,7 @@ public class ProfileHouseholdShareRepositoryCustomImpl
   public List<ChangedShare> invalidatePendingByProfileId(
       UUID profileId, String reason, Instant now) {
     return concat(
-        materializeExpiredPending(profileId, now),
+        expirePending(profileId, now),
         invalidatePending(PROFILE_HOUSEHOLD_SHARE.PROFILE_ID.eq(profileId), reason, now));
   }
 
@@ -384,13 +389,12 @@ public class ProfileHouseholdShareRepositoryCustomImpl
   public List<ChangedShare> invalidatePendingByHouseholdId(
       UUID householdId, String reason, Instant now) {
     var intoHousehold = PROFILE_HOUSEHOLD_SHARE.HOUSEHOLD_ID.eq(householdId);
-    return concat(
-        materializeExpiredPending(intoHousehold, now),
-        invalidatePending(intoHousehold, reason, now));
+    return concat(expirePending(intoHousehold, now), invalidatePending(intoHousehold, reason, now));
   }
 
   @Override
-  public List<ChangedShare> convertMembershipShareToVisitorShare(UUID profileId, UUID householdId) {
+  public List<ChangedShare> convertMembershipShareToOrdinaryShare(
+      UUID profileId, UUID householdId) {
     return changed(
         dsl.update(PROFILE_HOUSEHOLD_SHARE)
             .set(PROFILE_HOUSEHOLD_SHARE.STRUCTURAL, false)
@@ -402,15 +406,15 @@ public class ProfileHouseholdShareRepositoryCustomImpl
   }
 
   @Override
-  public List<ChangedShare> invalidatePendingOffersByProfileIdAndOffererAccountId(
-      UUID profileId, UUID offererAccountId, String reason, Instant now) {
+  public List<ChangedShare> invalidatePendingByProfileIdAndRequesterAccountId(
+      UUID profileId, UUID requesterAccountId, String reason, Instant now) {
     return concat(
-        materializeExpiredPending(profileId, now),
+        expirePending(profileId, now),
         invalidatePending(
             PROFILE_HOUSEHOLD_SHARE
                 .PROFILE_ID
                 .eq(profileId)
-                .and(PROFILE_HOUSEHOLD_SHARE.OFFERED_BY_ACCOUNT_ID.eq(offererAccountId)),
+                .and(PROFILE_HOUSEHOLD_SHARE.REQUESTED_BY_ACCOUNT_ID.eq(requesterAccountId)),
             reason,
             now));
   }
@@ -422,7 +426,7 @@ public class ProfileHouseholdShareRepositoryCustomImpl
   }
 
   @Override
-  public List<UUID> findPendingOfferIdsInto(UUID householdId, Instant now) {
+  public List<UUID> findPendingShareRequestIdsInto(UUID householdId, Instant now) {
     return dsl.select(PROFILE_HOUSEHOLD_SHARE.ID)
         .from(PROFILE_HOUSEHOLD_SHARE)
         .where(PROFILE_HOUSEHOLD_SHARE.HOUSEHOLD_ID.eq(householdId))

@@ -14,8 +14,8 @@ import com.streamarr.server.domain.auth.Profile;
 import com.streamarr.server.domain.auth.ProfileKind;
 import com.streamarr.server.domain.auth.UserAccount;
 import com.streamarr.server.exceptions.AuthorizationUnavailableException;
-import com.streamarr.server.fakes.FakeAccountInvitationReofferRepository;
 import com.streamarr.server.fakes.FakeAccountInvitationRepository;
+import com.streamarr.server.fakes.FakeAccountInvitationShareHouseholdRepository;
 import com.streamarr.server.fakes.FakeAuthorizationService;
 import com.streamarr.server.fakes.FakeHouseholdRepository;
 import com.streamarr.server.fakes.FakePasswordResetCodeRepository;
@@ -70,8 +70,8 @@ class CredentialIssuanceServiceTest {
   private final FakeProfileHouseholdShareRepository shares =
       new FakeProfileHouseholdShareRepository();
   private final FakeProfileRepository profiles = new FakeProfileRepository(shares);
-  private final FakeAccountInvitationReofferRepository reoffers =
-      new FakeAccountInvitationReofferRepository();
+  private final FakeAccountInvitationShareHouseholdRepository shareHouseholds =
+      new FakeAccountInvitationShareHouseholdRepository();
   private final FakeUserAccountRepository accounts = new FakeUserAccountRepository(profiles);
   private final FakeHouseholdRepository households = new FakeHouseholdRepository();
   private final FakeSecurityAuditEventRepository audit = new FakeSecurityAuditEventRepository();
@@ -87,7 +87,7 @@ class CredentialIssuanceServiceTest {
           households,
           profiles,
           shares,
-          reoffers,
+          shareHouseholds,
           audit,
           new OpaqueOneTimeCodes(),
           codeProperties(),
@@ -169,7 +169,7 @@ class CredentialIssuanceServiceTest {
                         .recipientEmail("joe@example.com")
                         .profileId(profile.getId())
                         .householdRole(HouseholdRole.MEMBER)
-                        .reofferHouseholdIds(List.of())
+                        .householdIdsToRequestAgain(List.of())
                         .build()))
             .invitation();
 
@@ -221,34 +221,35 @@ class CredentialIssuanceServiceTest {
   }
 
   @Test
-  @DisplayName("Should reject an unknown reoffer Household when issuing a LINK invitation")
-  void shouldRejectUnknownReofferHouseholdWhenIssuingLinkInvitation() {
+  @DisplayName("Should reject an unknown Household to request again when issuing a LINK invitation")
+  void shouldRejectUnknownHouseholdToRequestAgainWhenIssuingLinkInvitation() {
     var orphan =
         profiles.save(
             ProfileFixture.defaultProfileBuilder().householdId(household.getId()).build());
     assertThat(rejectionOf(issueLink(orphan.getId(), List.of(UUID.randomUUID()))))
-        .isInstanceOf(CredentialRejections.ReofferHouseholdNotFound.class);
+        .isInstanceOf(CredentialRejections.HouseholdToRequestAgainNotFound.class);
   }
 
   @Test
-  @DisplayName("Should reject an unshared reoffer Household when issuing a LINK invitation")
-  void shouldRejectUnsharedReofferHouseholdWhenIssuingLinkInvitation() {
+  @DisplayName(
+      "Should reject an unshared Household to request again when issuing a LINK invitation")
+  void shouldRejectUnsharedHouseholdToRequestAgainWhenIssuingLinkInvitation() {
     var orphan =
         profiles.save(
             ProfileFixture.defaultProfileBuilder().householdId(household.getId()).build());
     var unshared = households.save(HouseholdFixture.defaultHouseholdBuilder().build());
     assertThat(rejectionOf(issueLink(orphan.getId(), List.of(unshared.getId()))))
-        .isInstanceOf(CredentialRejections.ReofferHouseholdNotShared.class);
+        .isInstanceOf(CredentialRejections.HouseholdToRequestAgainNotShared.class);
   }
 
   @Test
-  @DisplayName("Should reject the home Household when reoffering a LINK Profile")
-  void shouldRejectHomeHouseholdWhenReofferingLinkProfile() {
+  @DisplayName("Should reject the home Household when requesting a LINK Profile's shares again")
+  void shouldRejectHomeHouseholdWhenRequestingLinkProfilesSharesAgain() {
     var orphan =
         profiles.save(
             ProfileFixture.defaultProfileBuilder().householdId(household.getId()).build());
     assertThat(rejectionOf(issueLink(orphan.getId(), List.of(household.getId()))))
-        .isInstanceOf(CredentialRejections.ReofferHouseholdNotShared.class);
+        .isInstanceOf(CredentialRejections.HouseholdToRequestAgainNotShared.class);
   }
 
   @Test
@@ -273,8 +274,8 @@ class CredentialIssuanceServiceTest {
   }
 
   @Test
-  @DisplayName("Should snapshot reoffer Households when issuing a LINK invitation")
-  void shouldSnapshotReofferHouseholdsWhenIssuingLinkInvitation() {
+  @DisplayName("Should snapshot the Households to request again when issuing a LINK invitation")
+  void shouldSnapshotTheHouseholdsToRequestAgainWhenIssuingLinkInvitation() {
     var orphan =
         profiles.save(
             ProfileFixture.defaultProfileBuilder().householdId(household.getId()).build());
@@ -284,14 +285,14 @@ class CredentialIssuanceServiceTest {
 
     var invitation = issued(issueLink(orphan.getId(), List.of(previous.getId()))).invitation();
 
-    var rows = reoffers.findByInvitationId(invitation.getId());
+    var rows = shareHouseholds.findByInvitationId(invitation.getId());
     assertThat(rows).hasSize(1);
     assertThat(rows.getFirst().getHouseholdName()).isEqualTo("Cabin");
   }
 
   @Test
-  @DisplayName("Should snapshot each reoffer Household once when IDs repeat")
-  void shouldSnapshotEachReofferHouseholdOnceWhenIdsRepeat() {
+  @DisplayName("Should snapshot each Household to request again once when IDs repeat")
+  void shouldSnapshotEachHouseholdToRequestAgainOnceWhenIdsRepeat() {
     var orphan =
         profiles.save(
             ProfileFixture.defaultProfileBuilder().householdId(household.getId()).build());
@@ -301,7 +302,7 @@ class CredentialIssuanceServiceTest {
 
     var issued = issueLink(orphan.getId(), List.of(previous.getId(), previous.getId()));
 
-    assertThat(reoffers.findByInvitationId(issued(issued).invitation().getId())).hasSize(1);
+    assertThat(shareHouseholds.findByInvitationId(issued(issued).invitation().getId())).hasSize(1);
   }
 
   @Test
@@ -358,7 +359,8 @@ class CredentialIssuanceServiceTest {
 
   @Test
   @DisplayName(
-      "Should issue a code once and replace the older pending invitation when the same email is invited again")
+      "Should issue a code once and replace the older pending invitation when the same email is"
+          + " invited again")
   void shouldIssueCodeOnceAndReplaceOlderPendingInvitationWhenSameEmailIsInvitedAgain() {
     var first = issued(service.issueAccountInvitation(authorization.currentIdentity(), command()));
     var second = issued(service.issueAccountInvitation(authorization.currentIdentity(), command()));
@@ -452,8 +454,8 @@ class CredentialIssuanceServiceTest {
   }
 
   @Test
-  @DisplayName("Should reject a restricted Profile owner as a local Profile manager")
-  void shouldRejectRestrictedProfileOwnerAsLocalProfileManager() {
+  @DisplayName("Should reject the Account of a restricted Profile as a local Profile manager")
+  void shouldRejectAccountOfRestrictedProfileAsLocalProfileManager() {
     var restrictedProfile =
         profiles.save(ProfileFixture.kidProfileBuilder().householdId(household.getId()).build());
     var restrictedManager =
@@ -499,7 +501,8 @@ class CredentialIssuanceServiceTest {
 
   @Test
   @DisplayName(
-      "Should issue a ceiling-bearing invitation when the local manager is an eligible HouseholdAdmin")
+      "Should issue a ceiling-bearing invitation when the local manager is an eligible"
+          + " HouseholdAdmin")
   void shouldIssueCeilingBearingInvitationWhenLocalManagerIsEligibleHouseholdAdmin() {
     var manager = eligibleManager();
 
@@ -884,7 +887,7 @@ class CredentialIssuanceServiceTest {
         households,
         profileRepository,
         shares,
-        reoffers,
+        shareHouseholds,
         audit,
         new OpaqueOneTimeCodes(),
         codeProperties(),
@@ -960,18 +963,18 @@ class CredentialIssuanceServiceTest {
   }
 
   private Outcome<CredentialIssuanceService.IssuedInvitation, CredentialRejections.Issue> issueLink(
-      UUID profileId, List<UUID> reofferHouseholdIds) {
+      UUID profileId, List<UUID> householdIdsToRequestAgain) {
     return service.issueAccountInvitationForProfile(
-        identity(), linkCommand(profileId, reofferHouseholdIds));
+        identity(), linkCommand(profileId, householdIdsToRequestAgain));
   }
 
   private IssueInvitationForProfileCommand linkCommand(
-      UUID profileId, List<UUID> reofferHouseholdIds) {
+      UUID profileId, List<UUID> householdIdsToRequestAgain) {
     return IssueInvitationForProfileCommand.builder()
         .recipientEmail("joe@example.com")
         .householdRole(HouseholdRole.MEMBER)
         .profileId(profileId)
-        .reofferHouseholdIds(reofferHouseholdIds)
+        .householdIdsToRequestAgain(householdIdsToRequestAgain)
         .build();
   }
 }

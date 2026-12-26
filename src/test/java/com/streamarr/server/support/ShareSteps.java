@@ -21,8 +21,9 @@ import lombok.NonNull;
 import org.springframework.transaction.support.TransactionTemplate;
 
 /**
- * The share writes and the parties that the sharing and Notification tests arrange: offers and
- * answers go through the sharing service, as a person makes them, so each makes its Notifications.
+ * The share writes and the parties that the sharing and Notification tests arrange: share requests
+ * and answers go through the sharing service, as a person makes them, so each makes its
+ * Notifications.
  */
 @Builder
 public final class ShareSteps {
@@ -37,27 +38,28 @@ public final class ShareSteps {
   @NonNull private final UserAccountRepository accounts;
   @NonNull private final TransactionTemplate transactions;
 
-  public ProfileHouseholdShare offer(TestIdentity offerer, Profile profile, TestIdentity target) {
+  public ProfileHouseholdShare requestShare(
+      TestIdentity requester, Profile profile, TestIdentity target) {
     var code = auth.shareCodeFor(target);
     return sharing
-        .offerProfileShare(
-            auth.identityOf(offerer),
+        .requestProfileShare(
+            auth.identityOf(requester),
             profile.getId(),
             ShareCodeCommand.builder().code(code).ipAddress(IP_ADDRESS).build())
         .fold(
             share -> share,
             rejection -> {
-              throw new IllegalStateException("The offer was refused: " + rejection);
+              throw new IllegalStateException("The share request was refused: " + rejection);
             });
   }
 
-  public ProfileHouseholdShare accept(TestIdentity answerer, ProfileHouseholdShare offer) {
+  public ProfileHouseholdShare accept(TestIdentity answerer, ProfileHouseholdShare shareRequest) {
     return sharing
-        .acceptProfileShare(auth.identityOf(answerer), offer.getId())
+        .acceptProfileShare(auth.identityOf(answerer), shareRequest.getId())
         .fold(
             share -> share,
             rejection -> {
-              throw new IllegalStateException("The offer was not accepted: " + rejection);
+              throw new IllegalStateException("The share request was not accepted: " + rejection);
             });
   }
 

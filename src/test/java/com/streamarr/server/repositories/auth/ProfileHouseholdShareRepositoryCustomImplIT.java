@@ -86,15 +86,15 @@ class ProfileHouseholdShareRepositoryCustomImplIT extends AbstractIntegrationTes
   }
 
   @Test
-  @DisplayName("Should preserve an expired offer when creating a structural home share")
-  void shouldPreserveExpiredOfferWhenCreatingStructuralHomeShare() {
+  @DisplayName("Should preserve an expired share request when creating a structural home share")
+  void shouldPreserveExpiredShareRequestWhenCreatingStructuralHomeShare() {
     var now = Instant.parse("2026-08-21T12:00:00Z");
     var household =
         householdRepository.saveAndFlush(HouseholdFixture.defaultHouseholdBuilder().build());
     var profile =
         profileRepository.saveAndFlush(
             ProfileFixture.defaultProfileBuilder().householdId(household.getId()).build());
-    var expiredOffer =
+    var expiredShareRequest =
         shareRepository.saveAndFlush(
             ProfileHouseholdShare.builder()
                 .profileId(profile.getId())
@@ -105,24 +105,26 @@ class ProfileHouseholdShareRepositoryCustomImplIT extends AbstractIntegrationTes
 
     shareRepository.ensureActiveMembershipShare(profile.getId(), household.getId(), now);
 
-    var preservedOffer =
-        shareRepository.findByIdAndReloadFromDatabase(expiredOffer.getId()).orElseThrow();
+    var preservedShareRequest =
+        shareRepository.findByIdAndReloadFromDatabase(expiredShareRequest.getId()).orElseThrow();
     var structuralShare =
         shareRepository
             .findByProfileIdAndHouseholdIdAndStatus(
                 profile.getId(), household.getId(), ProfileShareStatus.ACTIVE)
             .orElseThrow();
     assertSoftly(softly -> {
-      softly.assertThat(preservedOffer.getStatus()).isEqualTo(ProfileShareStatus.EXPIRED);
-      softly.assertThat(preservedOffer.getDecidedAt()).isEqualTo(now);
-      softly.assertThat(structuralShare.getId()).isNotEqualTo(expiredOffer.getId());
+      softly.assertThat(preservedShareRequest.getStatus()).isEqualTo(ProfileShareStatus.EXPIRED);
+      softly.assertThat(preservedShareRequest.getDecidedAt()).isEqualTo(now);
+      softly.assertThat(structuralShare.getId()).isNotEqualTo(expiredShareRequest.getId());
       softly.assertThat(structuralShare.isStructural()).isTrue();
     });
   }
 
   @Test
-  @DisplayName("Should store EXPIRED on only the lapsed offers when lapsed offers are expired")
-  void shouldStoreExpiredOnOnlyTheLapsedOffersWhenLapsedOffersAreExpired() {
+  @DisplayName(
+      "Should store EXPIRED on only the share requests whose time ran out when pending ones are"
+          + " expired")
+  void shouldStoreExpiredOnOnlyTheShareRequestsWhoseTimeRanOutWhenPendingOnesAreExpired() {
     var now = Instant.parse("2026-08-21T12:00:00Z");
     var home = householdRepository.saveAndFlush(HouseholdFixture.defaultHouseholdBuilder().build());
     var away = householdRepository.saveAndFlush(HouseholdFixture.defaultHouseholdBuilder().build());
@@ -130,12 +132,14 @@ class ProfileHouseholdShareRepositoryCustomImplIT extends AbstractIntegrationTes
         profileRepository.saveAndFlush(
             ProfileFixture.defaultProfileBuilder().householdId(home.getId()).build());
     var lapsed =
-        shareRepository.saveAndFlush(offer(profile.getId(), home.getId(), now.minusSeconds(1)));
+        shareRepository.saveAndFlush(
+            shareRequest(profile.getId(), home.getId(), now.minusSeconds(1)));
     var live =
-        shareRepository.saveAndFlush(offer(profile.getId(), away.getId(), now.plusSeconds(60)));
+        shareRepository.saveAndFlush(
+            shareRequest(profile.getId(), away.getId(), now.plusSeconds(60)));
     var elsewhere =
         householdRepository.saveAndFlush(HouseholdFixture.defaultHouseholdBuilder().build());
-    // Accepting an offer keeps the expiry it was offered with.
+    // Accepting a share request keeps the expiry it was requested with.
     var accepted =
         shareRepository.saveAndFlush(
             ProfileHouseholdShare.builder()
@@ -145,7 +149,7 @@ class ProfileHouseholdShareRepositoryCustomImplIT extends AbstractIntegrationTes
                 .expiresAt(now.minusSeconds(1))
                 .build());
 
-    var expired = shareRepository.materializeExpiredPending(now);
+    var expired = shareRepository.expirePending(now);
 
     assertThat(expired)
         .contains(
@@ -169,9 +173,10 @@ class ProfileHouseholdShareRepositoryCustomImplIT extends AbstractIntegrationTes
 
   @Test
   @DisplayName(
-      "Should find only the offers into the Household still pending at the instant when finding"
-          + " its pending offers")
-  void shouldFindOnlyTheOffersIntoTheHouseholdStillPendingWhenFindingItsPendingOffers() {
+      "Should find only the share requests to the Household still pending at the instant when"
+          + " finding its pending share requests")
+  void
+      shouldFindOnlyTheShareRequestsToTheHouseholdStillPendingWhenFindingItsPendingShareRequests() {
     var now = Instant.parse("2026-08-21T12:00:00Z");
     var home = householdRepository.saveAndFlush(HouseholdFixture.defaultHouseholdBuilder().build());
     var away = householdRepository.saveAndFlush(HouseholdFixture.defaultHouseholdBuilder().build());
@@ -184,11 +189,11 @@ class ProfileHouseholdShareRepositoryCustomImplIT extends AbstractIntegrationTes
         profileRepository.saveAndFlush(
             ProfileFixture.defaultProfileBuilder().householdId(home.getId()).build());
     var pending =
-        shareRepository.saveAndFlush(offer(kai.getId(), away.getId(), now.plusSeconds(60)));
-    shareRepository.saveAndFlush(offer(ollie.getId(), away.getId(), now.minusSeconds(1)));
-    shareRepository.saveAndFlush(offer(kai.getId(), elsewhere.getId(), now.plusSeconds(60)));
+        shareRepository.saveAndFlush(shareRequest(kai.getId(), away.getId(), now.plusSeconds(60)));
+    shareRepository.saveAndFlush(shareRequest(ollie.getId(), away.getId(), now.minusSeconds(1)));
+    shareRepository.saveAndFlush(shareRequest(kai.getId(), elsewhere.getId(), now.plusSeconds(60)));
 
-    var found = shareRepository.findPendingOfferIdsInto(away.getId(), now);
+    var found = shareRepository.findPendingShareRequestIdsInto(away.getId(), now);
 
     assertThat(found).containsExactly(pending.getId());
   }
@@ -210,11 +215,11 @@ class ProfileHouseholdShareRepositoryCustomImplIT extends AbstractIntegrationTes
     var second =
         profileRepository.saveAndFlush(
             ProfileFixture.defaultProfileBuilder().householdId(home.getId()).build());
-    shareRepository.saveAndFlush(offer(first.getId(), home.getId(), now.plusSeconds(60)));
-    shareRepository.saveAndFlush(offer(second.getId(), home.getId(), now.plusSeconds(60)));
-    shareRepository.saveAndFlush(offer(first.getId(), away.getId(), now.plusSeconds(60)));
-    shareRepository.saveAndFlush(offer(second.getId(), away.getId(), now.minusSeconds(1)));
-    shareRepository.saveAndFlush(offer(first.getId(), unasked.getId(), now.plusSeconds(60)));
+    shareRepository.saveAndFlush(shareRequest(first.getId(), home.getId(), now.plusSeconds(60)));
+    shareRepository.saveAndFlush(shareRequest(second.getId(), home.getId(), now.plusSeconds(60)));
+    shareRepository.saveAndFlush(shareRequest(first.getId(), away.getId(), now.plusSeconds(60)));
+    shareRepository.saveAndFlush(shareRequest(second.getId(), away.getId(), now.minusSeconds(1)));
+    shareRepository.saveAndFlush(shareRequest(first.getId(), unasked.getId(), now.plusSeconds(60)));
 
     var counts =
         shareRepository.countIntoHouseholds(
@@ -228,7 +233,8 @@ class ProfileHouseholdShareRepositoryCustomImplIT extends AbstractIntegrationTes
     return shareRepository.findByIdAndReloadFromDatabase(share.getId()).orElseThrow().getStatus();
   }
 
-  private static ProfileHouseholdShare offer(UUID profileId, UUID householdId, Instant expiresAt) {
+  private static ProfileHouseholdShare shareRequest(
+      UUID profileId, UUID householdId, Instant expiresAt) {
     return ProfileHouseholdShare.builder()
         .profileId(profileId)
         .householdId(householdId)
@@ -239,36 +245,36 @@ class ProfileHouseholdShareRepositoryCustomImplIT extends AbstractIntegrationTes
 
   @Test
   @Transactional(propagation = Propagation.NOT_SUPPORTED)
-  @DisplayName("Should preserve an expired offer when its offerer loses management")
-  void shouldPreserveExpiredOfferWhenItsOffererLosesManagement() {
-    var offerer = authTestSupport.createAdminIdentity();
+  @DisplayName("Should preserve an expired share request when its requester loses management")
+  void shouldPreserveExpiredShareRequestWhenItsRequesterLosesManagement() {
+    var requester = authTestSupport.createAdminIdentity();
     var recipient = authTestSupport.createAdminIdentity();
     var now = Instant.parse("2026-08-21T12:00:00Z");
-    var expiredOffer =
+    var expiredShareRequest =
         shareRepository.saveAndFlush(
             ProfileHouseholdShare.builder()
-                .profileId(offerer.profile().getId())
+                .profileId(requester.profile().getId())
                 .householdId(recipient.household().getId())
                 .status(ProfileShareStatus.PENDING)
-                .offeredByAccountId(offerer.account().getId())
+                .requestedByAccountId(requester.account().getId())
                 .expiresAt(now.minusSeconds(1))
                 .build());
 
     try {
       transactions.executeWithoutResult(_ ->
-          shareRepository.invalidatePendingOffersByProfileIdAndOffererAccountId(
-              offerer.profile().getId(), offerer.account().getId(), "offerer left", now));
+          shareRepository.invalidatePendingByProfileIdAndRequesterAccountId(
+              requester.profile().getId(), requester.account().getId(), "requester left", now));
 
-      assertThat(shareRepository.findById(expiredOffer.getId()).orElseThrow())
-          .satisfies(offer -> {
-            assertThat(offer.getStatus()).isEqualTo(ProfileShareStatus.EXPIRED);
-            assertThat(offer.getDecidedAt()).isEqualTo(now);
-            assertThat(offer.getInvalidationReason()).isEmpty();
+      assertThat(shareRepository.findById(expiredShareRequest.getId()).orElseThrow())
+          .satisfies(shareRequest -> {
+            assertThat(shareRequest.getStatus()).isEqualTo(ProfileShareStatus.EXPIRED);
+            assertThat(shareRequest.getDecidedAt()).isEqualTo(now);
+            assertThat(shareRequest.getInvalidationReason()).isEmpty();
           });
     } finally {
-      shareRepository.deleteById(expiredOffer.getId());
+      shareRepository.deleteById(expiredShareRequest.getId());
       authTestSupport.deleteIdentity(recipient);
-      authTestSupport.deleteIdentity(offerer);
+      authTestSupport.deleteIdentity(requester);
     }
   }
 

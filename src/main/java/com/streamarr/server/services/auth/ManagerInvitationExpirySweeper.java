@@ -28,11 +28,11 @@ public class ManagerInvitationExpirySweeper {
       fixedDelayString = "${auth.managers.expiry-sweep-interval:1m}")
   public void sweep() {
     SystemWork.runAsSystemActor(
-        () -> transactionTemplate.executeWithoutResult(_ -> expireLapsedInvitations()));
+        () -> transactionTemplate.executeWithoutResult(_ -> expirePendingInvitations()));
   }
 
-  private void expireLapsedInvitations() {
-    var expired = invitationLifecycle.expireLapsed(clock.instant());
+  private void expirePendingInvitations() {
+    var expired = invitationLifecycle.expirePending(clock.instant());
     if (expired > 0) {
       log.debug("Expired {} invitations to manage a Profile whose time ran out.", expired);
     }

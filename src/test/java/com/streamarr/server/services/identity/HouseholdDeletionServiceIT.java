@@ -22,7 +22,7 @@ import com.streamarr.server.repositories.streaming.SessionProgressRepository;
 import com.streamarr.server.services.auth.RefreshResult;
 import com.streamarr.server.services.auth.RefreshTokenService;
 import com.streamarr.server.services.identity.HouseholdDeletionService.DeleteLastAccountAndHouseholdPreservingPersonalProfileCommand;
-import com.streamarr.server.services.identity.HouseholdDeletionService.HouseholdDeletionPreflightDetails;
+import com.streamarr.server.services.identity.HouseholdDeletionService.HouseholdDeletionPreviewDetails;
 import com.streamarr.server.services.identity.HouseholdDeletionService.TransferLastAccountAndDeleteHouseholdCommand;
 import com.streamarr.server.services.mutation.Outcome;
 import com.streamarr.server.support.AuthTestSupport;
@@ -165,9 +165,9 @@ class HouseholdDeletionServiceIT extends AbstractIntegrationTest {
 
       assertThat(outcome)
           .isEqualTo(Outcome.rejected(new HouseholdDeletionRejections.NameConflict()));
-      assertThat(service.deletionPreflight(identity, source.household().getId()))
+      assertThat(service.deletionPreview(identity, source.household().getId()))
           .get()
-          .extracting(HouseholdDeletionPreflightDetails::accountCount)
+          .extracting(HouseholdDeletionPreviewDetails::accountCount)
           .isEqualTo(1);
       assertThat(administration.accountAdministration(identity, source.account().getId()))
           .get()
@@ -203,7 +203,7 @@ class HouseholdDeletionServiceIT extends AbstractIntegrationTest {
       corrected.setName("Unique " + source.profile().getId());
       profileRepository.saveAndFlush(corrected);
       assertThat(delete.get()).isEqualTo(Outcome.accepted(source.household().getId()));
-      assertThat(service.deletionPreflight(identity, source.household().getId())).isEmpty();
+      assertThat(service.deletionPreview(identity, source.household().getId())).isEmpty();
       assertThat(
               dsl.fetchCount(
                   SECURITY_AUDIT_EVENT,

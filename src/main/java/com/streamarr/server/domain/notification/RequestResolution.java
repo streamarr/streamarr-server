@@ -6,10 +6,11 @@ package com.streamarr.server.domain.notification;
  * resolved request counts as read, for every recipient at once.
  */
 public enum RequestResolution {
-  /** Someone with the authority accepted, rejected or declined the subject. */
+  /** Someone with the authority accepted or declined the subject. */
   DECIDED,
   /**
-   * The proposer canceled the subject, a newer proposal replaced it, or the server invalidated it.
+   * Someone canceled the share request or the invitation, a newer one replaced it, or the server
+   * withdrew it.
    */
   WITHDRAWN,
   /** The subject's expiry passed with no decision. */

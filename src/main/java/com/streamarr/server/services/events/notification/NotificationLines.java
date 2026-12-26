@@ -58,11 +58,11 @@ final class NotificationLines {
     };
   }
 
-  /** How an offer's answer reads; a Household declines an offer it rejects. */
+  /** How the answer to a share request reads. */
   static String answered(ProfileShareAnswer answer) {
     return switch (answer) {
       case ACCEPTED -> "accepted";
-      case REJECTED -> "declined";
+      case DECLINED -> "declined";
     };
   }
 
@@ -75,8 +75,8 @@ final class NotificationLines {
   }
 
   /**
-   * How the request about a subject resolved, after the words that name the subject: decided with
-   * the answer, which reads as decided while it is unknown, canceled, or expired.
+   * How the request about a subject resolved, after the words that name the subject: decided, with
+   * the answer when it is known, canceled, or expired.
    */
   static String resolved(String subject, RequestResolution resolution, Optional<String> answer) {
     return switch (resolution) {

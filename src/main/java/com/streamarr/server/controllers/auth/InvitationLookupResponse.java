@@ -21,7 +21,7 @@ public record InvitationLookupResponse(
     Instant expiresAt,
     List<String> remainingManagers,
     List<String> householdsLosingProfileAccess,
-    List<String> profileShareOfferTargets) {
+    List<String> householdsToRequestAgain) {
 
   public static InvitationLookupResponse from(InvitationPreview preview) {
     return InvitationLookupResponse.builder()
@@ -35,7 +35,7 @@ public record InvitationLookupResponse(
         .expiresAt(preview.expiresAt())
         .remainingManagers(preview.remainingManagers())
         .householdsLosingProfileAccess(preview.householdsLosingProfileAccess())
-        .profileShareOfferTargets(preview.profileShareOfferTargets())
+        .householdsToRequestAgain(preview.householdsToRequestAgain())
         .build();
   }
 }

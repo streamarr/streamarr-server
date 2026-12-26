@@ -96,7 +96,7 @@ public class ProfileManagerResolver {
             .inviteProfileManager(
                 authorizationService.currentIdentity(),
                 Ids.parseUuid(input.profileId()),
-                input.email())
+                input.recipientEmail())
             .map(issued ->
                 new IssuedManagerInvitation(invitationDetails(issued.invitation()), issued.code())),
         ManagerErrors::toInviteError,

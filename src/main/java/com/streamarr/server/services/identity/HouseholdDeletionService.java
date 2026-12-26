@@ -192,7 +192,8 @@ public class HouseholdDeletionService {
         request.householdId(), HOUSEHOLD_DELETED_REASON, now);
     accountInvitationRepository.invalidatePendingByHouseholdId(
         request.householdId(), HOUSEHOLD_DELETED_REASON, now);
-    // Read after any wait above, so an offer whose time ran out meanwhile is stored as expired.
+    // Read after any wait above, so a share request whose time ran out meanwhile is stored as
+    // expired.
     shareLifecycle.invalidatePendingByHouseholdId(
         request.householdId(), HOUSEHOLD_DELETED_REASON, clock.instant());
     endHostedVisits(request.householdId(), now);
@@ -255,7 +256,7 @@ public class HouseholdDeletionService {
   }
 
   /** What deletion will do, for whoever may view the Household's administration. */
-  public Optional<HouseholdDeletionPreflightDetails> deletionPreflight(
+  public Optional<HouseholdDeletionPreviewDetails> deletionPreview(
       AuthenticatedIdentity identity, UUID householdId) {
     if (!mayViewHousehold(identity, householdId)
         || householdRepository.findById(householdId).isEmpty()) {
@@ -274,8 +275,7 @@ public class HouseholdDeletionService {
             .filter(share -> !share.isStructural())
             .count();
     return Optional.of(
-        new HouseholdDeletionPreflightDetails(
-            residents.size(), doomedProfiles, (int) hostedVisits));
+        new HouseholdDeletionPreviewDetails(residents.size(), doomedProfiles, (int) hostedVisits));
   }
 
   /** A page of the security audit, newest first; only ServerAdmin reads it (whole-surface gate). */
@@ -488,6 +488,6 @@ public class HouseholdDeletionService {
 
   public record DoomedProfileDetails(UUID id, String name) {}
 
-  public record HouseholdDeletionPreflightDetails(
-      int accountCount, List<DoomedProfileDetails> unlinkedProfiles, int hostedVisitCount) {}
+  public record HouseholdDeletionPreviewDetails(
+      int accountCount, List<DoomedProfileDetails> unlinkedProfiles, int visitingProfileCount) {}
 }

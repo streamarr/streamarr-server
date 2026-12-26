@@ -10,7 +10,7 @@ import com.streamarr.server.domain.notification.RequestResolution;
 import com.streamarr.server.domain.notification.SubjectReference;
 import com.streamarr.server.repositories.auth.UserAccountRepository;
 import com.streamarr.server.services.events.notification.ProfileShareAnswer;
-import com.streamarr.server.services.events.notification.ProfileShareOfferedSnapshot;
+import com.streamarr.server.services.events.notification.ProfileShareRequestedSnapshot;
 import com.streamarr.server.services.events.notification.ResolveRequestsEvent;
 import com.streamarr.server.services.events.notification.SharingNotificationKinds;
 import com.streamarr.server.services.events.notification.TellNotificationEvent;
@@ -54,7 +54,7 @@ class NotificationRetentionSweeperIT extends AbstractIntegrationTest {
   private static final Instant NOW = Instant.now().truncatedTo(ChronoUnit.MICROS);
   private static final Instant PAST_THE_PERIOD = NOW.minus(Duration.ofDays(91));
   private static final Instant WITHIN_THE_PERIOD = NOW.minus(Duration.ofDays(89));
-  private static final Duration OFFER_TIME = Duration.ofDays(7);
+  private static final Duration SHARE_REQUEST_TIME = Duration.ofDays(7);
 
   @Autowired private NotificationRetentionSweeper sweeper;
   @Autowired private ServerSettingsService serverSettingsService;
@@ -96,10 +96,10 @@ class NotificationRetentionSweeperIT extends AbstractIntegrationTest {
     tell(answered(share, PAST_THE_PERIOD).recipients(Set.of(sam, kai)).build());
     markRead(sam);
     var decided = aShare();
-    tell(offered(decided, PAST_THE_PERIOD).build());
+    tell(requested(decided, PAST_THE_PERIOD).build());
     publish(decided(decided, PAST_THE_PERIOD.plus(Duration.ofDays(1))));
     var withdrawn = aShare();
-    tell(offered(withdrawn, PAST_THE_PERIOD).build());
+    tell(requested(withdrawn, PAST_THE_PERIOD).build());
     publish(withdrawn(withdrawn, PAST_THE_PERIOD.plus(Duration.ofDays(1))));
 
     sweeper.sweep();
@@ -114,7 +114,7 @@ class NotificationRetentionSweeperIT extends AbstractIntegrationTest {
           + " than the retention period")
   void
       shouldDeleteARequestThatReadsAsExpiredFromItsExpiryWhenItsLatestEventIsOlderThanTheRetentionPeriod() {
-    tell(offered(aShare(), PAST_THE_PERIOD).build());
+    tell(requested(aShare(), PAST_THE_PERIOD).build());
 
     sweeper.sweep();
 
@@ -131,14 +131,14 @@ class NotificationRetentionSweeperIT extends AbstractIntegrationTest {
     tell(answered(news, NOW.minus(Duration.ofDays(365))).build());
     var waiting = aShare();
     tell(
-        offered(waiting, PAST_THE_PERIOD)
-            .subjectExpiresAt(Optional.of(NOW.plus(OFFER_TIME)))
+        requested(waiting, PAST_THE_PERIOD)
+            .subjectExpiresAt(Optional.of(NOW.plus(SHARE_REQUEST_TIME)))
             .build());
     var readWaiting = aShare();
     tell(
-        offered(readWaiting, PAST_THE_PERIOD)
+        requested(readWaiting, PAST_THE_PERIOD)
             .recipients(Set.of(kai))
-            .subjectExpiresAt(Optional.of(NOW.plus(OFFER_TIME)))
+            .subjectExpiresAt(Optional.of(NOW.plus(SHARE_REQUEST_TIME)))
             .build());
     markRead(kai);
 
@@ -170,18 +170,18 @@ class NotificationRetentionSweeperIT extends AbstractIntegrationTest {
           + " retention period")
   void shouldKeepADisabledAccountsWaitingRequestWhenItsLatestEventIsOlderThanTheRetentionPeriod() {
     var theo = track(authTestSupport.createIdentity());
-    var offer = aShare();
+    var shareRequest = aShare();
     tell(
-        offered(offer, PAST_THE_PERIOD)
+        requested(shareRequest, PAST_THE_PERIOD)
             .recipients(Set.of(accountOf(theo)))
-            .subjectExpiresAt(Optional.of(NOW.plus(OFFER_TIME)))
+            .subjectExpiresAt(Optional.of(NOW.plus(SHARE_REQUEST_TIME)))
             .build());
     transactionTemplate.executeWithoutResult(
         _ -> assertThat(userAccountRepository.tryDisable(theo.account().getId())).isTrue());
 
     sweeper.sweep();
 
-    assertThat(rows.of(accountOf(theo))).extracting(Row::subject).containsExactly(offer);
+    assertThat(rows.of(accountOf(theo))).extracting(Row::subject).containsExactly(shareRequest);
   }
 
   @Test
@@ -191,10 +191,10 @@ class NotificationRetentionSweeperIT extends AbstractIntegrationTest {
     tell(answered(news, WITHIN_THE_PERIOD).build());
     markRead(sam);
     var decided = aShare();
-    tell(offered(decided, WITHIN_THE_PERIOD).build());
+    tell(requested(decided, WITHIN_THE_PERIOD).build());
     publish(decided(decided, WITHIN_THE_PERIOD.plus(Duration.ofDays(1))));
     var expired = aShare();
-    tell(offered(expired, WITHIN_THE_PERIOD).build());
+    tell(requested(expired, WITHIN_THE_PERIOD).build());
 
     sweeper.sweep();
 
@@ -271,32 +271,35 @@ class NotificationRetentionSweeperIT extends AbstractIntegrationTest {
         .at(at);
   }
 
-  /** A request about the offer, told to Sam at the instant, which waits for a week from then. */
-  private TellNotificationEvent.TellNotificationEventBuilder offered(
-      SubjectReference offer, Instant at) {
+  /**
+   * A Notification request about the share request, told to Sam at the instant, which waits for a
+   * week from then.
+   */
+  private TellNotificationEvent.TellNotificationEventBuilder requested(
+      SubjectReference shareRequest, Instant at) {
     return TellNotificationEvent.builder()
-        .kind(SharingNotificationKinds.PROFILE_SHARE_OFFERED)
-        .subject(offer)
+        .kind(SharingNotificationKinds.PROFILE_SHARE_REQUESTED)
+        .subject(shareRequest)
         .recipients(Set.of(sam))
-        .snapshot(new ProfileShareOfferedSnapshot("Ollie", Optional.empty()))
+        .snapshot(new ProfileShareRequestedSnapshot("Ollie", Optional.empty()))
         .at(at)
-        .subjectExpiresAt(Optional.of(at.plus(OFFER_TIME)));
+        .subjectExpiresAt(Optional.of(at.plus(SHARE_REQUEST_TIME)));
   }
 
-  private static ResolveRequestsEvent decided(SubjectReference offer, Instant at) {
+  private static ResolveRequestsEvent decided(SubjectReference shareRequest, Instant at) {
     return ResolveRequestsEvent.builder()
-        .kind(SharingNotificationKinds.PROFILE_SHARE_OFFERED)
-        .subject(offer)
+        .kind(SharingNotificationKinds.PROFILE_SHARE_REQUESTED)
+        .subject(shareRequest)
         .resolution(RequestResolution.DECIDED)
         .answer(Optional.of(ProfileShareAnswer.ACCEPTED))
         .at(at)
         .build();
   }
 
-  private static ResolveRequestsEvent withdrawn(SubjectReference offer, Instant at) {
+  private static ResolveRequestsEvent withdrawn(SubjectReference shareRequest, Instant at) {
     return ResolveRequestsEvent.builder()
-        .kind(SharingNotificationKinds.PROFILE_SHARE_OFFERED)
-        .subject(offer)
+        .kind(SharingNotificationKinds.PROFILE_SHARE_REQUESTED)
+        .subject(shareRequest)
         .resolution(RequestResolution.WITHDRAWN)
         .at(at)
         .build();

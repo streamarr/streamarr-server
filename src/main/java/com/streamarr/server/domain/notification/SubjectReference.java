@@ -10,7 +10,7 @@ import lombok.NonNull;
  */
 public record SubjectReference(@NonNull String type, @NonNull UUID id) {
 
-  /** One Profile share, from the pending offer to the ended share. */
+  /** One Profile share, from the pending share request to the ended share. */
   public static final String PROFILE_SHARE_TYPE = "PROFILE_SHARE";
 
   /** One Profile. */

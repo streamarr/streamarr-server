@@ -24,8 +24,8 @@ public final class CredentialRejections {
           LinkProfileNotFound,
           ProfileAlreadyLinked,
           ProfileNotInHousehold,
-          ReofferHouseholdNotFound,
-          ReofferHouseholdNotShared {}
+          HouseholdToRequestAgainNotFound,
+          HouseholdToRequestAgainNotShared {}
 
   public sealed interface Cancel permits InvitationNotPending {}
 
@@ -71,10 +71,10 @@ public final class CredentialRejections {
   /** LINK joins the recipient to the Profile's own Household. */
   public record ProfileNotInHousehold() implements Issue {}
 
-  public record ReofferHouseholdNotFound() implements Issue {}
+  public record HouseholdToRequestAgainNotFound() implements Issue {}
 
-  /** Only a Household the Profile actively visits today can be offered it afresh. */
-  public record ReofferHouseholdNotShared() implements Issue {}
+  /** Only a Household that the Profile is shared with now can get a new share request. */
+  public record HouseholdToRequestAgainNotShared() implements Issue {}
 
   public record InvitationNotPending() implements Cancel {}
 

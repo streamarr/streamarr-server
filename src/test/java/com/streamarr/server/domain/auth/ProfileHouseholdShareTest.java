@@ -20,22 +20,22 @@ class ProfileHouseholdShareTest {
   }
 
   @Test
-  @DisplayName("Should project a stale pending offer as expired when read after its expiry")
-  void shouldProjectStalePendingOfferAsExpiredWhenReadAfterItsExpiry() {
+  @DisplayName("Should project a stale pending share request as expired when read after its expiry")
+  void shouldProjectStalePendingShareRequestAsExpiredWhenReadAfterItsExpiry() {
     var now = Instant.parse("2026-08-27T12:00:00Z");
-    var offer =
+    var shareRequest =
         ProfileHouseholdShare.builder()
             .status(ProfileShareStatus.PENDING)
             .expiresAt(now.minusSeconds(1))
             .build();
 
-    assertThat(offer.statusAt(now)).isEqualTo(ProfileShareStatus.EXPIRED);
-    assertThat(offer.statusAt(now.minusSeconds(2))).isEqualTo(ProfileShareStatus.PENDING);
+    assertThat(shareRequest.statusAt(now)).isEqualTo(ProfileShareStatus.EXPIRED);
+    assertThat(shareRequest.statusAt(now.minusSeconds(2))).isEqualTo(ProfileShareStatus.PENDING);
   }
 
   @Test
-  @DisplayName("Should keep the stored status when the share is not a pending offer")
-  void shouldKeepStoredStatusWhenShareIsNotPendingOffer() {
+  @DisplayName("Should keep the stored status when the share is not a pending share request")
+  void shouldKeepStoredStatusWhenShareIsNotPendingShareRequest() {
     var now = Instant.parse("2026-08-27T12:00:00Z");
     var active =
         ProfileHouseholdShare.builder()

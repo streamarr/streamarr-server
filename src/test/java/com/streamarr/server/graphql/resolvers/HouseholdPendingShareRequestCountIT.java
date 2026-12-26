@@ -36,24 +36,24 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 
 /**
- * The number of offers that wait for a Household's answer, which Household settings shows its
- * HouseholdAdmins, counted from the offers the Household's shares list.
+ * The number of share requests that wait for a Household's answer, which Household settings shows
+ * its HouseholdAdmins, counted from the share requests the Household's shares list.
  */
 @Tag("IntegrationTest")
-@DisplayName("Household Pending Offer Count Integration Tests")
-class HouseholdPendingOfferCountIT extends AbstractIntegrationTest {
+@DisplayName("Household Pending Share Request Count Integration Tests")
+class HouseholdPendingShareRequestCountIT extends AbstractIntegrationTest {
 
   private static final String HOUSEHOLD_ADMINISTRATION =
       """
-      query { householdAdministration(householdId: "%s") { id pendingOfferCount } }
+      query { householdAdministration(householdId: "%s") { id pendingShareRequestCount } }
       """;
 
   private static final String HOUSEHOLDS =
       """
-      query { households(first: 500) { edges { node { id pendingOfferCount } } } }
+      query { households(first: 500) { edges { node { id pendingShareRequestCount } } } }
       """;
 
-  private static final String PENDING_OFFERS =
+  private static final String PENDING_SHARE_REQUESTS =
       """
       query { householdShares(householdId: "%s", statuses: [PENDING]) { edges { node { id } } } }
       """;
@@ -84,98 +84,112 @@ class HouseholdPendingOfferCountIT extends AbstractIntegrationTest {
   }
 
   @Test
-  @DisplayName("Should count the offers that wait when a HouseholdAdmin reads its Household")
-  void shouldCountOffersThatWaitWhenHouseholdAdminReadsItsHousehold() throws Exception {
-    offer(cabin, cast.profileManagedBy(cabin, ProfileFixture.defaultProfileBuilder()), smith);
-    offer(cabin, cabin.profile(), smith);
+  @DisplayName(
+      "Should count the share requests that wait when a HouseholdAdmin reads its Household")
+  void shouldCountShareRequestsThatWaitWhenHouseholdAdminReadsItsHousehold() throws Exception {
+    requestShare(
+        cabin, cast.profileManagedBy(cabin, ProfileFixture.defaultProfileBuilder()), smith);
+    requestShare(cabin, cabin.profile(), smith);
     var member = authTestSupport.createHouseholdMemberIdentity(smith);
     var ownProfile =
         cast.unavailableProfileManagedBy(member, ProfileFixture.defaultProfileBuilder());
-    offer(member, ownProfile, smith);
+    requestShare(member, ownProfile, smith);
     var lodge = track(authTestSupport.createIdentity());
-    offer(cabin, cast.profileManagedBy(cabin, ProfileFixture.kidProfileBuilder()), lodge);
+    requestShare(cabin, cast.profileManagedBy(cabin, ProfileFixture.kidProfileBuilder()), lodge);
 
-    assertThat(pendingOfferCount(smith, smith)).isEqualTo(3);
-    assertThat(pendingOffers(authTestSupport.accountBearer(smith), smith)).hasSize(3);
+    assertThat(pendingShareRequestCount(smith, smith)).isEqualTo(3);
+    assertThat(pendingShareRequests(authTestSupport.accountBearer(smith), smith)).hasSize(3);
   }
 
   @ParameterizedTest(name = "{0}")
   @EnumSource(
       value = ProfileShareStatus.class,
-      names = {"ACTIVE", "REJECTED", "CANCELED", "ENDED"})
-  @DisplayName("Should not count a share when the offer has been answered")
-  void shouldNotCountShareWhenOfferHasBeenAnswered(ProfileShareStatus status) throws Exception {
-    offer(cabin, cast.profileManagedBy(cabin, ProfileFixture.defaultProfileBuilder()), smith);
+      names = {"ACTIVE", "DECLINED", "CANCELED", "ENDED"})
+  @DisplayName("Should not count a share request when it was accepted, declined or canceled")
+  void shouldNotCountShareRequestWhenItWasAcceptedDeclinedOrCanceled(ProfileShareStatus status)
+      throws Exception {
+    requestShare(
+        cabin, cast.profileManagedBy(cabin, ProfileFixture.defaultProfileBuilder()), smith);
     var answered =
-        offer(cabin, cast.profileManagedBy(cabin, ProfileFixture.defaultProfileBuilder()), smith);
+        requestShare(
+            cabin, cast.profileManagedBy(cabin, ProfileFixture.defaultProfileBuilder()), smith);
 
     for (var answer : answersReaching(status)) {
       perform(answer.by(), answer.mutation(), "{shareId: \"%s\"}".formatted(answered));
     }
 
-    assertThat(pendingOfferCount(smith, smith)).isEqualTo(1);
-    assertThat(pendingOffers(authTestSupport.accountBearer(smith), smith)).hasSize(1);
+    assertThat(pendingShareRequestCount(smith, smith)).isEqualTo(1);
+    assertThat(pendingShareRequests(authTestSupport.accountBearer(smith), smith)).hasSize(1);
   }
 
   @Test
-  @DisplayName("Should not count an offer when the server withdraws it")
-  void shouldNotCountOfferWhenServerWithdrawsIt() throws Exception {
-    offer(cabin, cast.profileManagedBy(cabin, ProfileFixture.defaultProfileBuilder()), smith);
+  @DisplayName("Should not count a share request when the server withdraws it")
+  void shouldNotCountShareRequestWhenServerWithdrawsIt() throws Exception {
+    requestShare(
+        cabin, cast.profileManagedBy(cabin, ProfileFixture.defaultProfileBuilder()), smith);
     var withdrawn =
-        offer(cabin, cast.profileManagedBy(cabin, ProfileFixture.defaultProfileBuilder()), smith);
+        requestShare(
+            cabin, cast.profileManagedBy(cabin, ProfileFixture.defaultProfileBuilder()), smith);
 
     transactionTemplate.executeWithoutResult(_ ->
         shareLifecycle.tryInvalidatePending(
             UUID.fromString(withdrawn),
-            ProfileShareLifecycle.OFFERER_NO_LONGER_AUTHORIZED,
+            ProfileShareLifecycle.REQUESTER_NO_LONGER_AUTHORIZED,
             Instant.now()));
 
-    assertThat(pendingOfferCount(smith, smith)).isEqualTo(1);
+    assertThat(pendingShareRequestCount(smith, smith)).isEqualTo(1);
   }
 
   @Test
   @DisplayName(
-      "Should not count an offer when its expiry has passed, before the sweep stores it and after")
-  void shouldNotCountOfferWhenItsExpiryHasPassed() throws Exception {
-    offer(cabin, cast.profileManagedBy(cabin, ProfileFixture.defaultProfileBuilder()), smith);
+      "Should not count a share request when its expiry has passed, before the sweep stores it and"
+          + " after")
+  void shouldNotCountShareRequestWhenItsExpiryHasPassed() throws Exception {
+    requestShare(
+        cabin, cast.profileManagedBy(cabin, ProfileFixture.defaultProfileBuilder()), smith);
     var lapsed =
-        offer(cabin, cast.profileManagedBy(cabin, ProfileFixture.defaultProfileBuilder()), smith);
+        requestShare(
+            cabin, cast.profileManagedBy(cabin, ProfileFixture.defaultProfileBuilder()), smith);
 
     lapse(UUID.fromString(lapsed));
 
-    assertThat(pendingOfferCount(smith, smith)).isEqualTo(1);
-    assertThat(pendingOffers(authTestSupport.accountBearer(smith), smith)).hasSize(1);
+    assertThat(pendingShareRequestCount(smith, smith)).isEqualTo(1);
+    assertThat(pendingShareRequests(authTestSupport.accountBearer(smith), smith)).hasSize(1);
 
-    transactionTemplate.executeWithoutResult(_ -> shareLifecycle.expireLapsedOffers(Instant.now()));
+    transactionTemplate.executeWithoutResult(
+        _ -> shareLifecycle.expirePendingShareRequests(Instant.now()));
 
-    assertThat(pendingOfferCount(smith, smith)).isEqualTo(1);
+    assertThat(pendingShareRequestCount(smith, smith)).isEqualTo(1);
   }
 
   @Test
   @DisplayName(
-      "Should count the offers made before its promotion when an Account becomes a"
+      "Should count the share requests sent before its promotion when an Account becomes a"
           + " HouseholdAdmin")
-  void shouldCountOffersMadeBeforePromotionWhenAccountBecomesHouseholdAdmin() throws Exception {
+  void shouldCountShareRequestsSentBeforePromotionWhenAccountBecomesHouseholdAdmin()
+      throws Exception {
     var member = authTestSupport.createHouseholdMemberIdentity(smith);
-    offer(cabin, cast.profileManagedBy(cabin, ProfileFixture.defaultProfileBuilder()), smith);
-    offer(cabin, cabin.profile(), smith);
+    requestShare(
+        cabin, cast.profileManagedBy(cabin, ProfileFixture.defaultProfileBuilder()), smith);
+    requestShare(cabin, cabin.profile(), smith);
     var serverAdmin = track(authTestSupport.createAdminIdentity());
 
     perform(serverAdmin, "grantHouseholdAdmin", accountInput(member));
 
-    assertThat(pendingOfferCount(asItIsNow(member), smith)).isEqualTo(2);
+    assertThat(pendingShareRequestCount(asItIsNow(member), smith)).isEqualTo(2);
   }
 
   @Test
-  @DisplayName("Should count any Household's offers when a ServerAdmin reads it")
-  void shouldCountAnyHouseholdsOffersWhenServerAdminReadsIt() throws Exception {
+  @DisplayName("Should count any Household's share requests when a ServerAdmin reads it")
+  void shouldCountAnyHouseholdsShareRequestsWhenServerAdminReadsIt() throws Exception {
     var serverAdmin = track(authTestSupport.createAdminIdentity());
-    offer(cabin, cast.profileManagedBy(cabin, ProfileFixture.defaultProfileBuilder()), smith);
-    offer(cabin, cabin.profile(), smith);
-    offer(smith, smith.profile(), cabin);
+    requestShare(
+        cabin, cast.profileManagedBy(cabin, ProfileFixture.defaultProfileBuilder()), smith);
+    requestShare(cabin, cabin.profile(), smith);
+    requestShare(smith, smith.profile(), cabin);
 
-    assertThat(pendingOfferCount(serverAdmin, smith)).isEqualTo(2);
-    assertThat(pendingOfferCounts(serverAdmin))
+    assertThat(pendingShareRequestCount(serverAdmin, smith)).isEqualTo(2);
+    assertThat(pendingShareRequestCounts(serverAdmin))
         .containsEntry(idOf(smith), 2)
         .containsEntry(idOf(cabin), 1)
         .containsEntry(idOf(serverAdmin), 0);
@@ -188,30 +202,33 @@ class HouseholdPendingOfferCountIT extends AbstractIntegrationTest {
   void shouldCountEveryHouseholdOfPageInSameNumberOfStatementsWhenServerAdminListsMore()
       throws Exception {
     var serverAdmin = track(authTestSupport.createAdminIdentity());
-    offer(cabin, cabin.profile(), smith);
-    offer(smith, smith.profile(), cabin);
+    requestShare(cabin, cabin.profile(), smith);
+    requestShare(smith, smith.profile(), cabin);
     // The first request fills caches that later requests skip.
-    pendingOfferCounts(serverAdmin);
-    var forTwoWithOffers = statementCount.statementsWhile(() -> pendingOfferCounts(serverAdmin));
+    pendingShareRequestCounts(serverAdmin);
+    var forTwoWithShareRequests =
+        statementCount.statementsWhile(() -> pendingShareRequestCounts(serverAdmin));
 
     var lodge = track(authTestSupport.createIdentity());
     var barn = track(authTestSupport.createIdentity());
-    offer(lodge, lodge.profile(), barn);
-    offer(barn, barn.profile(), lodge);
-    offer(cabin, cast.profileManagedBy(cabin, ProfileFixture.defaultProfileBuilder()), barn);
+    requestShare(lodge, lodge.profile(), barn);
+    requestShare(barn, barn.profile(), lodge);
+    requestShare(cabin, cast.profileManagedBy(cabin, ProfileFixture.defaultProfileBuilder()), barn);
 
-    assertThat(pendingOfferCounts(serverAdmin))
+    assertThat(pendingShareRequestCounts(serverAdmin))
         .containsEntry(idOf(lodge), 1)
         .containsEntry(idOf(barn), 2);
-    assertThat(statementCount.statementsWhile(() -> pendingOfferCounts(serverAdmin)))
-        .isEqualTo(forTwoWithOffers);
+    assertThat(statementCount.statementsWhile(() -> pendingShareRequestCounts(serverAdmin)))
+        .isEqualTo(forTwoWithShareRequests);
   }
 
   @ParameterizedTest(name = "{0}")
   @EnumSource(Outsider.class)
-  @DisplayName("Should give no count when the reader may not list the Household's offers")
-  void shouldGiveNoCountWhenReaderMayNotListHouseholdsOffers(Outsider outsider) throws Exception {
-    offer(cabin, cast.profileManagedBy(cabin, ProfileFixture.defaultProfileBuilder()), smith);
+  @DisplayName("Should give no count when the reader may not list the Household's share requests")
+  void shouldGiveNoCountWhenReaderMayNotListHouseholdsShareRequests(Outsider outsider)
+      throws Exception {
+    requestShare(
+        cabin, cast.profileManagedBy(cabin, ProfileFixture.defaultProfileBuilder()), smith);
     var bearer = bearerOf(outsider);
 
     var household =
@@ -219,13 +236,13 @@ class HouseholdPendingOfferCountIT extends AbstractIntegrationTest {
             .path("householdAdministration");
 
     assertThat(household.isNull()).isTrue();
-    assertThat(pendingOffers(bearer, smith)).isEmpty();
+    assertThat(pendingShareRequests(bearer, smith)).isEmpty();
   }
 
-  /** A reader of Smith's Household that may not list the offers into it. */
+  /** A reader of Smith's Household that may not list the share requests to it. */
   enum Outsider {
     MEMBER_OF_THE_HOUSEHOLD,
-    MANAGER_THAT_OFFERED,
+    MANAGER_THAT_REQUESTED,
     ADMIN_OF_ANOTHER_HOUSEHOLD,
     DEMOTED_ADMIN,
     DEVICE_BOUND_SESSION,
@@ -236,7 +253,7 @@ class HouseholdPendingOfferCountIT extends AbstractIntegrationTest {
     return switch (outsider) {
       case MEMBER_OF_THE_HOUSEHOLD ->
           authTestSupport.accountBearer(authTestSupport.createHouseholdMemberIdentity(smith));
-      case MANAGER_THAT_OFFERED -> authTestSupport.accountBearer(cabin);
+      case MANAGER_THAT_REQUESTED -> authTestSupport.accountBearer(cabin);
       case ADMIN_OF_ANOTHER_HOUSEHOLD ->
           authTestSupport.accountBearer(track(authTestSupport.createIdentity()));
       case DEMOTED_ADMIN -> authTestSupport.accountBearer(demoted(cast.secondAdminOf(smith)));
@@ -255,34 +272,37 @@ class HouseholdPendingOfferCountIT extends AbstractIntegrationTest {
     return asItIsNow(admin);
   }
 
-  /** Who sends which mutation, in order, to take a pending offer to the status. */
+  /** Who sends which mutation, in order, to take a pending share request to the status. */
   private List<Answer> answersReaching(ProfileShareStatus status) {
     return switch (status) {
       case ACTIVE -> List.of(new Answer(smith, "acceptProfileShare"));
-      case REJECTED -> List.of(new Answer(smith, "rejectProfileShare"));
+      case DECLINED -> List.of(new Answer(smith, "declineProfileShare"));
       case CANCELED -> List.of(new Answer(cabin, "cancelProfileShare"));
       case ENDED ->
           List.of(new Answer(smith, "acceptProfileShare"), new Answer(smith, "endProfileShare"));
       case PENDING, EXPIRED, INVALIDATED ->
-          throw new IllegalArgumentException("No answer takes an offer to " + status);
+          throw new IllegalArgumentException("No answer takes a share request to " + status);
     };
   }
 
   private record Answer(TestIdentity by, String mutation) {}
 
-  private int pendingOfferCount(TestIdentity reader, TestIdentity of) throws Exception {
+  private int pendingShareRequestCount(TestIdentity reader, TestIdentity of) throws Exception {
     var count =
         data(
                 authTestSupport.accountBearer(reader),
                 HOUSEHOLD_ADMINISTRATION.formatted(of.household().getId()))
             .path("householdAdministration")
-            .path("pendingOfferCount");
-    assertThat(count.isInt()).as("a count of %s's offers", of.household().getName()).isTrue();
+            .path("pendingShareRequestCount");
+    assertThat(count.isInt())
+        .as("a count of %s's share requests", of.household().getName())
+        .isTrue();
     return count.asInt();
   }
 
   /** Each Household's count, by its id, as a ServerAdmin's list of Households reads them. */
-  private Map<String, Integer> pendingOfferCounts(TestIdentity serverAdmin) throws Exception {
+  private Map<String, Integer> pendingShareRequestCounts(TestIdentity serverAdmin)
+      throws Exception {
     var counts = new HashMap<String, Integer>();
     data(authTestSupport.accountBearer(serverAdmin), HOUSEHOLDS)
         .path("households")
@@ -290,40 +310,41 @@ class HouseholdPendingOfferCountIT extends AbstractIntegrationTest {
         .forEach(edge ->
             counts.put(
                 edge.path("node").path("id").asString(),
-                edge.path("node").path("pendingOfferCount").asInt()));
+                edge.path("node").path("pendingShareRequestCount").asInt()));
     return counts;
   }
 
-  private List<String> pendingOffers(String bearer, TestIdentity into) throws Exception {
+  private List<String> pendingShareRequests(String bearer, TestIdentity into) throws Exception {
     var ids = new ArrayList<String>();
-    data(bearer, PENDING_OFFERS.formatted(into.household().getId()))
+    data(bearer, PENDING_SHARE_REQUESTS.formatted(into.household().getId()))
         .path("householdShares")
         .path("edges")
         .forEach(edge -> ids.add(edge.path("node").path("id").asString()));
     return ids;
   }
 
-  private String offer(TestIdentity offerer, Profile profile, TestIdentity into) throws Exception {
+  private String requestShare(TestIdentity requester, Profile profile, TestIdentity into)
+      throws Exception {
     var body =
         mockMvc
             .perform(
                 graphqlRequest(
-                    authTestSupport.accountBearer(offerer),
+                    authTestSupport.accountBearer(requester),
                     """
-                    mutation { offerProfileShare(input: {profileId: "%s", shareCode: "%s"}) {
+                    mutation { requestProfileShare(input: {profileId: "%s", shareCode: "%s"}) {
                       share { id status } userErrors { __typename } } }
                     """
                         .formatted(profile.getId(), authTestSupport.shareCodeFor(into))))
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.errors").doesNotExist())
-            .andExpect(jsonPath("$.data.offerProfileShare.share.status").value("PENDING"))
+            .andExpect(jsonPath("$.data.requestProfileShare.share.status").value("PENDING"))
             .andReturn()
             .getResponse()
             .getContentAsString();
     return objectMapper
         .readTree(body)
         .path("data")
-        .path("offerProfileShare")
+        .path("requestProfileShare")
         .path("share")
         .path("id")
         .asString();
@@ -358,12 +379,12 @@ class HouseholdPendingOfferCountIT extends AbstractIntegrationTest {
     return objectMapper.readTree(body).path("data");
   }
 
-  // An offer past its expiry reads as EXPIRED before the sweep stores it.
+  // A share request past its expiry reads as EXPIRED before the sweep stores it.
   private void lapse(UUID shareId) {
     transactionTemplate.executeWithoutResult(_ -> {
-      var offer = shareRepository.findById(shareId).orElseThrow();
-      offer.setExpiresAt(Instant.now().minusSeconds(1));
-      shareRepository.saveAndFlush(offer);
+      var shareRequest = shareRepository.findById(shareId).orElseThrow();
+      shareRequest.setExpiresAt(Instant.now().minusSeconds(1));
+      shareRepository.saveAndFlush(shareRequest);
     });
   }
 

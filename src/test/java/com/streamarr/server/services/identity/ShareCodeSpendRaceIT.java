@@ -36,15 +36,15 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.annotation.DirtiesContext;
 
 /**
- * Of two offers that present one code, exactly one is made, and an offer that waits for the code
- * until it expires is refused (ADR 0024 §Share codes). Each race is held at the code's row: the
- * offers present the code, wait to spend it, and are released together.
+ * Of two share requests that present one code, exactly one is sent, and a share request that waits
+ * for the code until it expires is refused (ADR 0024 §Share codes). Each race is held at the code's
+ * row: the share requests present the code, wait to spend it, and are released together.
  */
 @Tag("IntegrationTest")
 @DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_CLASS)
-@DisplayName("Share Code Offer Race Integration Tests")
+@DisplayName("Share Code Spend Race Integration Tests")
 @Import(ControlledClockConfiguration.class)
-class ShareCodeOfferRaceIT extends AbstractIntegrationTest {
+class ShareCodeSpendRaceIT extends AbstractIntegrationTest {
 
   private static final String WAITING_TO_SPEND = "%share_code%";
 
@@ -72,24 +72,26 @@ class ShareCodeOfferRaceIT extends AbstractIntegrationTest {
   }
 
   @Test
-  @DisplayName("Should make exactly one offer when two offers present one code at the same time")
-  void shouldMakeExactlyOneOfferWhenTwoOffersPresentOneCodeAtTheSameTime() throws Exception {
+  @DisplayName("Should send exactly one share request when two present one code at the same time")
+  void shouldSendExactlyOneShareRequestWhenTwoPresentOneCodeAtTheSameTime() throws Exception {
     var first = track(authTestSupport.createIdentity());
     var second = track(authTestSupport.createIdentity());
     var code = authTestSupport.shareCodeFor(host);
 
-    List<Outcome<ProfileHouseholdShare, ShareRejections.Offer>> outcomes;
+    List<Outcome<ProfileHouseholdShare, ShareRejections.Request>> outcomes;
     try (var executor = TestFixtureWork.newExecutorRunningAsTestFixtureActor();
         var codeLock = lockRow(codeRow(code))) {
-      var firstOffer = executor.submit(() -> offerOwnProfile(first, code));
-      var secondOffer = executor.submit(() -> offerOwnProfile(second, code));
+      var firstShareRequest = executor.submit(() -> requestShareOfOwnProfile(first, code));
+      var secondShareRequest = executor.submit(() -> requestShareOfOwnProfile(second, code));
       await()
           .atMost(Duration.ofSeconds(10))
           .until(() -> waitersBehind(jdbcTemplate, codeLock.backendPid(), WAITING_TO_SPEND) == 2);
 
       codeLock.release();
       outcomes =
-          List.of(firstOffer.get(10, TimeUnit.SECONDS), secondOffer.get(10, TimeUnit.SECONDS));
+          List.of(
+              firstShareRequest.get(10, TimeUnit.SECONDS),
+              secondShareRequest.get(10, TimeUnit.SECONDS));
     }
 
     assertThat(outcomes).filteredOn(Outcome.Accepted.class::isInstance).hasSize(1);
@@ -106,38 +108,41 @@ class ShareCodeOfferRaceIT extends AbstractIntegrationTest {
   }
 
   @Test
-  @DisplayName("Should refuse an offer when its share code expires while the offer waits for it")
-  void shouldRefuseOfferWhenItsShareCodeExpiresWhileTheOfferWaitsForIt() throws Exception {
-    var offerer = track(authTestSupport.createIdentity());
+  @DisplayName(
+      "Should refuse a share request when its share code expires while the share request waits for"
+          + " it")
+  void shouldRefuseShareRequestWhenItsShareCodeExpiresWhileTheShareRequestWaitsForIt()
+      throws Exception {
+    var requester = track(authTestSupport.createIdentity());
     var code = authTestSupport.shareCodeFor(host);
     var expiresAt = stored(code).getExpiresAt();
 
-    Outcome<ProfileHouseholdShare, ShareRejections.Offer> outcome;
+    Outcome<ProfileHouseholdShare, ShareRejections.Request> outcome;
     try (var executor = TestFixtureWork.newExecutorRunningAsTestFixtureActor();
         var codeLock = lockRow(codeRow(code))) {
-      var offer = executor.submit(() -> offerOwnProfile(offerer, code));
+      var shareRequest = executor.submit(() -> requestShareOfOwnProfile(requester, code));
       await()
           .atMost(Duration.ofSeconds(10))
           .until(() -> waitersBehind(jdbcTemplate, codeLock.backendPid(), WAITING_TO_SPEND) == 1);
 
       clock.advance(Duration.between(clock.instant(), expiresAt).plusSeconds(1));
       codeLock.release();
-      outcome = offer.get(10, TimeUnit.SECONDS);
+      outcome = shareRequest.get(10, TimeUnit.SECONDS);
     }
 
     assertThat(outcome).isEqualTo(Outcome.rejected(new ShareCodeRejections.ShareCodeRefused()));
     assertThat(shareRepository.findAll())
-        .filteredOn(share -> share.getProfileId().equals(offerer.profile().getId()))
+        .filteredOn(share -> share.getProfileId().equals(requester.profile().getId()))
         .extracting(ProfileHouseholdShare::getHouseholdId)
         .doesNotContain(host.household().getId());
     assertThat(stored(code).statusAt(clock.instant())).isEqualTo(ShareCodeStatus.EXPIRED);
   }
 
-  private Outcome<ProfileHouseholdShare, ShareRejections.Offer> offerOwnProfile(
-      AuthTestSupport.TestIdentity offerer, String code) {
-    return profileSharingService.offerProfileShare(
-        authTestSupport.identityOf(offerer),
-        offerer.profile().getId(),
+  private Outcome<ProfileHouseholdShare, ShareRejections.Request> requestShareOfOwnProfile(
+      AuthTestSupport.TestIdentity requester, String code) {
+    return profileSharingService.requestProfileShare(
+        authTestSupport.identityOf(requester),
+        requester.profile().getId(),
         ShareCodeCommand.builder().code(code).ipAddress("203.0.113.7").build());
   }
 

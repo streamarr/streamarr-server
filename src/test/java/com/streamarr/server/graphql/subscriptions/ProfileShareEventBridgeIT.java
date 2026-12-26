@@ -85,7 +85,7 @@ class ProfileShareEventBridgeIT extends AbstractIntegrationTest {
   private final List<GraphQlTransportWsTestClient> sockets = new ArrayList<>();
   private final List<Disposable> recordings = new ArrayList<>();
   private final List<AuthTestSupport.TestIdentity> identities = new ArrayList<>();
-  private AuthTestSupport.TestIdentity owner;
+  private AuthTestSupport.TestIdentity manager;
   private AuthTestSupport.TestIdentity host;
   private Profile profile;
   private SubscriptionBroadcaster<ProfileShareChangedEvent> otherShareChanges;
@@ -100,9 +100,9 @@ class ProfileShareEventBridgeIT extends AbstractIntegrationTest {
 
   @BeforeEach
   void connectAnotherServerInstance() {
-    owner = identity();
+    manager = identity();
     host = identity();
-    profile = profileManagedByOwner();
+    profile = managedProfile();
     var natsServer = NatsServerContainer.shared();
     otherShareChanges =
         SubscriptionBroadcaster.<ProfileShareChangedEvent>builder()
@@ -143,7 +143,7 @@ class ProfileShareEventBridgeIT extends AbstractIntegrationTest {
   void shouldDeliverTheStoredShareOnlyToItsTwoSidesWhenAnotherServerInstanceChangesIt() {
     var stranger = identity();
     var hostSocket = subscribedAs(host);
-    var ownerSocket = subscribedAs(owner);
+    var managerSocket = subscribedAs(manager);
     var strangerSocket = subscribedAs(stranger);
     var share = activeShare(host);
     var strangersShare = activeShare(stranger);
@@ -151,7 +151,7 @@ class ProfileShareEventBridgeIT extends AbstractIntegrationTest {
     otherInstance.onProfileShareChanged(liveChange(share));
     otherInstance.onProfileShareChanged(liveChange(strangersShare));
 
-    assertThat(List.of(next(hostSocket), next(ownerSocket)))
+    assertThat(List.of(next(hostSocket), next(managerSocket)))
         .hasSize(2)
         .allSatisfy(change -> {
           assertThat(change.at("/share/id").asString()).isEqualTo(share.getId().toString());
@@ -167,7 +167,7 @@ class ProfileShareEventBridgeIT extends AbstractIntegrationTest {
       "Should tell the Household only that its share ended when another server instance ends it")
   void shouldTellTheHouseholdOnlyThatItsShareEndedWhenAnotherServerInstanceEndsIt() {
     var hostSocket = subscribedAs(host);
-    var ownerSocket = subscribedAs(owner);
+    var managerSocket = subscribedAs(manager);
     var share = endedShare(host);
 
     otherInstance.onProfileShareChanged(liveChange(share));
@@ -175,7 +175,8 @@ class ProfileShareEventBridgeIT extends AbstractIntegrationTest {
     var endedForHost = next(hostSocket).path("share");
     assertThat(endedForHost.path("status").asString()).isEqualTo("ENDED");
     assertThat(endedForHost.path("profile").isNull()).isTrue();
-    assertThat(next(ownerSocket).at("/share/profile/name").asString()).isEqualTo(profile.getName());
+    assertThat(next(managerSocket).at("/share/profile/name").asString())
+        .isEqualTo(profile.getName());
   }
 
   @Test
@@ -410,16 +411,16 @@ class ProfileShareEventBridgeIT extends AbstractIntegrationTest {
     return identity;
   }
 
-  private Profile profileManagedByOwner() {
+  private Profile managedProfile() {
     return transactions.execute(_ -> {
       var managed =
           profiles.saveAndFlush(
               ProfileFixture.defaultProfileBuilder()
-                  .householdId(owner.household().getId())
+                  .householdId(manager.household().getId())
                   .build());
       managers.saveAndFlush(
           ProfileManager.builder()
-              .accountId(owner.account().getId())
+              .accountId(manager.account().getId())
               .profileId(managed.getId())
               .build());
       return managed;

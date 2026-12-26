@@ -133,7 +133,7 @@ class AuthorizationParityTest {
             Action.EDIT_PROFILE),
         // Ceilinged KID losing only the ceiling: still a KID — an ordinary edit.
         actionName(
-            planner.plan(new Intent.ClearProfileContentCeiling(ceilingedKid.getId())),
+            planner.plan(new Intent.RemoveProfileContentCeiling(ceilingedKid.getId())),
             Action.EDIT_PROFILE),
         // An UNLINKED unrestricted Adult gaining a ceiling: its managers may restrict it.
         actionName(
@@ -141,7 +141,7 @@ class AuthorizationParityTest {
             Action.EDIT_PROFILE),
         // Clearing a ceiling that is not set: unrestricted stays unrestricted.
         actionName(
-            planner.plan(new Intent.ClearProfileContentCeiling(unrestrictedAdult.getId())),
+            planner.plan(new Intent.RemoveProfileContentCeiling(unrestrictedAdult.getId())),
             Action.EDIT_PROFILE),
         // Ceilinged KID becoming a ceilinged ADULT: a kind change, still restricted.
         actionName(
@@ -238,7 +238,7 @@ class AuthorizationParityTest {
           VIEW_PROFILE_MANAGERS,
           VIEW_RECEIVED_MANAGER_INVITATIONS,
           VIEW_RECEIVED_MANAGER_INVITATION,
-          VIEW_PROFILE_SHARE_HOUSEHOLDS,
+          VIEW_PROFILE_SHARES,
           VIEW_HOUSEHOLD_SHARE_HISTORY,
           GRANT_SERVER_ADMIN,
           REVOKE_SERVER_ADMIN,
@@ -259,9 +259,9 @@ class AuthorizationParityTest {
           SET_PROFILE_LANGUAGE_PREFERENCES,
           DELETE_PROFILE,
           ISSUE_PASSWORD_RESET,
-          OFFER_PROFILE_SHARE,
+          REQUEST_PROFILE_SHARE,
           ACCEPT_PROFILE_SHARE,
-          REJECT_PROFILE_SHARE,
+          DECLINE_PROFILE_SHARE,
           CANCEL_PROFILE_SHARE,
           END_PROFILE_SHARE,
           ADMINISTRATIVELY_END_PROFILE_SHARE,
@@ -333,7 +333,7 @@ class AuthorizationParityTest {
         new Intent.ViewProfileManagers(id),
         new Intent.ViewReceivedManagerInvitations(),
         new Intent.ViewReceivedManagerInvitation(id),
-        new Intent.ViewProfileShareHouseholds(id),
+        new Intent.ViewProfileShares(id),
         new Intent.ViewHouseholdShareHistory(id),
         new Intent.ViewProfileShareChanges(),
         new Intent.GrantServerAdmin(id),
@@ -358,9 +358,9 @@ class AuthorizationParityTest {
         new Intent.CancelAccountInvitation(),
         new Intent.ViewAccountInvitations(),
         new Intent.IssuePasswordReset(id),
-        new Intent.OfferProfileShare(id),
+        new Intent.RequestProfileShare(id),
         new Intent.AcceptProfileShare(id),
-        new Intent.RejectProfileShare(id),
+        new Intent.DeclineProfileShare(id),
         new Intent.CancelProfileShare(id),
         new Intent.EndProfileShare(id),
         new Intent.AdministrativelyEndProfileShare(id),

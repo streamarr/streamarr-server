@@ -4,5 +4,5 @@ import com.streamarr.server.graphql.dto.ProfileShareDetails;
 import java.util.List;
 import java.util.Optional;
 
-public record RejectProfileSharePayload(
-    Optional<ProfileShareDetails> share, List<RejectProfileShareError> userErrors) {}
+public record RequestProfileSharePayload(
+    Optional<ProfileShareDetails> share, List<RequestProfileShareError> userErrors) {}

@@ -9,8 +9,8 @@ import org.jooq.Condition;
 import org.jooq.Field;
 
 /**
- * How a share's stored status reads at a time: a pending offer whose time ran out reads as expired
- * before the expiry sweep stores it.
+ * How a share's stored status reads at a time: a pending share request whose time ran out reads as
+ * expired before the expiry sweep stores it.
  */
 final class ProfileShareStatusReads {
 
@@ -26,7 +26,7 @@ final class ProfileShareStatusReads {
                   .STATUS
                   .eq(inline(ProfileShareStatus.PENDING))
                   .and(PROFILE_HOUSEHOLD_SHARE.EXPIRES_AT.le(at)));
-      case ACTIVE, REJECTED, CANCELED, INVALIDATED, ENDED -> stored;
+      case ACTIVE, DECLINED, CANCELED, INVALIDATED, ENDED -> stored;
     };
   }
 

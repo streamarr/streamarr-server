@@ -8,8 +8,8 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 
 /**
- * Ends what a manager proposed for one Profile once it stops managing it, however it stops (ADR
- * 0024 §Invitations): the invitations it sent to manage the Profile and the offers it made of it.
+ * Withdraws what a manager sent for one Profile once it stops managing it, however it stops (ADR
+ * 0024 §Invitations): its invitations to manage the Profile and its share requests for the Profile.
  * Runs inside the caller's transaction.
  */
 @Component
@@ -22,9 +22,9 @@ class LeavingManagerProposals {
   private final ProfileShareLifecycle shareLifecycle;
 
   void withdraw(UUID profileId, UUID leaverAccountId, Instant now) {
-    invitationLifecycle.invalidatePendingInvitationsByInviterAccountIdAndProfileId(
-        leaverAccountId, profileId, INVITER_LEFT_REASON, now);
-    shareLifecycle.invalidatePendingOffersByProfileIdAndOffererAccountId(
+    invitationLifecycle.invalidatePendingByProfileIdAndInviterAccountId(
+        profileId, leaverAccountId, INVITER_LEFT_REASON, now);
+    shareLifecycle.invalidatePendingByProfileIdAndRequesterAccountId(
         profileId, leaverAccountId, "requester no longer manages this Profile", now);
   }
 }

@@ -86,13 +86,13 @@ class ProfileSharingInvariantsIT extends AbstractIntegrationTest {
   @Test
   @DisplayName("Should refuse an invalidated share when its invalidation reason is missing")
   void shouldRefuseInvalidatedShareWhenInvalidationReasonIsMissing() {
-    var owner = create();
+    var manager = create();
     var host = create();
-    var offer = pendingOffer(owner, host, Instant.now().plusSeconds(3600));
+    var shareRequest = pendingShareRequest(manager, host, Instant.now().plusSeconds(3600));
 
     assertThatThrownBy(() ->
             transactionTemplate.executeWithoutResult(_ -> {
-              var share = shareRepository.findById(offer.getId()).orElseThrow();
+              var share = shareRepository.findById(shareRequest.getId()).orElseThrow();
               share.setStatus(ProfileShareStatus.INVALIDATED);
               share.setDecidedAt(Instant.now());
               shareRepository.saveAndFlush(share);
@@ -103,16 +103,16 @@ class ProfileSharingInvariantsIT extends AbstractIntegrationTest {
   }
 
   @Test
-  @DisplayName("Should refuse a pending offer when it carries an invalidation reason")
-  void shouldRefusePendingOfferWhenItCarriesInvalidationReason() {
-    var owner = create();
+  @DisplayName("Should refuse a pending share request when it carries an invalidation reason")
+  void shouldRefusePendingShareRequestWhenItCarriesInvalidationReason() {
+    var manager = create();
     var host = create();
 
     assertThatThrownBy(() ->
             transactionTemplate.executeWithoutResult(_ ->
                 shareRepository.saveAndFlush(
                     ProfileHouseholdShare.builder()
-                        .profileId(owner.profile().getId())
+                        .profileId(manager.profile().getId())
                         .householdId(host.household().getId())
                         .status(ProfileShareStatus.PENDING)
                         .expiresAt(Instant.now().plusSeconds(3600))
@@ -124,39 +124,58 @@ class ProfileSharingInvariantsIT extends AbstractIntegrationTest {
   }
 
   @Test
-  @DisplayName("Should record an expired offer as expired when it is declined after expiry")
-  void shouldRecordExpiredOfferAsExpiredWhenDeclinedAfterExpiry() {
-    var owner = create();
+  @DisplayName("Should record an expired share request as expired when it is declined after expiry")
+  void shouldRecordExpiredShareRequestAsExpiredWhenDeclinedAfterExpiry() {
+    var manager = create();
     var host = create();
     var now = Instant.now();
-    var offer = pendingOffer(owner, host, now.minusSeconds(60));
+    var shareRequest = pendingShareRequest(manager, host, now.minusSeconds(60));
 
     var declined =
-        transactionTemplate.execute(_ ->
-            shareRepository.tryDeclinePending(offer.getId(), ProfileShareStatus.REJECTED, now));
+        transactionTemplate.execute(
+            _ -> shareRepository.tryDeclinePending(shareRequest.getId(), now));
 
     assertThat(declined)
-        .hasValueSatisfying(share -> assertThat(share.shareId()).isEqualTo(offer.getId()));
-    assertThat(shareRepository.findById(offer.getId()).orElseThrow().getStatus())
+        .hasValueSatisfying(share -> assertThat(share.shareId()).isEqualTo(shareRequest.getId()));
+    assertThat(shareRepository.findById(shareRequest.getId()).orElseThrow().getStatus())
+        .isEqualTo(ProfileShareStatus.EXPIRED);
+  }
+
+  @Test
+  @DisplayName("Should record an expired share request as expired when it is canceled after expiry")
+  void shouldRecordExpiredShareRequestAsExpiredWhenCanceledAfterExpiry() {
+    var manager = create();
+    var host = create();
+    var now = Instant.now();
+    var shareRequest = pendingShareRequest(manager, host, now.minusSeconds(60));
+
+    var canceled =
+        transactionTemplate.execute(
+            _ -> shareRepository.tryCancelPending(shareRequest.getId(), now));
+
+    assertThat(canceled)
+        .hasValueSatisfying(share -> assertThat(share.shareId()).isEqualTo(shareRequest.getId()));
+    assertThat(shareRepository.findById(shareRequest.getId()).orElseThrow().getStatus())
         .isEqualTo(ProfileShareStatus.EXPIRED);
   }
 
   @Test
   @DisplayName(
-      "Should invalidate only the offerer's unexpired pending offers when they lose authority")
-  void shouldInvalidateOnlyOfferersUnexpiredPendingOffersWhenTheyLoseAuthority() {
-    var owner = create();
+      "Should invalidate only the requester's unexpired pending share requests when they lose"
+          + " authority")
+  void shouldInvalidateOnlyRequestersUnexpiredPendingShareRequestsWhenTheyLoseAuthority() {
+    var manager = create();
     var other = create();
     var host = create();
     var now = Instant.now();
-    var live = pendingOffer(owner, host, now.plusSeconds(3600));
-    var expired = pendingOffer(owner, create(), now.minusSeconds(60));
-    var othersOffer = pendingOffer(other, host, now.plusSeconds(3600));
+    var live = pendingShareRequest(manager, host, now.plusSeconds(3600));
+    var expired = pendingShareRequest(manager, create(), now.minusSeconds(60));
+    var othersShareRequest = pendingShareRequest(other, host, now.plusSeconds(3600));
 
     var invalidated =
         transactionTemplate.execute(_ ->
-            shareRepository.invalidatePendingOfferedBy(
-                owner.account().getId(), "issuer disabled", now));
+            shareRepository.invalidatePendingRequestedBy(
+                manager.account().getId(), "issuer disabled", now));
 
     assertThat(invalidated).extracting(ChangedShare::shareId).containsExactly(live.getId());
     var stored = shareRepository.findById(live.getId()).orElseThrow();
@@ -164,24 +183,24 @@ class ProfileSharingInvariantsIT extends AbstractIntegrationTest {
     assertThat(stored.getInvalidationReason()).contains("issuer disabled");
     assertThat(shareRepository.findById(expired.getId()).orElseThrow().getStatus())
         .isEqualTo(ProfileShareStatus.PENDING);
-    assertThat(shareRepository.findById(othersOffer.getId()).orElseThrow().getStatus())
+    assertThat(shareRepository.findById(othersShareRequest.getId()).orElseThrow().getStatus())
         .isEqualTo(ProfileShareStatus.PENDING);
   }
 
   @Test
-  @DisplayName("Should materialize an expired offer when its Profile is invalidated")
-  void shouldMaterializeExpiredOfferWhenProfileIsInvalidated() {
-    var owner = create();
+  @DisplayName("Should record an expired share request as expired when its Profile is invalidated")
+  void shouldRecordExpiredShareRequestAsExpiredWhenProfileIsInvalidated() {
+    var manager = create();
     var host = create();
     var now = Instant.now();
-    var expired = pendingOffer(owner, host, now.minusSeconds(60));
+    var expired = pendingShareRequest(manager, host, now.minusSeconds(60));
 
     var invalidated =
         transactionTemplate.execute(_ ->
             shareRepository.invalidatePendingByProfileId(
-                owner.profile().getId(), "Profile linked to an Account", now));
+                manager.profile().getId(), "Profile linked to an Account", now));
 
-    // The expired offer is recorded as expired, not invalidated.
+    // The expired share request is recorded as expired, not invalidated.
     assertThat(invalidated).extracting(ChangedShare::shareId).containsExactly(expired.getId());
     var stored = shareRepository.findById(expired.getId()).orElseThrow();
     assertThat(stored.getStatus()).isEqualTo(ProfileShareStatus.EXPIRED);
@@ -190,12 +209,13 @@ class ProfileSharingInvariantsIT extends AbstractIntegrationTest {
   }
 
   @Test
-  @DisplayName("Should read an expired offer as expired when a Household's shares are filtered")
-  void shouldReadExpiredOfferAsExpiredWhenHouseholdSharesAreFiltered() {
-    var owner = create();
+  @DisplayName(
+      "Should read an expired share request as expired when a Household's shares are filtered")
+  void shouldReadExpiredShareRequestAsExpiredWhenHouseholdSharesAreFiltered() {
+    var manager = create();
     var host = create();
     var now = Instant.now();
-    var expired = pendingOffer(owner, host, now.minusSeconds(60));
+    var expired = pendingShareRequest(manager, host, now.minusSeconds(60));
 
     assertThat(sharesInto(host, now, ProfileShareStatus.PENDING)).isEmpty();
     assertThat(sharesInto(host, now, ProfileShareStatus.EXPIRED)).containsExactly(expired.getId());
@@ -204,12 +224,12 @@ class ProfileSharingInvariantsIT extends AbstractIntegrationTest {
   @Test
   @DisplayName("Should keep only the named statuses when a Household's shares are filtered")
   void shouldKeepOnlyNamedStatusesWhenHouseholdSharesAreFiltered() {
-    var owner = create();
+    var manager = create();
     var host = create();
     var now = Instant.now();
     var byStatus = new EnumMap<ProfileShareStatus, UUID>(ProfileShareStatus.class);
     for (var status : ProfileShareStatus.values()) {
-      byStatus.put(status, storedShare(createManagedAdultOrphan(owner), host, status, now));
+      byStatus.put(status, storedShare(createManagedAdultOrphan(manager), host, status, now));
     }
 
     var hostsOwnShare =
@@ -228,40 +248,42 @@ class ProfileSharingInvariantsIT extends AbstractIntegrationTest {
           .containsExactlyInAnyOrderElementsOf(expected);
     }
 
-    assertThat(sharesInto(host, now, ProfileShareStatus.PENDING, ProfileShareStatus.REJECTED))
+    assertThat(sharesInto(host, now, ProfileShareStatus.PENDING, ProfileShareStatus.DECLINED))
         .containsExactlyInAnyOrder(
-            byStatus.get(ProfileShareStatus.PENDING), byStatus.get(ProfileShareStatus.REJECTED));
+            byStatus.get(ProfileShareStatus.PENDING), byStatus.get(ProfileShareStatus.DECLINED));
     assertThat(sharesInto(host, now)).hasSize(ProfileShareStatus.values().length + 1);
   }
 
   @Test
   @DisplayName("Should keep only the named statuses when a Profile's shares are filtered")
   void shouldKeepOnlyNamedStatusesWhenProfileSharesAreFiltered() {
-    var owner = create();
+    var manager = create();
     var now = Instant.now();
-    var profile = createManagedAdultOrphan(owner);
+    var profile = createManagedAdultOrphan(manager);
     var live = storedShare(profile, create(), ProfileShareStatus.PENDING, now);
     var expired = storedShare(profile, create(), ProfileShareStatus.EXPIRED, now);
-    var stale = offerExpiringAt(profile, create(), now.minusSeconds(60));
-    var rejected = storedShare(profile, create(), ProfileShareStatus.REJECTED, now);
+    var stale = shareRequestExpiringAt(profile, create(), now.minusSeconds(60));
+    var declined = storedShare(profile, create(), ProfileShareStatus.DECLINED, now);
 
     assertThat(sharesOf(profile, now, ProfileShareStatus.PENDING)).containsExactly(live);
     assertThat(sharesOf(profile, now, ProfileShareStatus.EXPIRED))
         .containsExactlyInAnyOrder(expired, stale);
-    assertThat(sharesOf(profile, now, ProfileShareStatus.REJECTED, ProfileShareStatus.PENDING))
-        .containsExactlyInAnyOrder(rejected, live);
+    assertThat(sharesOf(profile, now, ProfileShareStatus.DECLINED, ProfileShareStatus.PENDING))
+        .containsExactlyInAnyOrder(declined, live);
     // Its home availability is a share too, so naming no status keeps one more.
     assertThat(sharesOf(profile, now)).hasSize(5);
   }
 
   @Test
-  @DisplayName("Should keep only visitors' shares when a Household's shares are kept to visitors")
-  void shouldKeepOnlyVisitorsSharesWhenHouseholdSharesAreKeptToVisitors() {
-    var owner = create();
+  @DisplayName(
+      "Should keep only visiting Profiles' shares when a Household's shares are kept to visiting"
+          + " Profiles")
+  void shouldKeepOnlyVisitingProfilesSharesWhenHouseholdSharesAreKeptToVisitingProfiles() {
+    var manager = create();
     var host = create();
     var now = Instant.now();
     var visiting =
-        storedShare(createManagedAdultOrphan(owner), host, ProfileShareStatus.PENDING, now);
+        storedShare(createManagedAdultOrphan(manager), host, ProfileShareStatus.PENDING, now);
     var hostsOwn =
         shareRepository
             .findByProfileIdAndHouseholdIdAndStatus(
@@ -271,9 +293,9 @@ class ProfileSharingInvariantsIT extends AbstractIntegrationTest {
             .orElseThrow()
             .getId();
 
-    assertThat(visitorsSharesInto(host, now)).containsExactly(visiting);
-    // The visitor filter and the status filter must both keep a share.
-    assertThat(visitorsSharesInto(host, now, ProfileShareStatus.ACTIVE)).isEmpty();
+    assertThat(visitingProfilesSharesInto(host, now)).containsExactly(visiting);
+    // The visiting Profile filter and the status filter must both keep a share.
+    assertThat(visitingProfilesSharesInto(host, now, ProfileShareStatus.ACTIVE)).isEmpty();
     assertThat(sharesInto(host, now)).contains(visiting, hostsOwn).hasSize(3);
   }
 
@@ -285,13 +307,13 @@ class ProfileSharingInvariantsIT extends AbstractIntegrationTest {
           + " Household")
   void shouldRaiseHostingSupervisionWhenSharedProfileBecomesRestrictedInAccountlessHousehold() {
     var admin = create();
-    var visitor = createManagedAdultOrphan(admin);
+    var visitingProfile = createManagedAdultOrphan(admin);
     var empty = createAccountlessHousehold();
-    share(visitor.getId(), empty.getId());
+    share(visitingProfile.getId(), empty.getId());
 
-    var visitorId = visitor.getId();
+    var visitingProfileId = visitingProfile.getId();
 
-    assertThatThrownBy(() -> restrict(visitorId))
+    assertThatThrownBy(() -> restrict(visitingProfileId))
         .isInstanceOf(DataIntegrityViolationException.class)
         .extracting(ConstraintViolations::constraintName)
         .isEqualTo(CHK_HOSTING_ADMIN);
@@ -338,10 +360,10 @@ class ProfileSharingInvariantsIT extends AbstractIntegrationTest {
   @DisplayName("Should allow an accountless Household to host an unrestricted Profile")
   void shouldAllowAccountlessHouseholdToHostUnrestrictedProfile() {
     var admin = create();
-    var visitor = createManagedAdultOrphan(admin);
+    var visitingProfile = createManagedAdultOrphan(admin);
     var empty = createAccountlessHousehold();
 
-    assertThatCode(() -> share(visitor.getId(), empty.getId())).doesNotThrowAnyException();
+    assertThatCode(() -> share(visitingProfile.getId(), empty.getId())).doesNotThrowAnyException();
   }
 
   // ---- helpers ----------------------------------------------------------------------------------
@@ -426,20 +448,20 @@ class ProfileSharingInvariantsIT extends AbstractIntegrationTest {
                 .build()));
   }
 
-  private ProfileHouseholdShare pendingOffer(
-      AuthTestSupport.TestIdentity owner, AuthTestSupport.TestIdentity host, Instant expiresAt) {
+  private ProfileHouseholdShare pendingShareRequest(
+      AuthTestSupport.TestIdentity manager, AuthTestSupport.TestIdentity host, Instant expiresAt) {
     return transactionTemplate.execute(_ ->
         shareRepository.saveAndFlush(
             ProfileHouseholdShare.builder()
-                .profileId(owner.profile().getId())
+                .profileId(manager.profile().getId())
                 .householdId(host.household().getId())
                 .status(ProfileShareStatus.PENDING)
-                .offeredByAccountId(owner.account().getId())
+                .requestedByAccountId(manager.account().getId())
                 .expiresAt(expiresAt)
                 .build()));
   }
 
-  private UUID offerExpiringAt(
+  private UUID shareRequestExpiringAt(
       Profile profile, AuthTestSupport.TestIdentity host, Instant expiresAt) {
     return transactionTemplate
         .execute(_ ->
@@ -453,7 +475,7 @@ class ProfileSharingInvariantsIT extends AbstractIntegrationTest {
         .getId();
   }
 
-  /** A share stored in the status; a stored PENDING offer is still live at {@code now}. */
+  /** A share stored in the status; a stored PENDING share request is still live at {@code now}. */
   private UUID storedShare(
       Profile profile, AuthTestSupport.TestIdentity host, ProfileShareStatus status, Instant now) {
     var base =
@@ -466,7 +488,7 @@ class ProfileSharingInvariantsIT extends AbstractIntegrationTest {
         switch (status) {
           case ENDED -> base.endedAt(now);
           case INVALIDATED -> base.invalidationReason("requester can no longer share this Profile");
-          case PENDING, ACTIVE, REJECTED, CANCELED, EXPIRED -> base.decidedAt(now);
+          case PENDING, ACTIVE, DECLINED, CANCELED, EXPIRED -> base.decidedAt(now);
         };
 
     return transactionTemplate.execute(_ -> shareRepository.saveAndFlush(share.build())).getId();
@@ -479,7 +501,7 @@ class ProfileSharingInvariantsIT extends AbstractIntegrationTest {
             host.household().getId(), new ShareStatusFilter(Set.of(statuses), now), false));
   }
 
-  private List<UUID> visitorsSharesInto(
+  private List<UUID> visitingProfilesSharesInto(
       AuthTestSupport.TestIdentity host, Instant now, ProfileShareStatus... statuses) {
     return keptBy(
         new HouseholdShareFilter(

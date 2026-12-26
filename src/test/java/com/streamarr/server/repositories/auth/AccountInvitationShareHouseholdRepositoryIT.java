@@ -4,7 +4,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.streamarr.server.AbstractIntegrationTest;
 import com.streamarr.server.domain.auth.AccountInvitation;
-import com.streamarr.server.domain.auth.AccountInvitationReoffer;
+import com.streamarr.server.domain.auth.AccountInvitationShareHousehold;
 import com.streamarr.server.domain.auth.Household;
 import com.streamarr.server.domain.auth.HouseholdRole;
 import com.streamarr.server.domain.auth.ProfileKind;
@@ -19,43 +19,43 @@ import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.transaction.annotation.Transactional;
 
 @Tag("IntegrationTest")
-@DisplayName("Account Invitation Reoffer Repository Integration Tests")
+@DisplayName("Account Invitation Share Household Repository Integration Tests")
 @Transactional
-class AccountInvitationReofferRepositoryIT extends AbstractIntegrationTest {
+class AccountInvitationShareHouseholdRepositoryIT extends AbstractIntegrationTest {
 
   @Autowired private HouseholdRepository householdRepository;
   @Autowired private AccountInvitationRepository invitationRepository;
-  @Autowired private AccountInvitationReofferRepository reofferRepository;
+  @Autowired private AccountInvitationShareHouseholdRepository shareHouseholdRepository;
 
   @Test
-  @DisplayName("Should reject a duplicate Household when saving invitation reoffers")
-  void shouldRejectDuplicateHouseholdWhenSavingInvitationReoffers() {
+  @DisplayName("Should reject a duplicate Household when saving an invitation's share Households")
+  void shouldRejectDuplicateHouseholdWhenSavingAnInvitationsShareHouseholds() {
     var household =
         householdRepository.saveAndFlush(HouseholdFixture.defaultHouseholdBuilder().build());
     var invitation =
         invitationRepository.saveAndFlush(
             AccountInvitationFixture.pendingInvitationBuilder()
-                .recipientEmail("reoffer-constraint@example.com")
+                .recipientEmail("share-household-constraint@example.com")
                 .householdId(household.getId())
                 .householdName(household.getName())
                 .householdRole(HouseholdRole.MEMBER)
                 .profileName("Joe")
                 .profileKind(ProfileKind.ADULT)
                 .expiresAt(Instant.now().plusSeconds(3600))
-                .publicId("reoffer-constraint")
+                .publicId("share-household-constraint")
                 .build());
-    reofferRepository.saveAndFlush(reoffer(invitation, household));
-    var duplicateReoffer = reoffer(invitation, household);
+    shareHouseholdRepository.saveAndFlush(shareHousehold(invitation, household));
+    var duplicate = shareHousehold(invitation, household);
 
-    assertThatThrownBy(() -> reofferRepository.saveAndFlush(duplicateReoffer))
+    assertThatThrownBy(() -> shareHouseholdRepository.saveAndFlush(duplicate))
         .isInstanceOf(DataIntegrityViolationException.class)
         .rootCause()
-        .hasMessageContaining("uq_account_invitation_reoffer_household");
+        .hasMessageContaining("uq_account_invitation_share_household_household");
   }
 
-  private static AccountInvitationReoffer reoffer(
+  private static AccountInvitationShareHousehold shareHousehold(
       AccountInvitation invitation, Household household) {
-    return AccountInvitationReoffer.builder()
+    return AccountInvitationShareHousehold.builder()
         .invitationId(invitation.getId())
         .householdId(household.getId())
         .householdName(household.getName())

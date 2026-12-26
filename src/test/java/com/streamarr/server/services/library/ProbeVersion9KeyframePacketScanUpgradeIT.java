@@ -28,6 +28,7 @@ import com.streamarr.server.repositories.media.JooqMediaFileContainerInfoReposit
 import com.streamarr.server.services.streaming.probe.FfprobeService;
 import com.streamarr.server.services.streaming.probe.KeyframePacketScanner;
 import com.streamarr.server.support.UnstartedSchedulerConfiguration;
+import com.streamarr.server.support.UpgradeDatabaseConfiguration;
 import io.micrometer.core.instrument.MeterRegistry;
 import java.io.IOException;
 import java.sql.Connection;

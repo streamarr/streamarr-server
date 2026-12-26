@@ -88,7 +88,8 @@ class AccountRemoval {
         profileId, List.of(sourceHouseholdId, destinationHouseholdId));
   }
 
-  // Runs after the destination share is in place: a waiting offer into the destination became it.
+  // Runs after the destination share is in place: a waiting share request to the destination became
+  // it.
   private void invalidateWaitingProposalsOfMovedProfile(UUID profileId, Instant now) {
     managerInvitationLifecycle.invalidatePendingByProfileId(profileId, PROFILE_TRANSFERRED, now);
     shareLifecycle.invalidatePendingByProfileId(profileId, PROFILE_TRANSFERRED, now);
@@ -110,7 +111,7 @@ class AccountRemoval {
 
     var profileId = transfer.profileId();
     var sourceHouseholdId = transfer.sourceHouseholdId();
-    shareLifecycle.convertMembershipShareToVisitorShare(profileId, sourceHouseholdId);
+    shareLifecycle.convertMembershipShareToOrdinaryShare(profileId, sourceHouseholdId);
     authSessionRepository.clearProfileSelectionFromLiveSessions(profileId, sourceHouseholdId);
   }
 
@@ -129,12 +130,13 @@ class AccountRemoval {
         account.getId(), "issuer deleted", now);
     passwordResetCodeRepository.invalidatePendingPasswordResetCodesIssuedBy(
         account.getId(), "issuer deleted", now);
-    managerInvitationLifecycle.invalidatePendingByRecipientAccountId(
+    managerInvitationLifecycle.invalidatePendingForItsAccount(
         account.getId(), "recipient deleted", now);
     managerInvitationLifecycle.invalidatePendingInvitedBy(
         account.getId(), "inviting manager deleted", now);
-    // Read after any wait above, so an offer whose time ran out meanwhile is stored as expired.
-    shareLifecycle.invalidatePendingOfferedBy(
+    // Read after any wait above. A share request whose time ran out meanwhile stays as it is, and
+    // the expiry sweep stores EXPIRED on it.
+    shareLifecycle.invalidatePendingRequestedBy(
         account.getId(), "requester's Account was deleted", clock.instant());
     shareCodeIssuers.beforeIssuerDeleted(account.getId(), now);
 
@@ -174,9 +176,9 @@ class AccountRemoval {
     var sourceHouseholdId = account.getHouseholdId();
     var now = deletion.now();
     // An invitation to the new manager must not outlive the grant (ADR 0024 §Invitations).
-    managerInvitationLifecycle.invalidatePendingByProfileIdAndRecipientAccountId(
+    managerInvitationLifecycle.invalidatePendingForItsAccountByProfileId(
         profileId, replacementManagerAccountId, "named Account became a manager", now);
-    shareLifecycle.convertMembershipShareToVisitorShare(profileId, sourceHouseholdId);
+    shareLifecycle.convertMembershipShareToOrdinaryShare(profileId, sourceHouseholdId);
     deleteAccountRow(account);
     if (sourceHouseholdId.equals(destinationHouseholdId)) {
       return;
@@ -190,7 +192,7 @@ class AccountRemoval {
         .ifPresent(
             share -> shareLifecycle.tryEndActive(share.getId(), deletion.sourceShareEnding(), now));
     shareLifecycle.ensureActiveMembershipShare(profileId, destinationHouseholdId, now);
-    shareLifecycle.convertMembershipShareToVisitorShare(profileId, destinationHouseholdId);
+    shareLifecycle.convertMembershipShareToOrdinaryShare(profileId, destinationHouseholdId);
     invalidateWaitingProposalsOfMovedProfile(profileId, now);
   }
 
@@ -200,7 +202,8 @@ class AccountRemoval {
     profileRepository.lockById(profileId);
     accountInvitationRepository.invalidatePendingByProfileId(profileId, PROFILE_DELETED, now);
     managerInvitationLifecycle.invalidatePendingByProfileId(profileId, PROFILE_DELETED, now);
-    // Read after any wait above, so an offer whose time ran out meanwhile is stored as expired.
+    // Read after any wait above, so a share request whose time ran out meanwhile is stored as
+    // expired.
     shareLifecycle.invalidatePendingByProfileId(profileId, PROFILE_DELETED, clock.instant());
     shareRepository
         .findByProfileIdAndStatus(profileId, ProfileShareStatus.ACTIVE)

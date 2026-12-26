@@ -8,5 +8,5 @@ public record ShareNotFoundError(String message, List<String> inputPath)
         CancelProfileShareError,
         EndProfileShareError,
         AdministrativelyEndProfileShareError,
-        RejectProfileShareError,
+        DeclineProfileShareError,
         InputMutationError {}

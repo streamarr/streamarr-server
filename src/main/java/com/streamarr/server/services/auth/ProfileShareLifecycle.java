@@ -24,87 +24,91 @@ import org.springframework.stereotype.Service;
 public class ProfileShareLifecycle {
 
   /**
-   * Why the system withdrew an offer whose offerer may no longer make it. The Profile's other
-   * managers read it, so it says nothing about the offerer's Account, such as whether that Account
-   * was disabled or held ServerAdmin.
+   * Why the server withdrew a share request that its requester may no longer send. The Profile's
+   * other managers read it, so it says nothing about the requester's Account, such as whether that
+   * Account was disabled or held ServerAdmin.
    */
-  public static final String OFFERER_NO_LONGER_AUTHORIZED =
+  public static final String REQUESTER_NO_LONGER_AUTHORIZED =
       "requester can no longer share this Profile";
 
   private final ProfileHouseholdShareRepository shareRepository;
   private final ApplicationEventPublisher events;
 
-  /** Stores a new share at the instant; a pending one is announced as an offer made then. */
+  /** Stores a new share at the instant; a pending one is announced as a share request sent then. */
   public ProfileHouseholdShare create(ProfileHouseholdShare share, Instant now) {
     var created = shareRepository.saveAndFlush(share);
     events.publishEvent(
         ProfileShareChangedEvent.builder()
             .share(ChangedShare.of(created))
-            .live(created.getStatus().isLive())
+            .liveBefore(created.getStatus().isLive())
             .action(
                 created.getStatus() == ProfileShareStatus.PENDING
-                    ? new ShareAction.Offered()
+                    ? new ShareAction.Requested()
                     : new ShareAction.Other())
             .changedAt(Optional.of(now))
             .build());
     return created;
   }
 
-  /** Withdraws the Profile's pending offer to the Household so a new one can be offered. */
+  /**
+   * Cancels the Profile's pending share request to the Household, so that a new one can replace it.
+   * The write stores EXPIRED instead when its time has already run out.
+   */
   public void supersedePending(UUID profileId, UUID householdId, Instant now) {
     announceStoppedWaiting(shareRepository.supersedePending(profileId, householdId, now), now);
   }
 
-  /** Withdraws one pending offer with the reason it will later explain; false when not pending. */
+  /**
+   * Withdraws one pending share request with the reason it will later explain; false when not
+   * pending.
+   */
   public boolean tryInvalidatePending(UUID shareId, String reason, Instant now) {
     return announced(
         shareRepository.tryInvalidatePending(shareId, reason, now),
-        new ShareAction.OfferStoppedWaiting(),
+        new ShareAction.StoppedWaiting(),
         now);
   }
 
-  /** Withdraws every unexpired pending offer the Account made; answers how many. */
-  public int invalidatePendingOfferedBy(UUID offererAccountId, String reason, Instant now) {
-    var withdrawn = shareRepository.invalidatePendingOfferedBy(offererAccountId, reason, now);
+  /** Withdraws every unexpired pending share request that the Account sent; answers how many. */
+  public int invalidatePendingRequestedBy(UUID requesterAccountId, String reason, Instant now) {
+    var withdrawn = shareRepository.invalidatePendingRequestedBy(requesterAccountId, reason, now);
     announceStoppedWaiting(withdrawn, now);
     return withdrawn.size();
   }
 
-  /** Stores EXPIRED on every offer whose time ran out; answers how many. */
-  public int expireLapsedOffers(Instant now) {
-    var expired = shareRepository.materializeExpiredPending(now);
+  /** Stores EXPIRED on every share request whose time ran out; answers how many. */
+  public int expirePendingShareRequests(Instant now) {
+    var expired = shareRepository.expirePending(now);
     announceStoppedWaiting(expired, now);
     return expired.size();
   }
 
-  /** The Account accepts a pending, unexpired offer; false when another decision won. */
-  public boolean tryActivatePending(UUID shareId, UUID acceptingAccountId, Instant now) {
+  /** The Account accepts a pending, unexpired share request; false when another decision won. */
+  public boolean tryAcceptPending(UUID shareId, UUID acceptingAccountId, Instant now) {
     return announced(
-        shareRepository.tryActivatePending(shareId, now),
+        shareRepository.tryAcceptPending(shareId, now),
         new ShareAction.Answered(acceptingAccountId),
         now);
   }
 
   /**
-   * The Account rejects a pending offer, which stores EXPIRED instead when its time has already run
-   * out; false when it was no longer pending.
+   * The Account declines a pending share request. The write stores EXPIRED instead when its time
+   * has already run out; false when it was no longer pending.
    */
-  public boolean tryRejectPending(UUID shareId, UUID rejectingAccountId, Instant now) {
+  public boolean tryDeclinePending(UUID shareId, UUID decliningAccountId, Instant now) {
     return announced(
-        shareRepository.tryDeclinePending(shareId, ProfileShareStatus.REJECTED, now),
-        new ShareAction.Answered(rejectingAccountId),
+        shareRepository.tryDeclinePending(shareId, now),
+        new ShareAction.Answered(decliningAccountId),
         now);
   }
 
   /**
-   * Cancels a pending offer, which stores EXPIRED instead when its time has already run out; false
-   * when it was no longer pending.
+   * Cancels a pending share request. The write stores EXPIRED instead when its time has already run
+   * out; false when it was no longer pending.
    */
   public boolean tryCancelPending(UUID shareId, Instant now) {
     return announced(
-        shareRepository.tryDeclinePending(shareId, ProfileShareStatus.CANCELED, now),
-        new ShareAction.OfferStoppedWaiting(),
-        now);
+        shareRepository.tryCancelPending(shareId, now), new ShareAction.StoppedWaiting(), now);
   }
 
   /** Ends an active share the way the ending says; false when it was not active. */
@@ -115,35 +119,46 @@ public class ProfileShareLifecycle {
   /** Makes the Profile's availability in its Account's Household the structural share. */
   public void ensureActiveMembershipShare(UUID profileId, UUID householdId, Instant now) {
     var changes = shareRepository.ensureActiveMembershipShare(profileId, householdId, now);
-    announceStoppedWaiting(changes.offersStoppedWaiting(), now);
+    announceStoppedWaiting(changes.shareRequestsStoppedWaiting(), now);
     changes.otherChanges().forEach(share -> announceWrite(share, new ShareAction.Other(), now));
   }
 
-  /** Withdraws every pending offer of the Profile with the reason. */
+  /**
+   * Withdraws every pending share request for the Profile with the reason. The write stores EXPIRED
+   * instead on those whose time has already run out.
+   */
   public void invalidatePendingByProfileId(UUID profileId, String reason, Instant now) {
     announceStoppedWaiting(
         shareRepository.invalidatePendingByProfileId(profileId, reason, now), now);
   }
 
-  /** Withdraws every pending offer into the Household with the reason. */
+  /**
+   * Withdraws every pending share request to the Household with the reason. The write stores
+   * EXPIRED instead on those whose time has already run out.
+   */
   public void invalidatePendingByHouseholdId(UUID householdId, String reason, Instant now) {
     announceStoppedWaiting(
         shareRepository.invalidatePendingByHouseholdId(householdId, reason, now), now);
   }
 
-  /** Turns the Profile's structural share into the Household into an ordinary visitor share. */
-  public void convertMembershipShareToVisitorShare(UUID profileId, UUID householdId) {
+  /**
+   * Turns the Profile's structural share into the Household into an ordinary one, which can end.
+   */
+  public void convertMembershipShareToOrdinaryShare(UUID profileId, UUID householdId) {
     shareRepository
-        .convertMembershipShareToVisitorShare(profileId, householdId)
+        .convertMembershipShareToOrdinaryShare(profileId, householdId)
         .forEach(this::announce);
   }
 
-  /** Withdraws the leaving manager's own pending offers of the Profile. */
-  public void invalidatePendingOffersByProfileIdAndOffererAccountId(
-      UUID profileId, UUID offererAccountId, String reason, Instant now) {
+  /**
+   * Withdraws the leaving manager's own pending share requests for the Profile. The write stores
+   * EXPIRED on every share request for the Profile whose time has run out, whoever sent it.
+   */
+  public void invalidatePendingByProfileIdAndRequesterAccountId(
+      UUID profileId, UUID requesterAccountId, String reason, Instant now) {
     announceStoppedWaiting(
-        shareRepository.invalidatePendingOffersByProfileIdAndOffererAccountId(
-            profileId, offererAccountId, reason, now),
+        shareRepository.invalidatePendingByProfileIdAndRequesterAccountId(
+            profileId, requesterAccountId, reason, now),
         now);
   }
 
@@ -163,7 +178,7 @@ public class ProfileShareLifecycle {
 
   /**
    * Announces the Profile's shares into the Households it moves between. Whether the Profile is a
-   * visitor there changes with the move, even for a share the move does not write.
+   * visiting Profile there changes with the move, even for a share the move does not write.
    */
   public void announceMove(UUID profileId, UUID sourceHouseholdId, UUID destinationHouseholdId) {
     shareRepository.findByProfileId(profileId).stream()
@@ -178,15 +193,16 @@ public class ProfileShareLifecycle {
     return changed.isPresent();
   }
 
-  private void announceStoppedWaiting(List<ChangedShare> offers, Instant now) {
-    offers.forEach(offer -> announceWrite(offer, new ShareAction.OfferStoppedWaiting(), now));
+  private void announceStoppedWaiting(List<ChangedShare> shareRequests, Instant now) {
+    shareRequests.forEach(
+        shareRequest -> announceWrite(shareRequest, new ShareAction.StoppedWaiting(), now));
   }
 
   private void announceWrite(ChangedShare changed, ShareAction action, Instant now) {
     events.publishEvent(
         ProfileShareChangedEvent.builder()
             .share(changed)
-            .live(true)
+            .liveBefore(true)
             .action(action)
             .changedAt(Optional.of(now))
             .build());
@@ -201,9 +217,9 @@ public class ProfileShareLifecycle {
         new ProfileShareChangedEvent(ChangedShare.of(share), share.getStatus().isLive()));
   }
 
-  // An offer past its expiry that the sweep has not reached is still stored pending. Its removal is
-  // announced as the expiry the sweep would have stored, the change that ends it, so its Household
-  // hears that the offer expired and not that its Profile or the Household was deleted.
+  // A share request past its expiry that the sweep has not reached is still stored pending. Its
+  // removal is announced as the expiry the sweep would have stored, so its Household hears that it
+  // expired and not that its Profile or the Household was deleted.
   private void announceRemoval(ProfileHouseholdShare share, Instant now) {
     var removed = ChangedShare.of(share).toBuilder().status(share.statusAt(now)).build();
     events.publishEvent(new ProfileShareChangedEvent(removed, share.getStatus().isLive(), true));

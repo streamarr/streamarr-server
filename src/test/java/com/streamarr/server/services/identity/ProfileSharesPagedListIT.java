@@ -39,11 +39,11 @@ class ProfileSharesPagedListIT
   @Autowired private AuthTestSupport auth;
 
   /**
-   * An Account reading its Personal Profile's shares, and the Households that Profile was offered.
-   * The Profile's structural share into its own Household is created now, long after the arranged
-   * shares, so it sorts before all of them.
+   * An Account reading its Personal Profile's shares, and the Households that its share requests
+   * went to. The Profile's structural share into its own Household is created now, long after the
+   * arranged shares, so it sorts before all of them.
    */
-  record Scope(AuthTestSupport.TestIdentity owner, List<UUID> hosts) {}
+  record Scope(AuthTestSupport.TestIdentity manager, List<UUID> hosts) {}
 
   @Override
   protected Scope createScope() {
@@ -52,7 +52,7 @@ class ProfileSharesPagedListIT
 
   @Override
   protected void deleteScope(Scope scope) {
-    auth.deleteIdentity(scope.owner());
+    auth.deleteIdentity(scope.manager());
     households.deleteAllById(scope.hosts());
   }
 
@@ -60,20 +60,20 @@ class ProfileSharesPagedListIT
   protected UUID add(Scope scope, int rank) {
     var host = households.saveAndFlush(Household.builder().name("Paged host").build());
     scope.hosts().add(host.getId());
-    var offer =
+    var shareRequest =
         shares.saveAndFlush(
             ProfileHouseholdShare.builder()
-                .profileId(scope.owner().profile().getId())
+                .profileId(scope.manager().profile().getId())
                 .householdId(host.getId())
                 .status(ProfileShareStatus.PENDING)
-                .offeredByAccountId(scope.owner().account().getId())
+                .requestedByAccountId(scope.manager().account().getId())
                 .expiresAt(Instant.now().plusSeconds(3600))
                 .build());
     auditColumns.overwriteCreatedOn(
         PROFILE_HOUSEHOLD_SHARE,
-        PROFILE_HOUSEHOLD_SHARE.ID.eq(offer.getId()),
+        PROFILE_HOUSEHOLD_SHARE.ID.eq(shareRequest.getId()),
         NEWEST.minusSeconds(rank));
-    return offer.getId();
+    return shareRequest.getId();
   }
 
   // The product keeps every share of a Profile; deleting the row still proves a page continues.
@@ -86,8 +86,8 @@ class ProfileSharesPagedListIT
   @Override
   protected ListPage<ProfileHouseholdShare> page(Scope scope, PageRequest request) {
     return profileSharing.profileShares(
-        auth.identityOf(scope.owner()),
-        new ShareListScope(scope.owner().profile().getId(), List.of()),
+        auth.identityOf(scope.manager()),
+        new ShareListScope(scope.manager().profile().getId(), List.of()),
         request);
   }
 

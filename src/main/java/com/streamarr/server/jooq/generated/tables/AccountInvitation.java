@@ -11,7 +11,7 @@ import com.streamarr.server.jooq.generated.enums.AccountInvitationMode;
 import com.streamarr.server.jooq.generated.enums.AccountInvitationStatus;
 import com.streamarr.server.jooq.generated.enums.HouseholdRole;
 import com.streamarr.server.jooq.generated.enums.ProfileKind;
-import com.streamarr.server.jooq.generated.tables.AccountInvitationReoffer.AccountInvitationReofferPath;
+import com.streamarr.server.jooq.generated.tables.AccountInvitationShareHousehold.AccountInvitationShareHouseholdPath;
 import com.streamarr.server.jooq.generated.tables.Household.HouseholdPath;
 import com.streamarr.server.jooq.generated.tables.Profile.ProfilePath;
 import com.streamarr.server.jooq.generated.tables.UserAccount.UserAccountPath;
@@ -319,17 +319,17 @@ public class AccountInvitation extends TableImpl<AccountInvitationRecord> {
         return _profile;
     }
 
-    private transient AccountInvitationReofferPath _accountInvitationReoffer;
+    private transient AccountInvitationShareHouseholdPath _accountInvitationShareHousehold;
 
     /**
      * Get the implicit to-many join path to the
-     * <code>public.account_invitation_reoffer</code> table
+     * <code>public.account_invitation_share_household</code> table
      */
-    public AccountInvitationReofferPath accountInvitationReoffer() {
-        if (_accountInvitationReoffer == null)
-            _accountInvitationReoffer = new AccountInvitationReofferPath(this, null, Keys.ACCOUNT_INVITATION_REOFFER__FK_ACCOUNT_INVITATION_REOFFER_INVITATION.getInverseKey());
+    public AccountInvitationShareHouseholdPath accountInvitationShareHousehold() {
+        if (_accountInvitationShareHousehold == null)
+            _accountInvitationShareHousehold = new AccountInvitationShareHouseholdPath(this, null, Keys.ACCOUNT_INVITATION_SHARE_HOUSEHOLD__FK_ACCOUNT_INVITATION_SHARE_HOUSEHOLD_INVITATION.getInverseKey());
 
-        return _accountInvitationReoffer;
+        return _accountInvitationShareHousehold;
     }
 
     @Override

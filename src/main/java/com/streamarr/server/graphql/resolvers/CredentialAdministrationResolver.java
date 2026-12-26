@@ -84,8 +84,8 @@ public class CredentialAdministrationResolver {
                     .recipientEmail(input.recipientEmail())
                     .profileId(Ids.parseUuid(input.profileId()))
                     .householdRole(input.householdRole())
-                    .reofferHouseholdIds(
-                        input.reofferHouseholdIds().stream().map(Ids::parseUuid).toList())
+                    .householdIdsToRequestAgain(
+                        input.householdIdsToRequestAgain().stream().map(Ids::parseUuid).toList())
                     .build())
             .map(issued ->
                 new IssuedAccountInvitation(invitationDetails(issued.invitation()), issued.code())),

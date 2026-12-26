@@ -113,10 +113,10 @@ class ShareCodeEndpointsIT extends AbstractIntegrationTest {
       }
       """;
 
-  private static final String OFFER =
+  private static final String SHARE_REQUEST =
       """
-      mutation Offer($profileId: ID!, $shareCode: String!) {
-        offerProfileShare(input: { profileId: $profileId, shareCode: $shareCode }) {
+      mutation RequestProfileShare($profileId: ID!, $shareCode: String!) {
+        requestProfileShare(input: { profileId: $profileId, shareCode: $shareCode }) {
           share { id }
           userErrors { __typename }
         }
@@ -578,13 +578,16 @@ class ShareCodeEndpointsIT extends AbstractIntegrationTest {
       }
 
       var throttled = errors(executeAllowingErrors(bearer, LOOK_UP, Map.of("code", code)));
-      executeAllowingErrors(
-          bearer,
-          OFFER,
-          Map.of("profileId", presenter.profile().getId().toString(), "shareCode", code));
+      var throttledShareRequest =
+          errors(
+              executeAllowingErrors(
+                  bearer,
+                  SHARE_REQUEST,
+                  Map.of("profileId", presenter.profile().getId().toString(), "shareCode", code)));
 
-      assertThat(throttled.path("extensions").path("code").asString())
-          .isEqualTo("TOO_MANY_CREDENTIAL_ATTEMPTS");
+      assertThat(List.of(throttled, throttledShareRequest))
+          .extracting(error -> error.path("extensions").path("code").asString())
+          .containsOnly("TOO_MANY_CREDENTIAL_ATTEMPTS");
       assertThat(logs.renderedEvents())
           .isNotEmpty()
           .allSatisfy(event ->
@@ -629,15 +632,15 @@ class ShareCodeEndpointsIT extends AbstractIntegrationTest {
   }
 
   @Test
-  @DisplayName("Should keep the code out of the answer when an offer leaves out the Profile")
-  void shouldKeepCodeOutOfAnswerWhenOfferLeavesOutProfile() throws Exception {
+  @DisplayName("Should keep the code out of the answer when a share request leaves out the Profile")
+  void shouldKeepCodeOutOfAnswerWhenShareRequestLeavesOutProfile() throws Exception {
     var code = issuedCode(issue(authTestSupport.accountBearer(host), host.household().getId()));
 
     var response =
         executeAllowingErrors(
             authTestSupport.accountBearer(identity()),
             """
-            mutation { offerProfileShare(input: { shareCode: "%s" }) { share { id } } }
+            mutation { requestProfileShare(input: { shareCode: "%s" }) { share { id } } }
             """
                 .formatted(code),
             Map.of());

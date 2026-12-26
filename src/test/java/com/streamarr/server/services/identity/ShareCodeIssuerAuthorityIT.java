@@ -319,86 +319,90 @@ class ShareCodeIssuerAuthorityIT extends AbstractIntegrationTest {
   }
 
   @Test
-  @DisplayName("Should refuse an offer when the code's issuer loses the role after a lookup")
-  void shouldRefuseOfferWhenCodesIssuerLosesRoleAfterLookup() {
+  @DisplayName("Should refuse a share request when the code's issuer loses the role after a lookup")
+  void shouldRefuseShareRequestWhenCodesIssuerLosesRoleAfterLookup() {
     secondAdminOf(host);
-    var offerer = track(authTestSupport.createIdentity());
+    var requester = track(authTestSupport.createIdentity());
     var code = authTestSupport.shareCodeFor(host);
     assertThat(
             accepted(
                 shareCodeService.lookUpShareCode(
-                    authTestSupport.identityOf(offerer), presenting(code))))
+                    authTestSupport.identityOf(requester), presenting(code))))
         .isEqualTo(host.household().getName());
 
     accepted(accountAdministration.revokeHouseholdAdmin(fresh(actor), host.account().getId()));
 
-    assertThat(offerOwnProfile(offerer, code))
+    assertThat(requestShareOfOwnProfile(requester, code))
         .isEqualTo(Outcome.rejected(new ShareCodeRejections.ShareCodeRefused()));
     assertThat(storedByCode(code).getStatus()).isEqualTo(ShareCodeStatus.INVALIDATED);
   }
 
   @Test
-  @DisplayName("Should refuse an offer when the code's issuer loses the role while the offer waits")
-  void shouldRefuseOfferWhenCodesIssuerLosesRoleWhileOfferWaits() throws Exception {
+  @DisplayName(
+      "Should refuse a share request when the code's issuer loses the role while the share request"
+          + " waits")
+  void shouldRefuseShareRequestWhenCodesIssuerLosesRoleWhileShareRequestWaits() throws Exception {
     secondAdminOf(host);
-    var offerer = track(authTestSupport.createIdentity());
+    var requester = track(authTestSupport.createIdentity());
     var code = authTestSupport.shareCodeFor(host);
-    var offeredProfile =
+    var requestedProfile =
         PostgresLockTestSupport.RowLockTarget.builder()
             .dataSource(dataSource)
             .table("profile")
-            .rowId(offerer.profile().getId())
+            .rowId(requester.profile().getId())
             .build();
 
-    Outcome<ProfileHouseholdShare, ShareRejections.Offer> outcome;
+    Outcome<ProfileHouseholdShare, ShareRejections.Request> outcome;
     try (var executor = TestFixtureWork.newExecutorRunningAsTestFixtureActor();
         var observer = dataSource.getConnection();
-        var profileLock = PostgresLockTestSupport.lockRow(offeredProfile)) {
-      // The offer has presented the code while it was live and now waits to write.
-      var offer = executor.submit(() -> offerOwnProfile(offerer, code));
+        var profileLock = PostgresLockTestSupport.lockRow(requestedProfile)) {
+      // The share request has presented the code while it was live and now waits to write.
+      var shareRequest = executor.submit(() -> requestShareOfOwnProfile(requester, code));
       PostgresLockTestSupport.awaitBlockedBackendPidRunning(
           observer, profileLock.backendPid(), "%profile%for update%");
 
       accepted(accountAdministration.revokeHouseholdAdmin(fresh(actor), host.account().getId()));
       profileLock.release();
-      outcome = offer.get(10, TimeUnit.SECONDS);
+      outcome = shareRequest.get(10, TimeUnit.SECONDS);
     }
 
     assertThat(outcome).isEqualTo(Outcome.rejected(new ShareCodeRejections.ShareCodeRefused()));
     assertThat(storedByCode(code).getStatus()).isEqualTo(ShareCodeStatus.INVALIDATED);
     assertThat(shareRepository.findAll())
-        .filteredOn(share -> share.getProfileId().equals(offerer.profile().getId()))
+        .filteredOn(share -> share.getProfileId().equals(requester.profile().getId()))
         .filteredOn(share -> share.getHouseholdId().equals(host.household().getId()))
         .isEmpty();
   }
 
   @Test
-  @DisplayName("Should keep the offer and its spent code when the issuer loses the role after it")
-  void shouldKeepOfferAndItsSpentCodeWhenIssuerLosesRoleAfterIt() {
+  @DisplayName(
+      "Should keep the share request and its spent code when the issuer loses the role after it")
+  void shouldKeepShareRequestAndItsSpentCodeWhenIssuerLosesRoleAfterIt() {
     secondAdminOf(host);
-    var offerer = track(authTestSupport.createIdentity());
+    var requester = track(authTestSupport.createIdentity());
     var code = authTestSupport.shareCodeFor(host);
-    var offered = accepted(offerOwnProfile(offerer, code));
+    var requested = accepted(requestShareOfOwnProfile(requester, code));
 
     accepted(accountAdministration.revokeHouseholdAdmin(fresh(actor), host.account().getId()));
 
     assertThat(storedByCode(code).getStatus()).isEqualTo(ShareCodeStatus.SPENT);
-    assertThat(shareRepository.findById(offered.getId()).orElseThrow().getStatus())
+    assertThat(shareRepository.findById(requested.getId()).orElseThrow().getStatus())
         .isEqualTo(ProfileShareStatus.PENDING);
   }
 
   /**
-   * The offer spends the code and then waits on the target Household's row, which its new share
-   * takes a key share of; the issuer is then disabled, which invalidates its codes. An offer that
-   * held the code and then waited for the issuer's Account would deadlock with it.
+   * The share request spends the code and then waits on the target Household's row, which its new
+   * share takes a key share of; the issuer is then disabled, which invalidates its codes. A share
+   * request that held the code and then waited for the issuer's Account would deadlock with it.
    */
   @Test
   @DisplayName(
-      "Should keep the offer and its spent code when the issuer is disabled after the offer spent"
-          + " it")
-  void shouldKeepOfferAndItsSpentCodeWhenIssuerIsDisabledAfterTheOfferSpentIt() throws Exception {
+      "Should keep the share request and its spent code when the issuer is disabled after the share"
+          + " request spent it")
+  void shouldKeepShareRequestAndItsSpentCodeWhenIssuerIsDisabledAfterTheShareRequestSpentIt()
+      throws Exception {
     secondAdminOf(host);
-    var offerer = track(authTestSupport.createIdentity());
+    var requester = track(authTestSupport.createIdentity());
     var code = authTestSupport.shareCodeFor(host);
     var targetHousehold =
         PostgresLockTestSupport.RowLockTarget.builder()
@@ -407,10 +411,10 @@ class ShareCodeIssuerAuthorityIT extends AbstractIntegrationTest {
             .rowId(host.household().getId())
             .build();
 
-    ProfileHouseholdShare offered;
+    ProfileHouseholdShare requested;
     try (var executor = TestFixtureWork.newExecutorRunningAsTestFixtureActor();
         var household = PostgresLockTestSupport.lockRow(targetHousehold)) {
-      var offer = executor.submit(() -> offerOwnProfile(offerer, code));
+      var shareRequest = executor.submit(() -> requestShareOfOwnProfile(requester, code));
       PostgresLockTestSupport.awaitWaitersBehind(jdbcTemplate, household.backendPid(), 1);
       var disabling =
           executor.submit(
@@ -418,19 +422,19 @@ class ShareCodeIssuerAuthorityIT extends AbstractIntegrationTest {
       PostgresLockTestSupport.awaitWaitersBehind(jdbcTemplate, household.backendPid(), 2);
 
       household.release();
-      offered = accepted(offer.get(10, TimeUnit.SECONDS));
+      requested = accepted(shareRequest.get(10, TimeUnit.SECONDS));
       accepted(disabling.get(10, TimeUnit.SECONDS));
     }
 
     assertThat(storedByCode(code).getStatus()).isEqualTo(ShareCodeStatus.SPENT);
-    assertThat(shareRepository.findById(offered.getId()).orElseThrow().getStatus())
+    assertThat(shareRepository.findById(requested.getId()).orElseThrow().getStatus())
         .isEqualTo(ProfileShareStatus.PENDING);
   }
 
-  private Outcome<ProfileHouseholdShare, ShareRejections.Offer> offerOwnProfile(
-      AuthTestSupport.TestIdentity offerer, String code) {
-    return profileSharingService.offerProfileShare(
-        authTestSupport.identityOf(offerer), offerer.profile().getId(), presenting(code));
+  private Outcome<ProfileHouseholdShare, ShareRejections.Request> requestShareOfOwnProfile(
+      AuthTestSupport.TestIdentity requester, String code) {
+    return profileSharingService.requestProfileShare(
+        authTestSupport.identityOf(requester), requester.profile().getId(), presenting(code));
   }
 
   private Outcome<String, ShareCodeRejections.LookUp> lookUp(String code) {

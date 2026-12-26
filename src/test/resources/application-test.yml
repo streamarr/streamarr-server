@@ -21,11 +21,11 @@ auth:
     iterations: 1
     parallelism: 1
   sharing:
-    # Tests seed offers whose time has already run out to check that reads call them EXPIRED, and
+    # Tests seed share requests whose time has already run out to check that reads call them EXPIRED, and
     # run the expiry sweep themselves when they need the stored change.
     expiry-sweep-interval: 365d
   managers:
-    # As for offers: tests run the manager invitation expiry sweep themselves.
+    # As for share requests: tests run the manager invitation expiry sweep themselves.
     expiry-sweep-interval: 365d
 
 notifications:

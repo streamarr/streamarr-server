@@ -269,9 +269,10 @@ public class ProfileAdministrationService {
         profileId);
   }
 
-  public Outcome<Profile, ProfileRejections.ChangeProfilePolicy> clearProfileContentCeiling(
+  public Outcome<Profile, ProfileRejections.ChangeProfilePolicy> removeProfileContentCeiling(
       AuthenticatedIdentity identity, UUID profileId) {
-    return applyPolicyChange(identity, new Intent.ClearProfileContentCeiling(profileId), profileId);
+    return applyPolicyChange(
+        identity, new Intent.RemoveProfileContentCeiling(profileId), profileId);
   }
 
   public Outcome<Profile, ProfileRejections.SetProfilePin> setProfilePin(
@@ -506,7 +507,7 @@ public class ProfileAdministrationService {
   /**
    * Restricting a linked Personal Profile ends the person's eligibility to manage Profiles (ADR
    * 0024), so a pending invitation naming them must not later restore it. They no longer manage
-   * that Profile either, so the invitations they sent for it and their offers of it end too.
+   * that Profile either, so the invitations and the share requests that they sent for it end too.
    */
   private void invalidateProposalsWhenRestricted(
       UUID profileId, ProfilePolicyTransition transition) {
@@ -523,7 +524,7 @@ public class ProfileAdministrationService {
 
   private void withdrawProposalsOf(UUID restrictedAccountId, UUID personalProfileId) {
     var now = clock.instant();
-    managerInvitationLifecycle.invalidatePendingByRecipientAccountId(
+    managerInvitationLifecycle.invalidatePendingForItsAccount(
         restrictedAccountId, "recipient became ineligible", now);
     leavingManagerProposals.withdraw(personalProfileId, restrictedAccountId, now);
   }

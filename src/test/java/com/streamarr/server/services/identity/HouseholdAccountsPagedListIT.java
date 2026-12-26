@@ -45,7 +45,7 @@ class HouseholdAccountsPagedListIT
    * test's members share.
    */
   record Scope(
-      AuthTestSupport.TestIdentity owner,
+      AuthTestSupport.TestIdentity admin,
       String namePrefix,
       Map<UUID, AuthTestSupport.TestIdentity> members) {}
 
@@ -56,12 +56,12 @@ class HouseholdAccountsPagedListIT
 
   @Override
   protected void deleteScope(Scope scope) {
-    auth.deleteIdentity(scope.owner());
+    auth.deleteIdentity(scope.admin());
   }
 
   @Override
   protected UUID add(Scope scope, int rank) {
-    var member = auth.createHouseholdMemberIdentity(scope.owner());
+    var member = auth.createHouseholdMemberIdentity(scope.admin());
     var account = accounts.findById(member.account().getId()).orElseThrow();
     account.setDisplayName(scope.namePrefix().toUpperCase() + rank);
     accounts.saveAndFlush(account);
@@ -78,7 +78,7 @@ class HouseholdAccountsPagedListIT
 
   @Override
   protected ListPage<UserAccount> page(Scope scope, PageRequest request) {
-    var householdId = scope.owner().household().getId();
+    var householdId = scope.admin().household().getId();
     return administration.accountPages(Map.of(householdId, request)).get(householdId);
   }
 
@@ -118,9 +118,9 @@ class HouseholdAccountsPagedListIT
       var secondAccounts = IntStream.range(0, 3).mapToObj(rank -> add(second, rank)).toList();
       var secondMiddle = accounts.findById(secondAccounts.get(1)).orElseThrow();
       var requests = new LinkedHashMap<UUID, PageRequest>();
-      requests.put(first.owner().household().getId(), from(positionBeforeArrangedItems(first), 2));
+      requests.put(first.admin().household().getId(), from(positionBeforeArrangedItems(first), 2));
       requests.put(
-          second.owner().household().getId(),
+          second.admin().household().getId(),
           from(
               Optional.of(
                   new Position(
@@ -130,9 +130,9 @@ class HouseholdAccountsPagedListIT
 
       var pages = administration.accountPages(requests);
 
-      assertThat(ids(pages.get(first.owner().household().getId())))
+      assertThat(ids(pages.get(first.admin().household().getId())))
           .containsExactly(firstAccounts.get(0), firstAccounts.get(1));
-      assertThat(ids(pages.get(second.owner().household().getId())))
+      assertThat(ids(pages.get(second.admin().household().getId())))
           .containsExactly(secondAccounts.get(2));
     } finally {
       deleteScope(first);

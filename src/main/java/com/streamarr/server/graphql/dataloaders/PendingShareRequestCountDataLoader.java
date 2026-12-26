@@ -12,15 +12,15 @@ import lombok.RequiredArgsConstructor;
 import org.dataloader.MappedBatchLoader;
 
 /**
- * How many offers wait for each Household of a response to answer them, counted together for each
- * reader.
+ * How many share requests wait for the answer of each Household of a response, counted together for
+ * each reader.
  */
-@DgsDataLoader(name = PendingOfferCountDataLoader.NAME)
+@DgsDataLoader(name = PendingShareRequestCountDataLoader.NAME)
 @RequiredArgsConstructor
-public class PendingOfferCountDataLoader
+public class PendingShareRequestCountDataLoader
     implements MappedBatchLoader<ReaderLoaderKey<UUID>, Integer> {
 
-  public static final String NAME = "pendingOfferCount";
+  public static final String NAME = "pendingShareRequestCount";
 
   private final ProfileSharingService profileSharingService;
 
@@ -29,6 +29,6 @@ public class PendingOfferCountDataLoader
       Set<ReaderLoaderKey<UUID>> keys) {
     return CompletableFuture.completedFuture(
         ReaderLoaderKey.loadByReader(
-            keys, profileSharingService::pendingOfferCounts, Function.identity()));
+            keys, profileSharingService::pendingShareRequestCounts, Function.identity()));
   }
 }

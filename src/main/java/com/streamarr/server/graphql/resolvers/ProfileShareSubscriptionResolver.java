@@ -62,23 +62,24 @@ public class ProfileShareSubscriptionResolver {
   }
 
   @DgsData(parentType = "ProfileShareChange")
-  public int pendingOfferCount(@InputArgument String householdId) {
+  public int pendingShareRequestCount(@InputArgument String householdId) {
     var id = Ids.parseUuid(householdId);
     return profileSharingService
-        .pendingOfferCounts(authorizationService.currentIdentity(), Set.of(id))
+        .pendingShareRequestCounts(authorizationService.currentIdentity(), Set.of(id))
         .get(id);
   }
 
   @DgsData(parentType = "ProfileShareChange")
   public KeyedPlacement householdSharesPlacement(
       @InputArgument List<ProfileShareStatus> statuses,
-      @InputArgument Boolean visitorsOnly,
+      @InputArgument Boolean visitingProfilesOnly,
       DataFetchingEnvironment dfe) {
     return placement(
         dfe,
         share ->
             edgeInHousehold(
-                ShareListCursors.householdScope(share.householdId(), statuses, visitorsOnly),
+                ShareListCursors.householdScope(
+                    share.householdId(), statuses, visitingProfilesOnly),
                 share.id()));
   }
 

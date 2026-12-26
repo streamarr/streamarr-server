@@ -93,24 +93,28 @@ class CredentialErrorsTest {
   }
 
   @Test
-  @DisplayName("Should map the reoffer path when a Household is not found")
-  void shouldMapReofferPathWhenHouseholdNotFound() {
-    assertThat(CredentialErrors.toIssueError(new CredentialRejections.ReofferHouseholdNotFound()))
+  @DisplayName("Should map the householdsToRequestAgain path when a Household is not found")
+  void shouldMapHouseholdsToRequestAgainPathWhenHouseholdNotFound() {
+    assertThat(
+            CredentialErrors.toIssueError(
+                new CredentialRejections.HouseholdToRequestAgainNotFound()))
         .isInstanceOfSatisfying(
-            ReofferHouseholdNotFoundError.class,
-            error -> assertThat(error.inputPath()).containsExactly("reofferHouseholdIds"));
+            HouseholdToRequestAgainNotFoundError.class,
+            error -> assertThat(error.inputPath()).containsExactly("householdIdsToRequestAgain"));
   }
 
   @Test
   @DisplayName("Should ask for a current share when the Profile is not shared with the Household")
   void shouldAskForCurrentShareWhenProfileNotSharedWithHousehold() {
-    assertThat(CredentialErrors.toIssueError(new CredentialRejections.ReofferHouseholdNotShared()))
+    assertThat(
+            CredentialErrors.toIssueError(
+                new CredentialRejections.HouseholdToRequestAgainNotShared()))
         .isInstanceOfSatisfying(
-            ReofferHouseholdNotSharedError.class,
+            HouseholdToRequestAgainNotSharedError.class,
             error -> {
               assertThat(error.message())
                   .isEqualTo("Choose a Household that the Profile is shared with now.");
-              assertThat(error.inputPath()).containsExactly("reofferHouseholdIds");
+              assertThat(error.inputPath()).containsExactly("householdIdsToRequestAgain");
             });
   }
 

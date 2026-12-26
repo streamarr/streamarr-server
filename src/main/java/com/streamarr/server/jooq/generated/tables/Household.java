@@ -7,7 +7,7 @@ package com.streamarr.server.jooq.generated.tables;
 import com.streamarr.server.jooq.generated.Keys;
 import com.streamarr.server.jooq.generated.Public;
 import com.streamarr.server.jooq.generated.tables.AccountInvitation.AccountInvitationPath;
-import com.streamarr.server.jooq.generated.tables.AccountInvitationReoffer.AccountInvitationReofferPath;
+import com.streamarr.server.jooq.generated.tables.AccountInvitationShareHousehold.AccountInvitationShareHouseholdPath;
 import com.streamarr.server.jooq.generated.tables.AuthSession.AuthSessionPath;
 import com.streamarr.server.jooq.generated.tables.DeviceAuthorization.DeviceAuthorizationPath;
 import com.streamarr.server.jooq.generated.tables.DeviceRegistration.DeviceRegistrationPath;
@@ -188,17 +188,17 @@ public class Household extends TableImpl<HouseholdRecord> {
         return _accountInvitation;
     }
 
-    private transient AccountInvitationReofferPath _accountInvitationReoffer;
+    private transient AccountInvitationShareHouseholdPath _accountInvitationShareHousehold;
 
     /**
      * Get the implicit to-many join path to the
-     * <code>public.account_invitation_reoffer</code> table
+     * <code>public.account_invitation_share_household</code> table
      */
-    public AccountInvitationReofferPath accountInvitationReoffer() {
-        if (_accountInvitationReoffer == null)
-            _accountInvitationReoffer = new AccountInvitationReofferPath(this, null, Keys.ACCOUNT_INVITATION_REOFFER__FK_ACCOUNT_INVITATION_REOFFER_HOUSEHOLD.getInverseKey());
+    public AccountInvitationShareHouseholdPath accountInvitationShareHousehold() {
+        if (_accountInvitationShareHousehold == null)
+            _accountInvitationShareHousehold = new AccountInvitationShareHouseholdPath(this, null, Keys.ACCOUNT_INVITATION_SHARE_HOUSEHOLD__FK_ACCOUNT_INVITATION_SHARE_HOUSEHOLD_HOUSEHOLD.getInverseKey());
 
-        return _accountInvitationReoffer;
+        return _accountInvitationShareHousehold;
     }
 
     private transient AuthSessionPath _authSession;

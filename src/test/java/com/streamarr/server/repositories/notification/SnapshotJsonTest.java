@@ -13,8 +13,8 @@ import com.streamarr.server.services.events.notification.ProfileShareAnswer;
 import com.streamarr.server.services.events.notification.ProfileShareAnsweredSnapshot;
 import com.streamarr.server.services.events.notification.ProfileShareEndedBy;
 import com.streamarr.server.services.events.notification.ProfileShareEndedSnapshot;
-import com.streamarr.server.services.events.notification.ProfileShareOfferedSnapshot;
 import com.streamarr.server.services.events.notification.ProfileShareReader;
+import com.streamarr.server.services.events.notification.ProfileShareRequestedSnapshot;
 import com.streamarr.server.services.events.notification.SharingNotificationKinds;
 import com.streamarr.server.support.SpecifiedOnlyNotificationKinds;
 import com.streamarr.server.support.SpecifiedOnlyNotificationKinds.HouseholdNewsSnapshot;
@@ -40,17 +40,17 @@ class SnapshotJsonTest {
 
   private static final Map<NotificationKind, List<NotificationSnapshot>> SAMPLES =
       Map.of(
-          SharingNotificationKinds.PROFILE_SHARE_OFFERED,
+          SharingNotificationKinds.PROFILE_SHARE_REQUESTED,
           List.of(
-              new ProfileShareOfferedSnapshot(NAME, Optional.empty()),
-              new ProfileShareOfferedSnapshot(NAME, Optional.of(ProfileShareAnswer.ACCEPTED))),
+              new ProfileShareRequestedSnapshot(NAME, Optional.empty()),
+              new ProfileShareRequestedSnapshot(NAME, Optional.of(ProfileShareAnswer.ACCEPTED))),
           SharingNotificationKinds.PROFILE_SHARE_ANSWERED,
           List.of(
               new ProfileShareAnsweredSnapshot(
                   NAME,
                   HOUSEHOLD_NAME,
                   ProfileShareReader.PROFILE_ACCOUNT,
-                  ProfileShareAnswer.REJECTED)),
+                  ProfileShareAnswer.DECLINED)),
           SharingNotificationKinds.PROFILE_SHARE_ENDED,
           List.of(
               new ProfileShareEndedSnapshot(

@@ -152,8 +152,8 @@ class PasswordChangeLockOrderIT extends AbstractIntegrationTest {
 
   @Test
   @DisplayName(
-      "Should start the new session without a Profile when the selection changes during the password"
-          + " change")
+      "Should start the new session without a Profile when the selection changes during the"
+          + " password change")
   void shouldStartNewSessionWithoutProfileWhenSelectionChangesDuringPasswordChange()
       throws Exception {
     var ended =
@@ -288,15 +288,16 @@ class PasswordChangeLockOrderIT extends AbstractIntegrationTest {
 
   @Test
   @DisplayName(
-      "Should cancel an offer of the caller's own Profile when the caller changes the password")
-  void shouldCancelOfferOfCallersOwnProfileWhenCallerChangesPassword() throws Exception {
-    var offer =
+      "Should cancel a share request for the caller's own Profile when the caller changes the"
+          + " password")
+  void shouldCancelShareRequestOfCallersOwnProfileWhenCallerChangesPassword() throws Exception {
+    var shareRequest =
         shares.saveAndFlush(
             ProfileHouseholdShare.builder()
                 .profileId(caller.profile().getId())
                 .householdId(administrator.household().getId())
                 .status(ProfileShareStatus.PENDING)
-                .offeredByAccountId(caller.account().getId())
+                .requestedByAccountId(caller.account().getId())
                 .expiresAt(Instant.now().plus(Duration.ofDays(1)))
                 .build());
     var identity = authTestSupport.identityOf(caller);
@@ -305,7 +306,7 @@ class PasswordChangeLockOrderIT extends AbstractIntegrationTest {
         race(
             rowOf("profile", caller.profile().getId()),
             changePasswordOf(caller),
-            () -> accepted(profileSharing.cancelProfileShare(identity, offer.getId())));
+            () -> accepted(profileSharing.cancelProfileShare(identity, shareRequest.getId())));
 
     assertThat(ended.first().get().session().getSelectedProfileId())
         .isEqualTo(caller.profile().getId());

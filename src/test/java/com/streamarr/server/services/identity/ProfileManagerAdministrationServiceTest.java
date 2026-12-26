@@ -703,13 +703,13 @@ class ProfileManagerAdministrationServiceTest {
     managers.tryGrantDirectManagement(recipient.getId(), orphan.getId());
     var restorable =
         invitations.save(pendingInvitation(orphan.getId(), recipient.getId(), inviter.getId()));
-    var offered =
+    var requested =
         shares.save(
             ProfileHouseholdShare.builder()
                 .profileId(orphan.getId())
                 .householdId(UUID.randomUUID())
                 .status(ProfileShareStatus.PENDING)
-                .offeredByAccountId(recipient.getId())
+                .requestedByAccountId(recipient.getId())
                 .expiresAt(NOW.plusSeconds(3600))
                 .build());
 
@@ -720,9 +720,9 @@ class ProfileManagerAdministrationServiceTest {
     assertThat(managers.existsByAccountIdAndProfileId(recipient.getId(), orphan.getId())).isFalse();
     assertThat(invitations.findById(restorable.getId()).orElseThrow())
         .satisfies(ProfileManagerAdministrationServiceTest::invalidatedForItsAccountAlone);
-    assertThat(shares.findById(offered.getId()).orElseThrow().getStatus())
+    assertThat(shares.findById(requested.getId()).orElseThrow().getStatus())
         .isEqualTo(ProfileShareStatus.INVALIDATED);
-    assertThat(shares.findById(offered.getId()).orElseThrow().getLastModifiedOn()).isEqualTo(NOW);
+    assertThat(shares.findById(requested.getId()).orElseThrow().getLastModifiedOn()).isEqualTo(NOW);
     assertThat(audit.entries())
         .singleElement()
         .satisfies(entry -> {
@@ -759,7 +759,8 @@ class ProfileManagerAdministrationServiceTest {
 
   @Test
   @DisplayName(
-      "Should remove a direct manager and invalidate their proposals when the sovereign Account acts on its Personal Profile")
+      "Should remove a direct manager and invalidate their proposals when the sovereign Account"
+          + " acts on its Personal Profile")
   void
       shouldRemoveDirectManagerAndInvalidateTheirProposalsWhenSovereignAccountActsOnPersonalProfile() {
     var personal =
@@ -770,13 +771,13 @@ class ProfileManagerAdministrationServiceTest {
         invitations.save(pendingInvitation(personal.getId(), recipient.getId(), inviter.getId()));
     var proposed =
         invitations.save(pendingInvitation(personal.getId(), UUID.randomUUID(), recipient.getId()));
-    var offered =
+    var requested =
         shares.save(
             ProfileHouseholdShare.builder()
                 .profileId(personal.getId())
                 .householdId(UUID.randomUUID())
                 .status(ProfileShareStatus.PENDING)
-                .offeredByAccountId(recipient.getId())
+                .requestedByAccountId(recipient.getId())
                 .expiresAt(NOW.plusSeconds(3600))
                 .build());
 
@@ -788,7 +789,7 @@ class ProfileManagerAdministrationServiceTest {
         .satisfies(ProfileManagerAdministrationServiceTest::invalidatedForItsAccountAlone);
     assertThat(invitations.findById(proposed.getId()).orElseThrow().getStatus())
         .isEqualTo(ProfileManagerInvitationStatus.INVALIDATED);
-    assertThat(shares.findById(offered.getId()).orElseThrow().getStatus())
+    assertThat(shares.findById(requested.getId()).orElseThrow().getStatus())
         .isEqualTo(ProfileShareStatus.INVALIDATED);
 
     assertThat(

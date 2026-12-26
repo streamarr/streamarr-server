@@ -168,13 +168,14 @@ class AccountLifecycleServiceTest {
       "Should announce an earlier share into the destination when the Account and its Personal"
           + " Profile move there")
   void shouldAnnounceEarlierShareIntoDestinationWhenAccountAndPersonalProfileMoveThere() {
-    // Nothing writes the declined offer, yet the Profile stops being a visitor there.
-    var declinedOffer =
+    // Nothing writes the declined share request, yet the Profile stops being a visiting Profile
+    // there.
+    var declinedShareRequest =
         shares.save(
             ProfileHouseholdShare.builder()
                 .profileId(mover.getPersonalProfileId())
                 .householdId(destination.getId())
-                .status(ProfileShareStatus.REJECTED)
+                .status(ProfileShareStatus.DECLINED)
                 .build());
 
     assertThat(service.transferAccount(identity(), transferCommand().build()))
@@ -182,7 +183,7 @@ class AccountLifecycleServiceTest {
 
     assertThat(shareEvents.getEventsOfType(ProfileShareChangedEvent.class))
         .extracting(ProfileShareChangedEvent::share)
-        .contains(ChangedShare.of(declinedOffer));
+        .contains(ChangedShare.of(declinedShareRequest));
   }
 
   @ParameterizedTest
@@ -285,16 +286,16 @@ class AccountLifecycleServiceTest {
   @ParameterizedTest
   @EnumSource(SourceHouseholdAccess.class)
   @DisplayName(
-      "Should invalidate the Personal Profile's waiting manager invitations and offers when its"
-          + " Account transfers")
-  void shouldInvalidatePersonalProfilesWaitingInvitationsAndOffersWhenItsAccountTransfers(
+      "Should invalidate the Personal Profile's waiting manager invitations and share requests when"
+          + " its Account transfers")
+  void shouldInvalidatePersonalProfilesWaitingInvitationsAndShareRequestsWhenItsAccountTransfers(
       SourceHouseholdAccess access) {
     var invitation =
         managerInvitations.save(
             managerInvitation().profileId(mover.getPersonalProfileId()).build());
-    var offer = shares.save(shareOffer().profileId(mover.getPersonalProfileId()).build());
+    var shareRequest = shares.save(shareRequest().profileId(mover.getPersonalProfileId()).build());
     var unrelatedInvitation = managerInvitations.save(managerInvitation().build());
-    var unrelatedOffer = shares.save(shareOffer().build());
+    var unrelatedShareRequest = shares.save(shareRequest().build());
 
     assertThat(
             service.transferAccount(
@@ -305,7 +306,7 @@ class AccountLifecycleServiceTest {
         .get()
         .extracting(saved -> saved.statusAt(NOW))
         .isEqualTo(ProfileManagerInvitationStatus.INVALIDATED);
-    assertThat(shares.findById(offer.getId()))
+    assertThat(shares.findById(shareRequest.getId()))
         .get()
         .extracting(ProfileHouseholdShare::getStatus)
         .isEqualTo(ProfileShareStatus.INVALIDATED);
@@ -313,7 +314,7 @@ class AccountLifecycleServiceTest {
         .get()
         .extracting(saved -> saved.statusAt(NOW))
         .isEqualTo(ProfileManagerInvitationStatus.PENDING);
-    assertThat(shares.findById(unrelatedOffer.getId()))
+    assertThat(shares.findById(unrelatedShareRequest.getId()))
         .get()
         .extracting(ProfileHouseholdShare::getStatus)
         .isEqualTo(ProfileShareStatus.PENDING);
@@ -572,12 +573,12 @@ class AccountLifecycleServiceTest {
 
   @ParameterizedTest
   @CsvSource({"ADMIN, ISSUER", "ADMIN, PROFILE", "SELF, ISSUER", "SELF, PROFILE"})
-  @DisplayName("Should invalidate a share offer when deletion removes its offerer or Profile")
-  void shouldInvalidateShareOfferWhenDeletionRemovesOffererOrProfile(
+  @DisplayName("Should invalidate a share request when deletion removes its requester or Profile")
+  void shouldInvalidateShareRequestWhenDeletionRemovesRequesterOrProfile(
       DeletionCaller caller, ArtifactBinding binding) {
-    var fixture = shareOffer();
+    var fixture = shareRequest();
     if (binding == ArtifactBinding.ISSUER) {
-      fixture.offeredByAccountId(mover.getId());
+      fixture.requestedByAccountId(mover.getId());
     }
 
     if (binding == ArtifactBinding.PROFILE) {
@@ -585,7 +586,7 @@ class AccountLifecycleServiceTest {
     }
 
     var target = shares.save(fixture.build());
-    var unrelated = shares.save(shareOffer().build());
+    var unrelated = shares.save(shareRequest().build());
 
     deleteAccount(caller);
 
@@ -927,12 +928,12 @@ class AccountLifecycleServiceTest {
         .secretDigest(new byte[] {1});
   }
 
-  private ProfileHouseholdShare.ProfileHouseholdShareBuilder<?, ?> shareOffer() {
+  private ProfileHouseholdShare.ProfileHouseholdShareBuilder<?, ?> shareRequest() {
     return ProfileHouseholdShare.builder()
         .profileId(UUID.randomUUID())
         .householdId(UUID.randomUUID())
         .status(ProfileShareStatus.PENDING)
-        .offeredByAccountId(UUID.randomUUID());
+        .requestedByAccountId(UUID.randomUUID());
   }
 
   private enum DeletionCaller {

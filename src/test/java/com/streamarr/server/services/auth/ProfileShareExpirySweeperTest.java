@@ -35,10 +35,10 @@ class ProfileShareExpirySweeperTest {
           new MutableClock(currentTime));
 
   @Test
-  @DisplayName("Should expire and announce an offer when its time runs out before the sweep")
-  void shouldExpireAndAnnounceAnOfferWhenItsTimeRunsOutBeforeTheSweep() {
-    var lapsing = offer(Duration.ofMinutes(1));
-    var live = offer(Duration.ofMinutes(10));
+  @DisplayName("Should expire and announce a share request when its time runs out before the sweep")
+  void shouldExpireAndAnnounceAShareRequestWhenItsTimeRunsOutBeforeTheSweep() {
+    var lapsing = shareRequest(Duration.ofMinutes(1));
+    var live = shareRequest(Duration.ofMinutes(10));
     currentTime.set(currentTime.get().plus(Duration.ofMinutes(2)));
 
     sweeper.sweep();
@@ -57,22 +57,22 @@ class ProfileShareExpirySweeperTest {
   }
 
   @Test
-  @DisplayName("Should announce nothing when no offer's time has run out")
-  void shouldAnnounceNothingWhenNoOffersTimeHasRunOut() {
-    offer(Duration.ofMinutes(10));
+  @DisplayName("Should announce nothing when no share request's time has run out")
+  void shouldAnnounceNothingWhenNoShareRequestsTimeHasRunOut() {
+    shareRequest(Duration.ofMinutes(10));
 
     sweeper.sweep();
 
     assertThat(events.getEventsOfType(ProfileShareChangedEvent.class)).isEmpty();
   }
 
-  private ProfileHouseholdShare offer(Duration untilExpiry) {
+  private ProfileHouseholdShare shareRequest(Duration untilExpiry) {
     return shares.save(
         ProfileHouseholdShare.builder()
             .profileId(UUID.randomUUID())
             .householdId(UUID.randomUUID())
             .status(ProfileShareStatus.PENDING)
-            .offeredByAccountId(UUID.randomUUID())
+            .requestedByAccountId(UUID.randomUUID())
             .expiresAt(currentTime.get().plus(untilExpiry))
             .build());
   }

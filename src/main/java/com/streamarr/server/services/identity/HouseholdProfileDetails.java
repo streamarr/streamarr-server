@@ -10,6 +10,6 @@ import lombok.NonNull;
  */
 public record HouseholdProfileDetails(
     @NonNull ProfileAdministrationDetails administration,
-    boolean visitor,
+    boolean visitingProfile,
     boolean locked,
     boolean available) {}

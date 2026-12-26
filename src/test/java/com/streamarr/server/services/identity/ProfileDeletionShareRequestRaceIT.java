@@ -40,15 +40,15 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.transaction.support.TransactionTemplate;
 
 /**
- * An offer holds its Profile from its first statement until it commits, and deleting a Profile
- * dismisses every Notification about its shares (ADR 0063 §Dismissal). So a Profile deleted while
- * an offer of it commits leaves no Notification about that offer, whichever way it is deleted.
+ * A share request holds its Profile from its first statement until it commits, and deleting a
+ * Profile dismisses every Notification about its shares (ADR 0063 §Dismissal). So a Profile deleted
+ * while a share request for it commits leaves no Notification about it, however it is deleted.
  */
 @Tag("IntegrationTest")
-@DisplayName("Profile Deletion Offer Race Integration Tests")
-class ProfileDeletionOfferRaceIT extends AbstractIntegrationTest {
+@DisplayName("Profile Deletion Share Request Race Integration Tests")
+class ProfileDeletionShareRequestRaceIT extends AbstractIntegrationTest {
 
-  private static final String OFFER_COMMIT = "commit";
+  private static final String SHARE_REQUEST_COMMIT = "commit";
 
   @Autowired private ProfileSharingService sharing;
   @Autowired private ProfileLifecycleService profileLifecycle;
@@ -91,22 +91,23 @@ class ProfileDeletionOfferRaceIT extends AbstractIntegrationTest {
 
   @AfterEach
   void tearDown() {
-    rows.deleteOf(identities.stream().map(ProfileDeletionOfferRaceIT::accountOf).toList());
+    rows.deleteOf(identities.stream().map(ProfileDeletionShareRequestRaceIT::accountOf).toList());
     identities.reversed().forEach(authTestSupport::deleteIdentity);
   }
 
   /**
-   * The test holds the guard of the offer's target Household, which the offer takes at its commit,
-   * so the offer waits there holding its Profile, its share and its requests; the deletion then
-   * waits for the Profile behind it.
+   * The test holds the guard of the share request's target Household, which the share request takes
+   * at its commit, so the share request waits there holding its Profile, its share and its
+   * Notification requests; the deletion then waits for the Profile behind it.
    */
   @ParameterizedTest
   @EnumSource(ProfileDeletion.class)
   @DisplayName(
-      "Should leave no Notification about an offer when its Profile is deleted while the offer"
-          + " commits")
-  void shouldLeaveNoNotificationAboutAnOfferWhenItsProfileIsDeletedWhileTheOfferCommits(
-      ProfileDeletion deletion) throws Exception {
+      "Should leave no Notification about a share request when its Profile is deleted while the"
+          + " share request commits")
+  void
+      shouldLeaveNoNotificationAboutAShareRequestWhenItsProfileIsDeletedWhileTheShareRequestCommits(
+          ProfileDeletion deletion) throws Exception {
     var doomed = deletion.doomedProfile(this);
     var code = authTestSupport.shareCodeFor(riverside);
     var guardOfTheTarget =
@@ -117,26 +118,26 @@ class ProfileDeletionOfferRaceIT extends AbstractIntegrationTest {
             .rowId(riverside.household().getId())
             .build();
 
-    ProfileHouseholdShare offer;
+    ProfileHouseholdShare shareRequest;
     Outcome<?, ?> deleted;
     try (var executor = TestFixtureWork.newExecutorRunningAsTestFixtureActor();
         var guard = lockRow(guardOfTheTarget)) {
-      var offering = executor.submit(() -> offer(doomed.profile(), code));
+      var requesting = executor.submit(() -> requestShare(doomed.profile(), code));
       awaitWaitersBehind(jdbcTemplate, guard.backendPid(), 1);
-      assertThat(waitersBehind(jdbcTemplate, guard.backendPid(), OFFER_COMMIT))
-          .as("the offer waits at its commit")
+      assertThat(waitersBehind(jdbcTemplate, guard.backendPid(), SHARE_REQUEST_COMMIT))
+          .as("the share request waits at its commit")
           .isOne();
       var deleting = executor.submit(() -> deletion.delete(this, doomed));
       awaitWaitersBehind(jdbcTemplate, guard.backendPid(), 2);
 
       guard.release();
-      offer = offering.get(10, TimeUnit.SECONDS);
+      shareRequest = requesting.get(10, TimeUnit.SECONDS);
       deleted = deleting.get(10, TimeUnit.SECONDS);
     }
 
     assertThat(deleted).isInstanceOf(Outcome.Accepted.class);
     assertThat(profileRepository.findById(doomed.profile().getId())).isEmpty();
-    assertThat(rows.about(SubjectReference.profileShare(offer.getId()))).isEmpty();
+    assertThat(rows.about(SubjectReference.profileShare(shareRequest.getId()))).isEmpty();
     assertThat(rows.of(accountOf(riverside))).isEmpty();
   }
 
@@ -146,7 +147,7 @@ class ProfileDeletionOfferRaceIT extends AbstractIntegrationTest {
     WITH_ITS_ACCOUNT,
     WITH_ITS_HOUSEHOLD;
 
-    Doomed doomedProfile(ProfileDeletionOfferRaceIT test) {
+    Doomed doomedProfile(ProfileDeletionShareRequestRaceIT test) {
       return switch (this) {
         case BY_A_SERVER_ADMIN ->
             new Doomed(test.steps.profileManagedBy("Kai", test.sam, test.sam), test.sam);
@@ -161,7 +162,7 @@ class ProfileDeletionOfferRaceIT extends AbstractIntegrationTest {
       };
     }
 
-    Outcome<?, ?> delete(ProfileDeletionOfferRaceIT test, Doomed doomed) {
+    Outcome<?, ?> delete(ProfileDeletionShareRequestRaceIT test, Doomed doomed) {
       var actor = test.authTestSupport.freshIdentityOf(test.serverAdmin);
       return switch (this) {
         case BY_A_SERVER_ADMIN ->
@@ -171,7 +172,7 @@ class ProfileDeletionOfferRaceIT extends AbstractIntegrationTest {
             test.accountLifecycle.administrativelyDeleteAccount(
                 actor,
                 AdministrativelyDeleteAccountCommand.builder()
-                    .accountId(doomed.owner().account().getId())
+                    .accountId(doomed.manager().account().getId())
                     .profileCleanup(ProfileCleanup.ERASE_PROFILE)
                     .reason("left")
                     .build());
@@ -179,7 +180,7 @@ class ProfileDeletionOfferRaceIT extends AbstractIntegrationTest {
             test.householdDeletion.deleteLastAccountAndHousehold(
                 actor,
                 DeleteLastAccountAndHouseholdCommand.builder()
-                    .householdId(doomed.owner().household().getId())
+                    .householdId(doomed.manager().household().getId())
                     .reason("closing")
                     .build());
       };
@@ -187,19 +188,21 @@ class ProfileDeletionOfferRaceIT extends AbstractIntegrationTest {
   }
 
   /** The Profile to delete, and the identity whose Account or Household goes with it. */
-  private record Doomed(Profile profile, TestIdentity owner) {}
+  private record Doomed(Profile profile, TestIdentity manager) {}
 
-  /** A ServerAdmin offers the Profile to Riverside with a code that Riverside issued. */
-  private ProfileHouseholdShare offer(Profile profile, String code) {
+  /**
+   * A ServerAdmin requests to share the Profile with Riverside, with a code that Riverside issued.
+   */
+  private ProfileHouseholdShare requestShare(Profile profile, String code) {
     return sharing
-        .offerProfileShare(
+        .requestProfileShare(
             authTestSupport.identityOf(serverAdmin),
             profile.getId(),
             ShareCodeCommand.builder().code(code).ipAddress(ShareSteps.IP_ADDRESS).build())
         .fold(
             share -> share,
             rejection -> {
-              throw new IllegalStateException("The offer was refused: " + rejection);
+              throw new IllegalStateException("The share request was refused: " + rejection);
             });
   }
 

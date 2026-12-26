@@ -1,28 +1,28 @@
 // Profile sharing (ADR 0024 §Profile sharing): a share makes one Profile available to a Household
 // without copying data. Share-derived authority never creates another portable relationship.
 
-// ServerAdmin or a manager offers; a self-managed Personal Profile is offered only by its own
-// Account or ServerAdmin, because acceptance admits the person to the Household.
-@id("offer-profile-share-as-offerable-manager-or-server-admin")
+// A ProfileManager or a ServerAdmin sends a share request. For a self-managed Personal Profile only
+// its own Account or a ServerAdmin does, because acceptance admits the person to the Household.
+@id("request-profile-share-as-manager-or-server-admin")
 permit (
   principal,
-  action == Streamarr::Action::"offerProfileShare",
+  action == Streamarr::Action::"requestProfileShare",
   resource
 )
 when {
   principal has enabled && principal.enabled &&
-  ((resource has offerableByPrincipal && resource.offerableByPrincipal) ||
+  ((resource has shareableByPrincipal && resource.shareableByPrincipal) ||
    (principal has serverAdmin && principal.serverAdmin))
 };
 
-// The offering side sees every share of the Profile and the name of each Household it is into: its
-// managers and ServerAdmin. The Account of a self-managed Personal Profile manages it; the Account
+// The Profile's side, its managers and ServerAdmin, sees every share of the Profile and the name of
+// each Household it is into. The Account of a self-managed Personal Profile manages it; the Account
 // of a supervised one does not. A HouseholdAdmin who only hosts the Profile sees only the share
 // into their own Household, from that Household's side (ADR 0024).
-@id("view-profile-share-households-as-manager-or-server-admin")
+@id("view-profile-shares-as-manager-or-server-admin")
 permit (
   principal,
-  action == Streamarr::Action::"viewProfileShareHouseholds",
+  action == Streamarr::Action::"viewProfileShares",
   resource
 )
 when {
@@ -57,14 +57,14 @@ when {
 };
 
 // The target Household consents through its live HouseholdAdmins; ServerAdmin may act for them.
-// Lifecycle (pending, active, expiry) is the conditional transition's business, not authority's:
-// a decided offer answers with its typed lifecycle error, never a policy denial.
-@id("decide-pending-share-as-target-admin-or-server-admin")
+// Lifecycle (pending, active, expiry) is the conditional transition's business, not authority's: a
+// share request that was already answered gets its typed lifecycle error, never a policy denial.
+@id("decide-share-request-as-target-admin-or-server-admin")
 permit (
   principal,
   action in
     [Streamarr::Action::"acceptProfileShare",
-     Streamarr::Action::"rejectProfileShare"],
+     Streamarr::Action::"declineProfileShare"],
   resource
 )
 when {
@@ -73,9 +73,10 @@ when {
    (principal has serverAdmin && principal.serverAdmin))
 };
 
-// The offerer may withdraw while pending; so may the sovereign Account whose Personal Profile is
-// on offer (ADR 0024 §Invitations); ServerAdmin may withdraw any pending offer.
-@id("cancel-pending-share-as-offerer-sovereign-or-server-admin")
+// The Account that sent a share request may cancel it while it is pending, and so may the sovereign
+// Account whose Personal Profile it would share (ADR 0024). A ServerAdmin may cancel any pending
+// share request.
+@id("cancel-share-request-as-requester-sovereign-or-server-admin")
 permit (
   principal,
   action == Streamarr::Action::"cancelProfileShare",
@@ -83,7 +84,7 @@ permit (
 )
 when {
   principal has enabled && principal.enabled &&
-  ((resource has offeredByPrincipal && resource.offeredByPrincipal) ||
+  ((resource has requestedByPrincipal && resource.requestedByPrincipal) ||
    (resource has sovereignOverProfileByPrincipal && resource.sovereignOverProfileByPrincipal) ||
    (principal has serverAdmin && principal.serverAdmin))
 };
@@ -121,8 +122,8 @@ when {
 
 // A Household's live HouseholdAdmin issues share codes for it, lists them, and withdraws any of
 // them, whoever issued it; ServerAdmin may for any Household (ADR 0024 §Share codes). Issuing
-// invites an offer and consents to nothing: who may offer which Profile, and who accepts, stay
-// with the rules above. The live role decides, never the signed one, so a code is never issued on
+// consents to nothing: the rules above still decide who may send a share request for which Profile,
+// and who may accept it. The live role decides, never the signed one, so a code is never issued on
 // authority its issuer has already lost.
 @id("administer-household-share-codes-as-local-admin-or-server-admin")
 permit (

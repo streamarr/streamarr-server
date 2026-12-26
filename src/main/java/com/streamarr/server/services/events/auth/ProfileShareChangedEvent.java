@@ -8,31 +8,34 @@ import lombok.Builder;
 import lombok.NonNull;
 
 /**
- * A write changed one share, or is about to delete it ({@code removal}). {@code live} says the
- * share was pending or active when the change was made. {@code changedAt} is the instant the write
- * records on the share and checks the offer's expiry against; a move or deletion has none.
+ * A write changed one share, or is about to delete it ({@code removal}). {@code liveBefore}: it was
+ * pending or active until then, or is new. {@code changedAt} is the instant the write records on
+ * the share and checks the share request's expiry against; a move or deletion has none.
  */
 @Builder
 public record ProfileShareChangedEvent(
     @NonNull ChangedShare share,
-    boolean live,
+    boolean liveBefore,
     boolean removal,
     @NonNull ShareAction action,
     @NonNull Optional<Instant> changedAt) {
 
   /** A change after which the share is still stored, and that tells neither side anything. */
-  public ProfileShareChangedEvent(ChangedShare share, boolean live) {
-    this(share, live, false, new ShareAction.Other(), Optional.empty());
+  public ProfileShareChangedEvent(ChangedShare share, boolean liveBefore) {
+    this(share, liveBefore, false, new ShareAction.Other(), Optional.empty());
   }
 
   /** A change that tells neither side of the share anything: its deletion when {@code removal}. */
-  public ProfileShareChangedEvent(ChangedShare share, boolean live, boolean removal) {
-    this(share, live, removal, new ShareAction.Other(), Optional.empty());
+  public ProfileShareChangedEvent(ChangedShare share, boolean liveBefore, boolean removal) {
+    this(share, liveBefore, removal, new ShareAction.Other(), Optional.empty());
   }
 
-  /** Whether this change ended the share: it was pending or active until this change. */
-  public boolean ended() {
-    return live && !share.status().isLive();
+  /**
+   * Whether the share was pending or active until this change and is over now. Of the removals,
+   * that is true only for a share request whose time had run out before.
+   */
+  public boolean stoppedBeingLive() {
+    return liveBefore && !share.status().isLive();
   }
 
   /**

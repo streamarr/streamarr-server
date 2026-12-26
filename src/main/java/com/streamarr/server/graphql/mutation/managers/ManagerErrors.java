@@ -11,7 +11,7 @@ public final class ManagerErrors {
   private static final String CODE = "code";
   private static final String INVITATION_ID = "invitationId";
   private static final String ACCOUNT_ID = "accountId";
-  private static final String EMAIL = "email";
+  private static final String RECIPIENT_EMAIL = "recipientEmail";
   private static final String INVITATION_UNAVAILABLE = "That invitation is unavailable.";
 
   private ManagerErrors() {}
@@ -21,9 +21,10 @@ public final class ManagerErrors {
       case ManagerRejections.ProfileNotFound _ -> profileNotFound();
       case ProfileRejections.ManagersOnly managersOnly -> ProfileManagersOnlyError.of(managersOnly);
       case ManagerRejections.EmailRequired _ ->
-          new EmailRequiredError("Enter the person's email address.", InputPath.of(EMAIL));
+          new EmailRequiredError(
+              "Enter the person's email address.", InputPath.of(RECIPIENT_EMAIL));
       case ManagerRejections.EmailInvalid _ ->
-          new EmailInvalidError("Enter a valid email address.", InputPath.of(EMAIL));
+          new EmailInvalidError("Enter a valid email address.", InputPath.of(RECIPIENT_EMAIL));
       case ManagerRejections.ManagerInvitationLimitReached _ ->
           new ManagerInvitationLimitReachedError(
               "Ten invitations to manage this Profile already wait for an answer. Cancel one"

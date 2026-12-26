@@ -221,21 +221,23 @@ class ManagerInvitationCascadeIT extends AbstractIntegrationTest {
   }
 
   @Test
-  @DisplayName("Should withdraw the offer when its offerer's own Personal Profile is restricted")
-  void shouldWithdrawTheOfferWhenItsOfferersOwnPersonalProfileIsRestricted() throws Exception {
+  @DisplayName(
+      "Should withdraw the share request when its requester's own Personal Profile is restricted")
+  void shouldWithdrawTheShareRequestWhenItsRequestersOwnPersonalProfileIsRestricted()
+      throws Exception {
     // A restricted Profile needs an eligible manager besides its own Account.
     cast.grant(sam, cam.profile());
     var host = track(authTestSupport.createIdentity());
-    var offerId =
+    var shareRequestId =
         graphql(
                 authTestSupport.accountBearer(cam),
                 """
-                mutation { offerProfileShare(input: {profileId: "%s", shareCode: "%s"}) {
+                mutation { requestProfileShare(input: {profileId: "%s", shareCode: "%s"}) {
                   share { id } userErrors { __typename } } }
                 """
                     .formatted(cam.profile().getId(), authTestSupport.shareCodeFor(host)),
-                "/data/offerProfileShare/userErrors")
-            .at("/data/offerProfileShare/share/id")
+                "/data/requestProfileShare/userErrors")
+            .at("/data/requestProfileShare/share/id")
             .asString();
 
     graphql(
@@ -247,7 +249,7 @@ class ManagerInvitationCascadeIT extends AbstractIntegrationTest {
             .formatted(cam.profile().getId()),
         "/data/setProfileMaximumAllowedRatingAge/userErrors");
 
-    assertThat(shareRepository.findById(UUID.fromString(offerId)).orElseThrow().getStatus())
+    assertThat(shareRepository.findById(UUID.fromString(shareRequestId)).orElseThrow().getStatus())
         .isEqualTo(ProfileShareStatus.INVALIDATED);
   }
 
@@ -342,7 +344,7 @@ class ManagerInvitationCascadeIT extends AbstractIntegrationTest {
         graphql(
             authTestSupport.accountBearer(inviter),
             """
-            mutation { inviteProfileManager(input: {profileId: "%s", email: "%s"}) {
+            mutation { inviteProfileManager(input: {profileId: "%s", recipientEmail: "%s"}) {
               issued { invitation { id } } userErrors { __typename } } }
             """
                 .formatted(profileId, invitee.account().getEmail()),

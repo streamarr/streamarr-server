@@ -248,7 +248,8 @@ class CredentialCeremonyEndpointsIT extends AbstractIntegrationTest {
 
   @Test
   @DisplayName(
-      "Should promote exactly one invitation when invitations are accepted concurrently into an empty Household")
+      "Should promote exactly one invitation when invitations are accepted concurrently into an"
+          + " empty Household")
   void shouldPromoteExactlyOneInvitationWhenAcceptedConcurrentlyIntoEmptyHousehold()
       throws Exception {
     var household =
@@ -526,7 +527,7 @@ class CredentialCeremonyEndpointsIT extends AbstractIntegrationTest {
             .profileName(orphan.getName())
             .profileKind(orphan.getKind())
             .maximumAllowedRatingAge(orphan.getMaximumAllowedRatingAge())
-            .reofferHouseholdIds(List.of())
+            .householdIdsToRequestAgain(List.of())
             .build());
     transactionTemplate.executeWithoutResult(_ -> profileRepository.deleteById(orphan.getId()));
     var profilePath = "$.data.accountInvitations.edges[0].node.profile";
@@ -896,7 +897,8 @@ class CredentialCeremonyEndpointsIT extends AbstractIntegrationTest {
 
   @Test
   @DisplayName(
-      "Should require reauthentication and audit the successful request when a password reset is issued")
+      "Should require reauthentication and audit the successful request when a password reset is"
+          + " issued")
   void shouldRequireCeremonyAndAuditWinnerWhenPasswordResetIsIssued() throws Exception {
     var target = authTestSupport.createIdentity();
     try {
@@ -995,7 +997,8 @@ class CredentialCeremonyEndpointsIT extends AbstractIntegrationTest {
 
   @Test
   @DisplayName(
-      "Should replace the pending invitation when the same email is invited again with different case")
+      "Should replace the pending invitation when the same email is invited again with different"
+          + " case")
   void shouldReplacePendingInvitationWhenSameEmailIsInvitedAgainWithDifferentCase()
       throws Exception {
     var first = issueInvitation("invitee@example.com");
@@ -1121,7 +1124,7 @@ class CredentialCeremonyEndpointsIT extends AbstractIntegrationTest {
             "expiresAt",
             "remainingManagers",
             "householdsLosingProfileAccess",
-            "profileShareOfferTargets");
+            "householdsToRequestAgain");
   }
 
   /** The 404 INVALID_CODE answer, which every miss must repeat verbatim. */
@@ -1150,9 +1153,10 @@ class CredentialCeremonyEndpointsIT extends AbstractIntegrationTest {
 
   @Test
   @DisplayName(
-      "Should link the Profile, end visits, reoffer, and invalidate manager invitations when a LINK invitation is accepted")
+      "Should link the Profile, end visits, request shares again, and invalidate manager"
+          + " invitations when a LINK invitation is accepted")
   void
-      shouldLinkProfileEndVisitsReofferAndInvalidateManagerInvitationsWhenLinkInvitationIsAccepted()
+      shouldLinkProfileEndVisitsRequestSharesAgainAndInvalidateManagerInvitationsWhenLinkInvitationIsAccepted()
           throws Exception {
     var previousHost = authTestSupport.createIdentity();
     try {
@@ -1164,7 +1168,7 @@ class CredentialCeremonyEndpointsIT extends AbstractIntegrationTest {
                   .profileName(orphan.getName())
                   .profileKind(orphan.getKind())
                   .maximumAllowedRatingAge(orphan.getMaximumAllowedRatingAge())
-                  .reofferHouseholdIds(List.of(previousHost.household().getId()))
+                  .householdIdsToRequestAgain(List.of(previousHost.household().getId()))
                   .build());
       var managerInvitation =
           managerInvitationRepository.saveAndFlush(
@@ -1194,7 +1198,7 @@ class CredentialCeremonyEndpointsIT extends AbstractIntegrationTest {
               jsonPath("$.householdsLosingProfileAccess[0]")
                   .value(previousHost.household().getName()))
           .andExpect(
-              jsonPath("$.profileShareOfferTargets[0]").value(previousHost.household().getName()));
+              jsonPath("$.householdsToRequestAgain[0]").value(previousHost.household().getName()));
 
       mockMvc
           .perform(
@@ -1227,12 +1231,12 @@ class CredentialCeremonyEndpointsIT extends AbstractIntegrationTest {
       assertThat(visits)
           .extracting(ProfileHouseholdShare::getStatus)
           .containsExactlyInAnyOrder(ProfileShareStatus.ENDED, ProfileShareStatus.PENDING);
-      var reoffered =
+      var requestedAgain =
           visits.stream()
               .filter(share -> share.getStatus() == ProfileShareStatus.PENDING)
               .findFirst()
               .orElseThrow();
-      assertThat(reoffered.getOfferedByAccountId()).isEqualTo(linkedAccount.getId());
+      assertThat(requestedAgain.getRequestedByAccountId()).isEqualTo(linkedAccount.getId());
       assertThat(
               managerInvitationRepository
                   .findById(managerInvitation.getId())
@@ -1246,7 +1250,7 @@ class CredentialCeremonyEndpointsIT extends AbstractIntegrationTest {
               """
               mutation { issueAccountInvitationForExistingProfile(input: {
                 recipientEmail: "second@example.com", householdRole: MEMBER, profileId: "%s",
-                reofferHouseholdIds: []}) {
+                householdIdsToRequestAgain: []}) {
                 issued { code } userErrors { __typename } } }
               """
                   .formatted(orphan.getId()))
@@ -1296,7 +1300,7 @@ class CredentialCeremonyEndpointsIT extends AbstractIntegrationTest {
                   .profileName(orphan.getName())
                   .profileKind(orphan.getKind())
                   .maximumAllowedRatingAge(orphan.getMaximumAllowedRatingAge())
-                  .reofferHouseholdIds(List.of())
+                  .householdIdsToRequestAgain(List.of())
                   .build());
 
       acceptInvitation(code, "Joe");
@@ -1427,7 +1431,7 @@ class CredentialCeremonyEndpointsIT extends AbstractIntegrationTest {
                 """
                 mutation { issueAccountInvitationForExistingProfile(input: {
                   recipientEmail: "invitee@example.com", householdRole: MEMBER, profileId: "%s",
-                  reofferHouseholdIds: %s}) {
+                  householdIdsToRequestAgain: %s}) {
                   issued { code invitation { profile {
                     __typename
                     ... on ExistingAccountInvitationProfile {
@@ -1437,7 +1441,7 @@ class CredentialCeremonyEndpointsIT extends AbstractIntegrationTest {
                 """
                     .formatted(
                         invitation.profileId(),
-                        objectMapper.writeValueAsString(invitation.reofferHouseholdIds())))
+                        objectMapper.writeValueAsString(invitation.householdIdsToRequestAgain())))
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.errors").doesNotExist())
             .andExpect(
@@ -1657,7 +1661,7 @@ class CredentialCeremonyEndpointsIT extends AbstractIntegrationTest {
       String profileName,
       ProfileKind profileKind,
       Integer maximumAllowedRatingAge,
-      List<UUID> reofferHouseholdIds) {}
+      List<UUID> householdIdsToRequestAgain) {}
 
   @Builder
   private record InvitationSpec(
