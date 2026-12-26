@@ -3,7 +3,6 @@ package com.streamarr.server.services.streaming.delivery;
 import static com.streamarr.server.fixtures.MediaSegmentUploadFixture.publishedByRunningJobAttempt;
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultLadderSessionBuilder;
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.awaitility.Awaitility.await;
 
 import com.streamarr.server.domain.streaming.StreamSession;
 import com.streamarr.server.domain.streaming.TranscodeHandle;
@@ -22,7 +21,9 @@ import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Queue;
-import java.util.Set;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -40,7 +41,8 @@ class RelocationTest {
   private static final String PLAYED = "480p";
   private static final String SWITCHED = "1080p";
 
-  private final List<BoundedTask<SegmentDelivery>> requests = new ArrayList<>();
+  private final List<PlayerRequest> requests = new ArrayList<>();
+  private final ThreadLocal<CompletableFuture<Boolean>> waitOfThisRequest = new ThreadLocal<>();
   private final FakeSegmentStore segmentStore = new FakeSegmentStore();
   private final FakeRuntimeStreamSessionRegistry runtimeRegistry =
       new FakeRuntimeStreamSessionRegistry();
@@ -64,6 +66,7 @@ class RelocationTest {
                     .build())
             .runtimeRegistry(runtimeRegistry)
             .heldRequests(transcodeExecutor.heldSegmentRequests())
+            .nanoClock(this::readByARequestThatIsAboutToWait)
             .build();
     lifecycle = rig.lifecycle();
     publications = rig.mediaSegmentPublications();
@@ -75,7 +78,7 @@ class RelocationTest {
 
   @AfterEach
   void endHeldRequests() {
-    requests.forEach(BoundedTask::close);
+    requests.forEach(request -> request.delivery().close());
   }
 
   @Test
@@ -166,9 +169,14 @@ class RelocationTest {
           + " its variant")
   void shouldStillCountTheMediaSegmentsOfTheStoppedJobAttemptWhenARefusedSwitchKeptItsVariant()
       throws Exception {
-    segmentStore.holdReads(Set.of(storedName(PLAYED, 106)));
+    var missed = new CountDownLatch(1);
+    var mayContinue = new CountDownLatch(1);
+    segmentStore.afterNextMiss(() -> {
+      missed.countDown();
+      awaitWithinBound(mayContinue);
+    });
     var older = request(PLAYED, 106);
-    segmentStore.awaitHeldReaders(1);
+    awaitWithinBound(missed);
     seekTo(100);
     uploadThrough(PLAYED, 101, 102);
     transcodeExecutor.refuseTheSwitchUntilTheThirdStart();
@@ -176,7 +184,7 @@ class RelocationTest {
     assertThat(startsOf(SWITCHED)).containsExactly(103);
     assertThat(session.getVariantHandles()).containsOnlyKeys(PLAYED, SWITCHED);
 
-    segmentStore.releaseReads(1);
+    mayContinue.countDown();
     awaitHeld(older);
     upload(PLAYED, 106);
 
@@ -190,32 +198,59 @@ class RelocationTest {
     assertThat(answer(seek)).isInstanceOf(SegmentDelivery.Ready.class);
   }
 
+  // A segment request, and whether it began to wait before it ended.
+  private record PlayerRequest(
+      BoundedTask<SegmentDelivery> delivery, CompletableFuture<Boolean> waited) {}
+
   // Returns once the request waits for its media segment, so any relocation for it has ended.
-  private BoundedTask<SegmentDelivery> heldRequest(String variantLabel, int segmentIndex) {
+  private PlayerRequest heldRequest(String variantLabel, int segmentIndex) {
     var request = request(variantLabel, segmentIndex);
     awaitHeld(request);
     return request;
   }
 
-  private BoundedTask<SegmentDelivery> request(String variantLabel, int segmentIndex) {
-    var request =
-        BoundedTask.start(() ->
-            coordinator.deliver(
-                session.getRegistration(), variantLabel, storedName(variantLabel, segmentIndex)));
+  private PlayerRequest request(String variantLabel, int segmentIndex) {
+    var waited = new CompletableFuture<Boolean>();
+    var delivery =
+        BoundedTask.start(() -> {
+          waitOfThisRequest.set(waited);
+          try {
+            return coordinator.deliver(
+                session.getRegistration(), variantLabel, storedName(variantLabel, segmentIndex));
+          } finally {
+            waited.complete(false);
+          }
+        });
+    var request = new PlayerRequest(delivery, waited);
     requests.add(request);
     return request;
   }
 
-  private static void awaitHeld(BoundedTask<SegmentDelivery> request) {
-    await()
-        .pollInterval(Duration.ofMillis(1))
-        .atMost(BOUND)
-        .until(() -> request.isAwaitingALatchWithDeadline() || request.isDone());
-    assertThat(request.isDone()).as("The request waits for its media segment").isFalse();
+  // The coordinator reads this clock after the recovery of a request, right before the wait. From
+  // then on, an upload wakes the request.
+  private long readByARequestThatIsAboutToWait() {
+    waitOfThisRequest.get().complete(true);
+    return System.nanoTime();
   }
 
-  private static SegmentDelivery answer(BoundedTask<SegmentDelivery> request) throws Exception {
-    return request.await(BOUND);
+  private static void awaitHeld(PlayerRequest request) {
+    assertThat(request.waited())
+        .as("The request waits for its media segment")
+        .succeedsWithin(BOUND)
+        .isEqualTo(true);
+  }
+
+  private static SegmentDelivery answer(PlayerRequest request) throws Exception {
+    return request.delivery().await(BOUND);
+  }
+
+  private static void awaitWithinBound(CountDownLatch latch) {
+    try {
+      assertThat(latch.await(BOUND.toSeconds(), TimeUnit.SECONDS)).isTrue();
+    } catch (InterruptedException e) {
+      Thread.currentThread().interrupt();
+      throw new AssertionError("Interrupted while a request was held", e);
+    }
   }
 
   private void uploadThrough(String variantLabel, int first, int last) {
@@ -256,24 +291,22 @@ class RelocationTest {
         .toList();
   }
 
-  /**
-   * Changes how many job slots the workers have right before each start of the switched variant.
-   */
+  /** Changes the maximum encodes of the workers right before each start of the switched variant. */
   private static final class SwitchRefusingExecutor extends FakeTranscodeExecutor {
 
-    private final Queue<Integer> jobSlots = new ArrayDeque<>();
+    private final Queue<Integer> maximumEncodes = new ArrayDeque<>();
 
-    // The played variant takes the only job slot. Once it stops, another viewer takes the slot,
-    // and then two job slots become free.
+    // The workers can run only the played variant. Once it stops, another viewer's variant takes
+    // its place. After that, the workers can run two more variants.
     private void refuseTheSwitchUntilTheThirdStart() {
-      jobSlots.addAll(List.of(1, 0, 2));
+      maximumEncodes.addAll(List.of(1, 0, 2));
       limitJobSlots(1);
     }
 
     @Override
     public TranscodeHandle start(TranscodeRequest request) {
-      if (request.variantLabel().equals(SWITCHED) && !jobSlots.isEmpty()) {
-        limitJobSlots(jobSlots.remove());
+      if (request.variantLabel().equals(SWITCHED) && !maximumEncodes.isEmpty()) {
+        limitJobSlots(maximumEncodes.remove());
       }
 
       return super.start(request);
