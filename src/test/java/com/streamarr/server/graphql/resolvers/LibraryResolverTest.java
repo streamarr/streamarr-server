@@ -52,6 +52,7 @@ import com.streamarr.server.fakes.FakeLibraryOperationRepository;
 import com.streamarr.server.fakes.FakeLibraryRepository;
 import com.streamarr.server.fakes.FakeMediaFileRepository;
 import com.streamarr.server.fakes.FakeSkippedFileRepository;
+import com.streamarr.server.fakes.FakeVisibleItemCountRepository;
 import com.streamarr.server.fakes.InMemoryPagedList;
 import com.streamarr.server.fixtures.AuthenticatedIdentityFixture;
 import com.streamarr.server.fixtures.LibraryFixtureCreator;
@@ -186,11 +187,11 @@ class LibraryResolverTest {
   }
 
   static LibraryCountsService libraryCountsService() {
+    var unread = new FakeVisibleItemCountRepository();
+    unread.failWith(new IllegalStateException("An unrestricted Profile reads the stored counts"));
     return new LibraryCountsService(
         FAKE_COUNTS,
-        (_, _) -> {
-          throw new AssertionError("An unrestricted Profile reads the stored counts");
-        },
+        unread,
         new FakeAuthorizationService(AuthenticatedIdentityFixture.profileScopedBuilder().build()));
   }
 

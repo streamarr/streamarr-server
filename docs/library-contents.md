@@ -15,15 +15,16 @@ Subscriptions check live Profile activity authority once when they open; deliver
 bounded by the opening token's expiry (ADRs 0016, 0025 and 0042).
 They do not require ServerAdmin authority. Library-administration status subscriptions
 remain separate. The current catalog queries expose all libraries to a selected
-Profile; these operations use that same visibility. A future restriction on readable
-items must be shared by queries, item lookup, removal receipts and aggregate reads,
-not applied only to the subscription's entity field. When readable scope is lost,
+Profile; these operations use that same visibility. A Profile with a Content Ceiling
+hears nothing of a title that is hidden from it. Queries, item lookup, removal receipts
+and counts apply the same ceiling. [The subscription guide](graphql-subscriptions.adoc)
+says what such a Profile receives when a rating changes. When readable scope is lost,
 clients must discard that scope's cached entities and connections rather than infer
 that a hidden item was deleted.
 
 A watch-state change updates library subscribers belonging to that Profile only.
 The selected Profile comes from the authenticated connection, never an input argument.
-Metadata and artwork changes are delivered to every subscribed Profile in that library;
+Metadata and artwork changes are delivered to every subscribed Profile that may see the title;
 selected watch-state fields still resolve for each subscriber's own Profile.
 
 ## Placement and pagination
@@ -73,8 +74,9 @@ clients do not reconstruct filters from a partially selected entity.
   the value. The change carries an error. Preserve the change's entity and membership
   until shared query recovery succeeds.
 - Leaving a filtered view does not evict the entity. Only deletion receipts do.
-- `item` is null when the server has no fields to give: after a failed read, or when a later
-  commit has already deleted the movie or series. Null alone never says that the item was
+- `item` is null when the server has no fields to give: after a failed read, when a later
+  commit has already deleted the movie or series, or when a new rating hides it from the
+  selected Profile. Null alone never says that the item was
   deleted. `libraryItemRemoved` does.
 - Compare keys as **ascending ASCII strings**, even for a descending sort. Do not use
   locale-aware comparison. Keys include the ID tie-breaker and encode null placement.

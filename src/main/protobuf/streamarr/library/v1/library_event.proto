@@ -39,6 +39,12 @@ enum MediaType {
   MEDIA_TYPE_OTHER = 3;
 }
 
+message Certification {
+  string system = 1;
+  string value = 2;
+  string country = 3;
+}
+
 message LibraryItemAdded {
   string library_id = 1;
   string item_id = 2;
@@ -49,12 +55,14 @@ message LibraryItemUpdated {
   string library_id = 1;
   string item_id = 2;
   MediaType kind = 3;
+  repeated Certification former_certifications = 4;
 }
 
 message LibraryItemRemoved {
   string library_id = 1;
   string item_id = 2;
   MediaType kind = 3;
+  repeated Certification former_certifications = 4;
 }
 
 message LibraryItemCountChanged {
@@ -64,4 +72,5 @@ message LibraryItemCountChanged {
 message RecentlyAddedMediaChanged {
   string library_id = 1;
   string item_id = 2;
+  repeated Certification former_certifications = 3;
 }

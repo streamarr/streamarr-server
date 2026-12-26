@@ -1,6 +1,7 @@
 package com.streamarr.server.graphql.resolvers;
 
 import static com.streamarr.server.fixtures.AuthenticatedIdentityFixture.profileScopedBuilder;
+import static com.streamarr.server.fixtures.TitleVisibilityFixture.everyTitleVisible;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.netflix.graphql.dgs.DgsQueryExecutor;
@@ -24,6 +25,7 @@ import com.streamarr.server.services.authorization.AuthorizationService;
 import com.streamarr.server.services.events.library.LibraryItemAudience;
 import com.streamarr.server.services.events.library.LibraryItemUpdatedEvent;
 import com.streamarr.server.services.library.LibraryContentsService;
+import com.streamarr.server.services.library.LibraryCountsService;
 import graphql.ExecutionResult;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.util.Map;
@@ -63,6 +65,7 @@ class LibraryItemPlacementResolverTest {
 
   @TestBean private AuthorizationService authorization;
   @TestBean private LibraryContentsService contents;
+  @TestBean private LibraryCountsService counts;
   @TestBean private LibraryContentsBroadcasters broadcasters;
 
   @Autowired private DgsQueryExecutor graphQl;
@@ -76,7 +79,12 @@ class LibraryItemPlacementResolverTest {
         .libraries(LIBRARIES)
         .movies(MOVIES)
         .authorization(AUTHORIZATION)
+        .titleVisibility(everyTitleVisible())
         .build();
+  }
+
+  static LibraryCountsService counts() {
+    return new LibraryCountsService(null, null, AUTHORIZATION);
   }
 
   static LibraryContentsBroadcasters broadcasters() {

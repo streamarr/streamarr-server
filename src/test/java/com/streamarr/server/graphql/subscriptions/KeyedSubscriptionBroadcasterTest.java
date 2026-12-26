@@ -6,6 +6,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import com.streamarr.server.support.ActiveSubscriptions;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.time.Duration;
+import java.util.Optional;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.CyclicBarrier;
 import java.util.concurrent.Executors;
@@ -136,6 +137,33 @@ class KeyedSubscriptionBroadcasterTest {
     broadcaster.broadcast("profile-a", "after-renewal");
 
     assertThat(renewed.take()).isEqualTo("after-renewal");
+  }
+
+  @Test
+  @DisplayName("Should deliver a missed value to the new registration alone when there is one")
+  void shouldDeliverMissedValueToNewRegistrationAloneWhenThereIsOne() {
+    var earlier = new RecordingSubscriber<String>(Long.MAX_VALUE);
+    broadcaster.register("profile-a").subscribe(earlier);
+    var added = new RecordingSubscriber<String>(Long.MAX_VALUE);
+
+    broadcaster.register("profile-a", () -> true, () -> Optional.of("missed")).subscribe(added);
+    broadcaster.broadcast("profile-a", "second");
+
+    assertThat(added.take()).isEqualTo("missed");
+    assertThat(added.take()).isEqualTo("second");
+    assertThat(earlier.take()).isEqualTo("second");
+  }
+
+  @Test
+  @DisplayName("Should complete without a missed value when the scope is gone")
+  void shouldCompleteWithoutMissedValueWhenScopeIsGone() throws Exception {
+    var ended =
+        broadcaster
+            .register("missing", () -> false, () -> Optional.of("missed"))
+            .collectList()
+            .toFuture();
+
+    assertThat(ended.get(BOUND.toMillis(), TimeUnit.MILLISECONDS)).isEmpty();
   }
 
   @Test

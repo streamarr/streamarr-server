@@ -1,5 +1,8 @@
 package com.streamarr.server.graphql.subscriptions;
 
+import static java.util.Objects.requireNonNullElse;
+
+import com.streamarr.library.v1.Certification;
 import com.streamarr.library.v1.LibraryAdded;
 import com.streamarr.library.v1.LibraryEvent;
 import com.streamarr.library.v1.LibraryItemAdded;
@@ -9,6 +12,7 @@ import com.streamarr.library.v1.LibraryItemUpdated;
 import com.streamarr.library.v1.LibraryRemoved;
 import com.streamarr.library.v1.LibraryStatusChanged;
 import com.streamarr.library.v1.RecentlyAddedMediaChanged;
+import com.streamarr.server.domain.media.ContentRating;
 import com.streamarr.server.domain.media.MediaType;
 import com.streamarr.server.services.events.library.LibraryAddedEvent;
 import com.streamarr.server.services.events.library.LibraryItemAddedEvent;
@@ -26,6 +30,7 @@ import com.streamarr.server.services.nats.NatsMessaging;
 import com.streamarr.server.services.nats.NatsSubject;
 import com.streamarr.server.services.nats.ServerInstance;
 import com.streamarr.server.services.streaming.playbacksession.RemovedMediaFileSessions;
+import java.util.List;
 import java.util.UUID;
 import lombok.Builder;
 import lombok.NonNull;
@@ -111,7 +116,8 @@ public class LibraryEventBridge {
     var changed =
         RecentlyAddedMediaChanged.newBuilder()
             .setLibraryId(event.libraryId().toString())
-            .setItemId(event.itemId().toString());
+            .setItemId(event.itemId().toString())
+            .addAllFormerCertifications(messagesOf(event.formerCertifications()));
     publish(LibraryEvent.newBuilder().setRecentlyAddedMediaChanged(changed));
   }
 
@@ -141,7 +147,10 @@ public class LibraryEventBridge {
       case RECENTLY_ADDED_MEDIA_CHANGED -> {
         var change = event.getRecentlyAddedMediaChanged();
         libraryContents.onRecentlyAddedMediaChanged(
-            new RecentlyAddedMediaChangedEvent(id(change.getLibraryId()), id(change.getItemId())));
+            new RecentlyAddedMediaChangedEvent(
+                id(change.getLibraryId()),
+                id(change.getItemId()),
+                certificationsOf(change.getFormerCertificationsList())));
       }
 
       case LIBRARY_ITEM_COUNT_CHANGED ->
@@ -186,6 +195,7 @@ public class LibraryEventBridge {
         .setLibraryId(event.libraryId().toString())
         .setItemId(event.itemId().toString())
         .setKind(kind(event.kind()))
+        .addAllFormerCertifications(messagesOf(event.formerCertifications()))
         .build();
   }
 
@@ -195,6 +205,7 @@ public class LibraryEventBridge {
         .itemId(id(item.getItemId()))
         .kind(kind(item.getKind()))
         .audience(LibraryItemAudience.everyProfile())
+        .formerCertifications(certificationsOf(item.getFormerCertificationsList()))
         .build();
   }
 
@@ -203,6 +214,7 @@ public class LibraryEventBridge {
         .setLibraryId(event.libraryId().toString())
         .setItemId(event.itemId().toString())
         .setKind(kind(event.kind()))
+        .addAllFormerCertifications(messagesOf(event.formerCertifications()))
         .build();
   }
 
@@ -211,7 +223,26 @@ public class LibraryEventBridge {
         .libraryId(id(item.getLibraryId()))
         .itemId(id(item.getItemId()))
         .kind(kind(item.getKind()))
+        .formerCertifications(certificationsOf(item.getFormerCertificationsList()))
         .build();
+  }
+
+  private static List<Certification> messagesOf(List<ContentRating> certifications) {
+    return certifications.stream()
+        .map(certification ->
+            Certification.newBuilder()
+                .setSystem(requireNonNullElse(certification.system(), ""))
+                .setValue(requireNonNullElse(certification.value(), ""))
+                .setCountry(requireNonNullElse(certification.country(), ""))
+                .build())
+        .toList();
+  }
+
+  private static List<ContentRating> certificationsOf(List<Certification> messages) {
+    return messages.stream()
+        .map(message ->
+            new ContentRating(message.getSystem(), message.getValue(), message.getCountry()))
+        .toList();
   }
 
   @SuppressWarnings("checkstyle:fullyQualifiedName")

@@ -12,6 +12,8 @@ import com.streamarr.server.graphql.subscriptions.RecordingSubscriber;
 import com.streamarr.server.graphql.subscriptions.SubscriptionOverflowException;
 import com.streamarr.server.properties.SubscriptionProperties;
 import com.streamarr.server.services.library.LibraryContentsService;
+import com.streamarr.server.services.library.LibraryCountsService;
+import graphql.execution.DataFetcherResult;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.util.Map;
 import org.junit.jupiter.api.DisplayName;
@@ -56,9 +58,10 @@ class LibraryContentsSubscriptionResolverTest {
                     .libraries(libraries)
                     .authorization(authorization)
                     .build())
+            .counts(new LibraryCountsService(null, null, authorization))
             .broadcasters(broadcasters)
             .build();
-    var stalled = new RecordingSubscriber<Library>(0);
+    var stalled = new RecordingSubscriber<DataFetcherResult<Library>>(0);
     resolver.libraryItemCountChanged(library.getId().toString()).subscribe(stalled);
 
     for (var change = 0; change <= OPERATION_BUFFER; change++) {

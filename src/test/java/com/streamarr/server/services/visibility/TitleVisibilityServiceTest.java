@@ -5,16 +5,21 @@ import static com.streamarr.server.fixtures.AuthenticatedIdentityFixture.profile
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import com.streamarr.server.domain.media.ContentRating;
 import com.streamarr.server.domain.visibility.ContentVisibilityPolicy.HideEverything;
 import com.streamarr.server.domain.visibility.ContentVisibilityPolicy.RatingCeiling;
+import com.streamarr.server.exceptions.AuthorizationUnavailableException;
 import com.streamarr.server.exceptions.ProfileRequiredException;
 import com.streamarr.server.fakes.FakeAuthorizationService;
 import com.streamarr.server.fakes.FakeTitleCertificationRepository;
 import com.streamarr.server.services.auth.AuthenticatedIdentity;
+import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
+import org.springframework.dao.DataAccessResourceFailureException;
 
 @Tag("UnitTest")
 @DisplayName("Title Visibility Service Tests")
@@ -61,6 +66,50 @@ class TitleVisibilityServiceTest {
   }
 
   @Test
+  @DisplayName("Should tell of a change when the Profile sees the title before or after it")
+  void shouldTellOfChangeWhenProfileSeesTitleBeforeOrAfterIt() {
+    authorization.limitTitlesTo(new RatingCeiling(10, "US"));
+    var deleted = UUID.randomUUID();
+
+    assertThat(service.mayLearnOfChange(viewer, titleRated("R"), rated("PG"))).isTrue();
+    assertThat(service.mayLearnOfChange(viewer, titleRated("PG"), rated("R"))).isTrue();
+    assertThat(service.mayLearnOfChange(viewer, deleted, rated("PG"))).isTrue();
+  }
+
+  @Test
+  @DisplayName("Should keep a change from a Profile when the title is hidden before and after it")
+  void shouldKeepChangeFromProfileWhenTitleIsHiddenBeforeAndAfterIt() {
+    authorization.limitTitlesTo(new RatingCeiling(10, "US"));
+    var deleted = UUID.randomUUID();
+
+    assertThat(service.mayLearnOfChange(viewer, titleRated("R"), rated("R"))).isFalse();
+    assertThat(service.mayLearnOfChange(viewer, titleRated(), List.of())).isFalse();
+    assertThat(service.mayLearnOfChange(viewer, deleted, rated("R"))).isFalse();
+    assertThat(service.mayLearnOfChange(viewer, deleted, List.of())).isFalse();
+  }
+
+  @Test
+  @DisplayName("Should tell of every change when the Profile is unrestricted")
+  void shouldTellOfEveryChangeWhenProfileIsUnrestricted() {
+    assertThat(service.mayLearnOfChange(viewer, UUID.randomUUID(), List.of())).isTrue();
+  }
+
+  @Test
+  @DisplayName("Should keep only the titles up to the ceiling when several are asked for")
+  void shouldKeepOnlyTitlesUpToCeilingWhenSeveralAreAskedFor() {
+    var visible = titleRated("PG");
+    var titles = Set.of(visible, titleRated("R"), titleRated(), UUID.randomUUID());
+
+    assertThat(service.visibleTitles(viewer, titles)).isEqualTo(titles);
+
+    authorization.limitTitlesTo(new RatingCeiling(10, "US"));
+    assertThat(service.visibleTitles(viewer, titles)).containsExactly(visible);
+
+    authorization.limitTitlesTo(new HideEverything());
+    assertThat(service.visibleTitles(viewer, titles)).isEmpty();
+  }
+
+  @Test
   @DisplayName("Should require a Profile when none is selected")
   void shouldRequireProfileWhenNoneIsSelected() {
     var withoutProfile = accountScopedBuilder().build();
@@ -68,6 +117,26 @@ class TitleVisibilityServiceTest {
 
     assertThatThrownBy(() -> service.mayLookUp(withoutProfile, titleId))
         .isInstanceOf(ProfileRequiredException.class);
+  }
+
+  @Test
+  @DisplayName("Should decide nothing when the certifications of a title cannot be read")
+  void shouldDecideNothingWhenCertificationsOfTitleCannotBeRead() {
+    authorization.limitTitlesTo(new RatingCeiling(10, "US"));
+    var withoutDatabase =
+        new TitleVisibilityService(
+            authorization,
+            _ -> {
+              throw new DataAccessResourceFailureException("Closed");
+            });
+    var titleId = UUID.randomUUID();
+
+    assertThatThrownBy(() -> withoutDatabase.mayLookUp(viewer, titleId))
+        .isInstanceOf(AuthorizationUnavailableException.class);
+  }
+
+  private static List<ContentRating> rated(String rating) {
+    return List.of(new ContentRating("MPAA", rating, "US"));
   }
 
   private UUID titleRated(String... ratings) {

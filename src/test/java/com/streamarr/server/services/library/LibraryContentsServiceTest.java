@@ -2,6 +2,7 @@ package com.streamarr.server.services.library;
 
 import static com.streamarr.server.fixtures.AuthenticatedIdentityFixture.accountScopedBuilder;
 import static com.streamarr.server.fixtures.AuthenticatedIdentityFixture.profileScopedBuilder;
+import static com.streamarr.server.fixtures.TitleVisibilityFixture.everyTitleVisible;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
@@ -28,7 +29,8 @@ class LibraryContentsServiceTest {
           new FakeLibraryRepository(),
           new FakeMovieRepository(),
           new FakeSeriesRepository(),
-          authorization);
+          authorization,
+          everyTitleVisible());
 
   @Test
   @DisplayName("Should return the selected Profile when viewing its activity is allowed")

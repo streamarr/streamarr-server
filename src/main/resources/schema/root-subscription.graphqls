@@ -75,7 +75,8 @@ type Subscription {
     including the socket of the client that made the write. Values are current values, not
     differences, so a client may apply a change twice. The server reads the values when it delivers
     the change, and it delivers one operation's changes in order, so the last change an operation
-    receives carries the latest values.
+    receives carries the latest values. A title hidden by the Profile's Content Ceiling is left out,
+    and a write that touched only hidden titles delivers no change.
 
     To build current state, subscribe first, then query `continueWatching` and the library views
     the client shows. Select the same fields in the change as in those queries. For Continue

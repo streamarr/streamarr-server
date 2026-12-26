@@ -31,6 +31,7 @@ import com.streamarr.server.services.library.RecentlyAddedService;
 import com.streamarr.server.services.pagination.ListIdentity;
 import com.streamarr.server.services.pagination.MediaOrder;
 import com.streamarr.server.services.pagination.PaginationService;
+import com.streamarr.server.services.visibility.TitleVisibilityService;
 import graphql.relay.Connection;
 import graphql.schema.DataFetchingEnvironment;
 import java.util.List;
@@ -48,6 +49,7 @@ public class RecentlyAddedResolver {
   private final LibraryContentsService contents;
   private final LibraryContentsBroadcasters broadcasters;
   private final AuthorizationService authorization;
+  private final TitleVisibilityService titleVisibility;
   private final PaginationService pagination;
   private final PositionCursorCodec cursors;
   private final RelayConnectionAdapter connections;
@@ -88,11 +90,13 @@ public class RecentlyAddedResolver {
     return broadcasters
         .getRecentlyAddedMediaChanges()
         .register(id, () -> contents.findLibrary(id).isPresent())
-        .map(change -> {
+        .filter(change -> {
           // A read that cannot begin would decide nothing, so access is decided before the read.
           contents.requireSubscriptionProfile(identity);
-          return new RecentlyAddedMediaChange(id, currentPlacement(identity, change, list));
+          return titleVisibility.mayLearnOfChange(
+              identity, change.itemId(), change.formerCertifications());
         })
+        .map(change -> new RecentlyAddedMediaChange(id, currentPlacement(identity, change, list)))
         .onErrorComplete(LibraryNotFoundException.class);
   }
 

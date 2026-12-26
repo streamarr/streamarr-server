@@ -29,6 +29,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.EnumSource;
+import org.springframework.dao.DataAccessResourceFailureException;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
@@ -281,6 +282,22 @@ class AuthorizationServiceTest {
   void shouldHideEverythingWhenProfileNoLongerExists() {
     assertThat(authorizationService.contentVisibility(profileScopedIdentity()))
         .isEqualTo(new HideEverything());
+  }
+
+  @Test
+  @DisplayName("Should decide nothing when the policy cannot be read")
+  void shouldDecideNothingWhenPolicyCannotBeRead() {
+    var withoutDatabase =
+        new SecurityContextAuthorizationService(
+            decider,
+            accounts,
+            (_, _) -> {
+              throw new DataAccessResourceFailureException("Closed");
+            });
+    var identity = profileScopedIdentity();
+
+    assertThatThrownBy(() -> withoutDatabase.contentVisibility(identity))
+        .isInstanceOf(AuthorizationUnavailableException.class);
   }
 
   @Test

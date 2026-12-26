@@ -1,5 +1,7 @@
 package com.streamarr.server.services;
 
+import static com.streamarr.server.domain.media.ContentRating.certificationsOf;
+
 import com.streamarr.server.domain.media.ArtworkSources;
 import com.streamarr.server.domain.media.Episode;
 import com.streamarr.server.domain.media.EpisodeListing;
@@ -163,6 +165,7 @@ public class SeriesService {
       Series item, MetadataResult<Series> metadataResult, ArtworkRun artworkRun) {
     var existing = seriesRepository.findForUpdateById(item.getId()).orElseThrow();
     var previousTitle = existing.getTitleSort();
+    var formerCertifications = certificationsOf(existing.getContentRating());
     var fresh = metadataResult.entity();
 
     existing.setTitle(fresh.getTitle());
@@ -180,9 +183,12 @@ public class SeriesService {
         .refresh(existing);
 
     var saved = seriesRepository.saveAndFlush(existing);
-    if (AddedTimes.changesOrder(previousTitle, saved)) {
+    var isReRated = !formerCertifications.equals(certificationsOf(saved.getContentRating()));
+    var changesList = isReRated || AddedTimes.changesOrder(previousTitle, saved);
+    if (changesList && saved.getAddedAt() != null) {
       events.publishEvent(
-          new RecentlyAddedMediaChangedEvent(saved.getLibrary().getId(), saved.getId()));
+          new RecentlyAddedMediaChangedEvent(
+              saved.getLibrary().getId(), saved.getId(), formerCertifications));
     }
 
     artworkRequestService.requestPrimaryArtwork(
@@ -192,7 +198,8 @@ public class SeriesService {
             .targetType(ImageEntityType.SERIES)
             .sources(metadataResult.imageSources())
             .build());
-    events.publishEvent(LibraryItemUpdatedEvent.forEveryProfile(saved, MediaType.SERIES));
+    events.publishEvent(
+        LibraryItemUpdatedEvent.forEveryProfile(saved, MediaType.SERIES, formerCertifications));
     return saved;
   }
 
@@ -365,7 +372,9 @@ public class SeriesService {
           episodeRepository.deleteAll(episodes);
           seasonRepository.deleteAll(seasons);
           deleteSeries(List.of(series));
-          events.publishEvent(LibraryItemRemovedEvent.of(series, MediaType.SERIES));
+          events.publishEvent(
+              LibraryItemRemovedEvent.of(
+                  series, MediaType.SERIES, certificationsOf(series.getContentRating())));
         });
   }
 

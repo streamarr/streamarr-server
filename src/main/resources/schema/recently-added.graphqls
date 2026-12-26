@@ -34,6 +34,10 @@ type RecentlyAddedMediaChange {
 union RecentlyAddedPlacement = RecentlyAddedEdge | RemovedFromList
 
 extend type Subscription {
-    "Committed changes for a selected Profile with ViewProfileActivity. Library removal completes the operation."
+    """
+    Committed changes for a selected Profile with ViewProfileActivity. Library removal completes the
+    operation. A Profile with a Content Ceiling receives no change about a title that is hidden from
+    it, except one RemovedFromList when a new rating hides a title that it saw.
+    """
     recentlyAddedMediaChanged(libraryId: ID!): RecentlyAddedMediaChange
 }
