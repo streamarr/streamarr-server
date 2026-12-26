@@ -526,13 +526,12 @@ abstract sealed class VariantLifecycle permits CopyVariantLifecycle, EncodeVaria
     }
 
     var settled =
-        retiredLeftVariantThatMadeRoom(media, request)
+        settledByStopToMakeRoom(media, pending, retryTarget)
             .or(() -> waitForCopyPlace(handle.attemptId(), request, media.session()));
     if (settled.isPresent()) {
       return settled.get();
     }
 
-    observeStopToMakeRoom(media, request);
     // A worker that runs its maximum number of encodes refused the job attempt as full (ADR 0089).
     var refusingWorker =
         jobAttemptControl().takeStartRefusedAsFull(media.registration(), handle.attemptId());
@@ -551,7 +550,8 @@ abstract sealed class VariantLifecycle permits CopyVariantLifecycle, EncodeVaria
         untried.isPresent() ? Optional.<ExecutionTargetId>empty() : workerToAsk(media, pending);
     var target = untried.or(() -> asked);
     if (target.isEmpty()) {
-      return exhaustedEveryWorker(media, handle.attemptId(), pending);
+      return settledByStopToMakeRoom(media, pending, retryTarget)
+          .orElseGet(() -> exhaustedEveryWorker(media, handle.attemptId(), pending));
     }
 
     var start =
@@ -569,9 +569,9 @@ abstract sealed class VariantLifecycle permits CopyVariantLifecycle, EncodeVaria
     }
 
     // The job attempt has ended now, so no later report can say that it made room.
-    var retired = retiredLeftVariantThatMadeRoom(current, request);
-    if (retired.isPresent()) {
-      return retired.get();
+    var madeRoom = settledByStopToMakeRoom(current, pending, retryTarget);
+    if (madeRoom.isPresent()) {
+      return madeRoom.get();
     }
 
     delivery.knowTargets(eligible);
@@ -586,17 +586,20 @@ abstract sealed class VariantLifecycle permits CopyVariantLifecycle, EncodeVaria
             .build());
   }
 
-  // The stop of a left variant is not for this, but for the check that retires the variant.
-  private void observeStopToMakeRoom(VariantMedia media, RecoveryRequest request) {
-    if (request.asksForAnotherVariantThanTheLatest()) {
-      return;
+  // A left variant ends. Any other one keeps its worker's try and looks for a worker once more.
+  private Optional<Settled> settledByStopToMakeRoom(
+      VariantMedia media, Pending pending, Optional<ExecutionTargetId> retryTarget) {
+    if (pending.request().asksForAnotherVariantThanTheLatest()) {
+      return retiredLeftVariantThatMadeRoom(media, pending.request());
     }
 
-    media
-        .handle()
-        .flatMap(handle ->
-            jobAttemptControl().takeStopToMakeRoom(media.registration(), handle.attemptId()))
-        .ifPresent(delivery::observeStopToMakeRoom);
+    var stoppingWorker =
+        media
+            .handle()
+            .flatMap(handle ->
+                jobAttemptControl().takeStopToMakeRoom(media.registration(), handle.attemptId()));
+    stoppingWorker.ifPresent(delivery::observeStopToMakeRoom);
+    return stoppingWorker.map(_ -> observe(media, pending, retryTarget));
   }
 
   // Asks for room only once every remaining worker refused as full, and only on those workers, so

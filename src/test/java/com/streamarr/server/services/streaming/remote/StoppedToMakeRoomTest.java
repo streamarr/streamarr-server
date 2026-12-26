@@ -1,6 +1,7 @@
 package com.streamarr.server.services.streaming.remote;
 
 import static com.streamarr.server.services.streaming.remote.FakeWorkerPlayback.BOUND;
+import static com.streamarr.server.services.streaming.remote.FakeWorkerPlayback.waiting;
 import static com.streamarr.transcode.v1.JobAttemptFailure.JOB_ATTEMPT_FAILURE_TRANSCODE_FAILED;
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -21,6 +22,8 @@ import org.junit.jupiter.params.provider.ValueSource;
 @Tag("UnitTest")
 @DisplayName("Job Attempt Stopped to Make Room Tests")
 class StoppedToMakeRoomTest {
+
+  private static final Duration PAST_EVERY_STALL_LIMIT = Duration.ofSeconds(23);
 
   private final FakeWorkerPlayback playback = new FakeWorkerPlayback();
   private final ReportingWorker worker = playback.connectDescribedWorker(2);
@@ -183,6 +186,78 @@ class StoppedToMakeRoomTest {
 
         assertThatEveryRecoveryIsLeft(returning);
       }
+    }
+  }
+
+  @Test
+  @DisplayName(
+      "Should start the variant again with every recovery when its stalled job attempt made room"
+          + " while the request of a player that returned looks for a worker")
+  void shouldStartAgainWithEveryRecoveryWhenTheStalledVariantMakesRoomDuringItsRecovery()
+      throws Exception {
+    var session = playback.playing480p(worker);
+    var left = next("480p");
+    switchTo1080p(session);
+    try (var returning = playback.requesting(session, "480p/segment1.m4s")) {
+      playback.clock().advance(PAST_EVERY_STALL_LIMIT);
+      playback.transcodeExecutor().afterLookingForAStopToMakeRoom(1, () -> stopToMakeRoom(left));
+
+      playback.wake(session, "480p");
+
+      assertThatEveryRecoveryIsLeft(returning);
+    }
+  }
+
+  @Test
+  @DisplayName(
+      "Should start the variant again with every recovery when its last job attempt made room while"
+          + " the request of a player that returned looks for a worker")
+  void shouldStartAgainWithEveryRecoveryWhenTheLastJobAttemptMakesRoomDuringItsRecovery()
+      throws Exception {
+    var session = playback.playing480p(worker);
+    var left = lastJobAttemptOf480p(session);
+    switchTo1080p(session);
+    try (var returning = playback.requesting(session, "480p/segment1.m4s")) {
+      playback.clock().advance(PAST_EVERY_STALL_LIMIT);
+      playback.transcodeExecutor().afterLookingForAStopToMakeRoom(1, () -> stopToMakeRoom(left));
+
+      playback.wake(session, "480p");
+
+      assertThatEveryRecoveryIsLeft(returning);
+    }
+  }
+
+  @Test
+  @DisplayName(
+      "Should start the left variant with every recovery when the player returns after its last job"
+          + " attempt made room while its stalled request looked for a worker")
+  void shouldStartWithEveryRecoveryWhenThePlayerReturnsAfterTheLastJobAttemptMadeRoom()
+      throws Exception {
+    var session = playback.playing480p(worker);
+    var left = lastJobAttemptOf480p(session);
+    try (var stalled = playback.requesting(session, "480p/segment1.m4s")) {
+      switchTo1080p(session);
+      playback.clock().advance(PAST_EVERY_STALL_LIMIT);
+      playback.transcodeExecutor().afterLookingForAStopToMakeRoom(2, () -> stopToMakeRoom(left));
+
+      playback.wake(session, "480p");
+
+      assertThat(stalled.await(BOUND)).isInstanceOf(SegmentDelivery.Unrecoverable.class);
+    }
+
+    try (var returning = playback.requesting(session, "480p/segment1.m4s")) {
+      assertThatEveryRecoveryIsLeft(returning);
+    }
+  }
+
+  /** The replacement attempt that uses up the recovery which the only worker gives 480p. */
+  private Started lastJobAttemptOf480p(StreamSession session) {
+    var first = next("480p");
+    try (var request = playback.requesting(session, "480p/segment1.m4s")) {
+      first.fail(JOB_ATTEMPT_FAILURE_TRANSCODE_FAILED);
+      var last = nextConfirmed("480p");
+      waiting(request);
+      return last;
     }
   }
 
