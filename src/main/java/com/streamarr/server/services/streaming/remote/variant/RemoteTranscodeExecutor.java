@@ -133,6 +133,11 @@ public final class RemoteTranscodeExecutor
   }
 
   @Override
+  public boolean choosesPausesAndMakesRoom(ExecutionTargetId target) {
+    return sessions.choosesPausesAndMakesRoom(target);
+  }
+
+  @Override
   public Optional<TranscodeFailure> terminalFailure(
       @NonNull StreamSessionRegistration registration) {
     return sessions.terminalFailure(registration);

@@ -62,6 +62,13 @@ public interface JobAttemptControl {
   Optional<ExecutionTargetId> runningExecutionTarget(
       StreamSessionRegistration registration, String variantLabel);
 
+  /**
+   * Whether the target's worker chooses itself which of its job attempts it pauses or stops to make
+   * room (ADR 0137). False for a worker that is not connected. Never waits for a dispatch or a
+   * stop.
+   */
+  boolean choosesPausesAndMakesRoom(ExecutionTargetId target);
+
   /** Remains available until the stream session ends, including before its handle is installed. */
   Optional<TranscodeFailure> terminalFailure(StreamSessionRegistration registration);
 

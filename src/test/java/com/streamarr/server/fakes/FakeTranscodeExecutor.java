@@ -535,6 +535,11 @@ public class FakeTranscodeExecutor
     return Optional.ofNullable(runningTargets.get(new RunningVariant(registration, variantLabel)));
   }
 
+  @Override
+  public boolean choosesPausesAndMakesRoom(ExecutionTargetId target) {
+    return false;
+  }
+
   /**
    * Per-variant liveness checks observed so far. The delivery coordinator calls this once in each
    * pass that looks for a segment and finds none (after {@code syncProgress}), so awaiting an

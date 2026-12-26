@@ -605,6 +605,11 @@ class HeldSegmentRequestConcurrencyIT {
     }
 
     @Override
+    public boolean choosesPausesAndMakesRoom(ExecutionTargetId target) {
+      return delegate.choosesPausesAndMakesRoom(target);
+    }
+
+    @Override
     public TranscodeHandle start(TranscodeRequest request) {
       return delegate.start(request);
     }

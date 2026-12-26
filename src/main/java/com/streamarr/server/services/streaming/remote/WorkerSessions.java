@@ -279,6 +279,12 @@ public final class WorkerSessions
     jobs.describe(jobAttemptId, describer);
   }
 
+  // Not under this monitor: a caller can hold the pause lock, and the answer never changes for a
+  // connected worker.
+  public boolean choosesPausesAndMakesRoom(ExecutionTargetId target) {
+    return control.choosesPausesAndMakesRoom(target);
+  }
+
   // Not under this monitor: a dispatch or a stop can hold it while it waits for another worker's
   // stream, and a pause command must not wait for that. The connection serializes its own sends.
   public void yieldToSeek(ExecutionTargetId target, Set<UUID> jobAttemptIds, Duration holdLimit) {
