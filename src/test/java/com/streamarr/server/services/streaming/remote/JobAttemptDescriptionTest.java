@@ -377,6 +377,37 @@ class JobAttemptDescriptionTest {
     }
   }
 
+  @Test
+  @DisplayName(
+      "Should send the newest description last when the viewer pauses while another description is"
+          + " being sent")
+  void shouldSendTheNewestDescriptionLastWhenTheViewerPausesWhileAnotherIsBeingSent()
+      throws Exception {
+    var connection = new PausingTransport();
+    var worker = playback.connectDescribedWorker(1, connection);
+    var session = playback.playing480p(worker);
+    var job = startedJobs(worker).getLast();
+    connection.pauseAt(EstablishWorkerSessionResponse::hasDescribeJobAttempt);
+
+    try (var earlier =
+        BoundedTask.start(() -> playback.report(session, 40, PlaybackState.PLAYING))) {
+      connection.awaitPausedCommand();
+      try (var later =
+          BoundedTask.start(() -> playback.report(session, 40, PlaybackState.PAUSED))) {
+        await().atMost(BOUND).until(later::isBlockedOnAMonitor);
+        connection.release();
+        earlier.await(BOUND);
+        later.await(BOUND);
+      }
+    }
+
+    assertThat(positionsOf(worker, job)).endsWith("advancing 40s", "standing 40s");
+    assertThat(descriptionsOf(worker, job))
+        .extracting(JobAttemptDescription::getRevision)
+        .isSorted()
+        .doesNotHaveDuplicates();
+  }
+
   // Requests come one segment duration apart, so the position that the worker moves with its own
   // clock never leaves the limits.
   @Test
