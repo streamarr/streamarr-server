@@ -125,6 +125,8 @@ class ProfileReaderAuthorityParityIT extends AbstractIntegrationTest {
     MANAGER(true),
     MANAGER_THAT_HAS_ITS_OWN_PROFILE_SELECTED(true),
     MANAGER_THAT_HAS_IT_SELECTED(true),
+    MANAGERS_DEVICE_THAT_HAS_ANOTHER_PROFILE_SELECTED(false),
+    MANAGERS_DEVICE_THAT_HAS_IT_SELECTED(true),
     OWN_ACCOUNT_OF_AN_UNRESTRICTED_ADULT(true),
     OWN_ACCOUNT_OF_A_SUPERVISED_PROFILE(false),
     OWN_ACCOUNT_OF_A_SUPERVISED_PROFILE_THAT_HAS_IT_SELECTED(true),
@@ -134,6 +136,7 @@ class ProfileReaderAuthorityParityIT extends AbstractIntegrationTest {
     MEMBER_WHO_IS_NO_ADMIN(false),
     UNRELATED_ACCOUNT(false),
     SERVER_ADMIN_WHO_MANAGES_NOTHING(true),
+    SERVER_ADMINS_DEVICE_THAT_HAS_ANOTHER_PROFILE_SELECTED(false),
     DISABLED_MANAGER(false),
     DISABLED_SERVER_ADMIN(false);
 
@@ -176,6 +179,10 @@ class ProfileReaderAuthorityParityIT extends AbstractIntegrationTest {
           new ActivityReading(authTestSupport.profileIdentityOf(smith, smith.profile()), kid);
       case MANAGER_THAT_HAS_IT_SELECTED ->
           new ActivityReading(authTestSupport.profileIdentityOf(smith, kid), kid);
+      case MANAGERS_DEVICE_THAT_HAS_ANOTHER_PROFILE_SELECTED ->
+          new ActivityReading(authTestSupport.deviceBoundIdentityOf(smith, smith.profile()), kid);
+      case MANAGERS_DEVICE_THAT_HAS_IT_SELECTED ->
+          new ActivityReading(authTestSupport.deviceBoundIdentityOf(smith, kid), kid);
       case OWN_ACCOUNT_OF_AN_UNRESTRICTED_ADULT ->
           new ActivityReading(authTestSupport.identityOf(smith), smith.profile());
       case OWN_ACCOUNT_OF_A_SUPERVISED_PROFILE -> {
@@ -206,6 +213,11 @@ class ProfileReaderAuthorityParityIT extends AbstractIntegrationTest {
       case SERVER_ADMIN_WHO_MANAGES_NOTHING ->
           new ActivityReading(
               authTestSupport.identityOf(track(authTestSupport.createAdminIdentity())), kid);
+      case SERVER_ADMINS_DEVICE_THAT_HAS_ANOTHER_PROFILE_SELECTED -> {
+        var serverAdmin = track(authTestSupport.createAdminIdentity());
+        yield new ActivityReading(
+            authTestSupport.deviceBoundIdentityOf(serverAdmin, serverAdmin.profile()), kid);
+      }
       case DISABLED_MANAGER -> {
         cast.enable(smith, false);
         yield new ActivityReading(authTestSupport.identityOf(smith), kid);
