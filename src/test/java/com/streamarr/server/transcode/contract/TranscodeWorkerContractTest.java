@@ -29,23 +29,17 @@ import com.streamarr.transcode.v1.EstablishWorkerSessionRequest;
 import com.streamarr.transcode.v1.EstablishWorkerSessionResponse;
 import com.streamarr.transcode.v1.FieldOrder;
 import com.streamarr.transcode.v1.Fraction;
-import com.streamarr.transcode.v1.HeldBackJobAttempt;
-import com.streamarr.transcode.v1.HoldBackCommand;
-import com.streamarr.transcode.v1.HoldBackJobAttempts;
 import com.streamarr.transcode.v1.JobAttemptCompleted;
 import com.streamarr.transcode.v1.JobAttemptFailed;
 import com.streamarr.transcode.v1.JobAttemptFailure;
 import com.streamarr.transcode.v1.JobAttemptProgress;
 import com.streamarr.transcode.v1.JobAttemptStarted;
 import com.streamarr.transcode.v1.MediaSourceRef;
-import com.streamarr.transcode.v1.PauseJobAttempts;
 import com.streamarr.transcode.v1.Presence;
 import com.streamarr.transcode.v1.ProbeAttemptResult;
 import com.streamarr.transcode.v1.ProbePriority;
 import com.streamarr.transcode.v1.ProbeRequest;
 import com.streamarr.transcode.v1.ProbeStreamInfo;
-import com.streamarr.transcode.v1.ReleaseHeldBackJobAttempts;
-import com.streamarr.transcode.v1.ResumePausedJobAttempts;
 import com.streamarr.transcode.v1.SegmentContentType;
 import com.streamarr.transcode.v1.SegmentUploadLimitReached;
 import com.streamarr.transcode.v1.SegmentUploadMetadata;
@@ -71,7 +65,6 @@ import com.streamarr.transcode.v1.WorkerIdentity;
 import com.streamarr.transcode.v1.WorkerRegistration;
 import com.streamarr.transcode.v1.WorkerSessionAccepted;
 import com.streamarr.transcode.v1.WorkerVerifiedVideoEncoder;
-import com.streamarr.transcode.v1.YieldToSeekCommand;
 import io.grpc.MethodDescriptor.MethodType;
 import java.util.HashSet;
 import java.util.List;
@@ -1655,100 +1648,19 @@ class TranscodeWorkerContractTest {
 
   @Test
   @DisplayName(
-      "Should keep the field numbers and types that workers build against when publishing the yield command")
-  void shouldKeepTheFieldNumbersAndTypesThatWorkersBuildAgainstWhenPublishingTheYieldCommand() {
-    var command = EstablishWorkerSessionResponse.getDescriptor().findFieldByName("yield_to_seek");
-    var yieldToSeek = YieldToSeekCommand.getDescriptor();
+      "Should reserve the numbers and names of the commands to pause when the worker chooses its"
+          + " own pauses")
+  void shouldReserveTheNumbersAndNamesOfTheCommandsToPauseWhenTheWorkerChoosesItsOwnPauses() {
+    var response = EstablishWorkerSessionResponse.getDescriptor();
+    var declared = response.toProto();
 
-    assertThat(command.getNumber()).isEqualTo(6);
-    assertThat(command.getContainingOneof().getName()).isEqualTo("command");
-    assertThat(command.getMessageType()).isEqualTo(yieldToSeek);
-    assertThat(yieldToSeek.findFieldByName("target"))
-        .extracting(
-            FieldDescriptor::getNumber,
-            FieldDescriptor::isRepeated,
-            field -> field.getMessageType().getFullName())
-        .containsExactly(1, false, WorkerIdentity.getDescriptor().getFullName());
-  }
-
-  @Test
-  @DisplayName(
-      "Should carry every job attempt to pause and the hold limit in the pause action when the"
-          + " server sends a seek's yield command")
-  void shouldCarryEveryJobAttemptToPauseAndTheHoldLimitInThePauseActionWhenServerSendsSeeksYield()
-      throws Exception {
-    var steady = uuid(UUID.randomUUID());
-    var otherSteady = uuid(UUID.randomUUID());
-    var holdLimit = Duration.newBuilder().setSeconds(3).build();
-    var command =
-        EstablishWorkerSessionResponse.newBuilder()
-            .setYieldToSeek(
-                YieldToSeekCommand.newBuilder()
-                    .setTarget(workerIdentity())
-                    .setPause(
-                        PauseJobAttempts.newBuilder()
-                            .addJobAttemptIds(steady)
-                            .addJobAttemptIds(otherSteady)
-                            .setHoldLimit(holdLimit)))
-            .build();
-
-    var parsed = EstablishWorkerSessionResponse.parseFrom(command.toByteArray()).getYieldToSeek();
-
-    assertThat(parsed.getActionCase()).isEqualTo(YieldToSeekCommand.ActionCase.PAUSE);
-    assertThat(parsed.getPause().getJobAttemptIdsList()).containsExactly(steady, otherSteady);
-    assertThat(parsed.getPause().getHoldLimit()).isEqualTo(holdLimit);
-  }
-
-  @Test
-  @DisplayName(
-      "Should reserve the numbers and names of the yield's list and hold limit when the pause action"
-          + " carries them")
-  void shouldReserveTheNumbersAndNamesOfTheYieldsListAndHoldLimitWhenThePauseActionCarriesThem() {
-    var yieldToSeek = YieldToSeekCommand.getDescriptor();
-    var declared = yieldToSeek.toProto();
-
-    assertThat(Stream.of(2, 3).map(yieldToSeek::findFieldByNumber)).containsOnlyNulls();
-    assertThat(Stream.of("job_attempt_ids", "hold_limit").map(yieldToSeek::findFieldByName))
-        .containsOnlyNulls();
+    assertThat(Stream.of(6, 7).map(response::findFieldByNumber)).containsOnlyNulls();
     assertThat(
             declared.getReservedRangeList().stream()
                 .flatMapToInt(range -> IntStream.range(range.getStart(), range.getEnd()))
                 .boxed())
-        .contains(2, 3);
-    assertThat(declared.getReservedNameList()).contains("job_attempt_ids", "hold_limit");
-  }
-
-  @Test
-  @DisplayName(
-      "Should keep the field numbers and types that workers build against when publishing the"
-          + " yield command's actions")
-  void shouldKeepTheFieldNumbersAndTypesThatWorkersBuildAgainstWhenPublishingTheYieldActions() {
-    var yieldToSeek = YieldToSeekCommand.getDescriptor();
-    var pause = PauseJobAttempts.getDescriptor();
-
-    assertThat(yieldToSeek.getOneofs())
-        .singleElement()
-        .satisfies(action -> {
-          assertThat(action.getName()).isEqualTo("action");
-          assertThat(action.getFields())
-              .extracting(
-                  FieldDescriptor::getName,
-                  FieldDescriptor::getNumber,
-                  field -> field.getMessageType().getFullName())
-              .containsExactly(
-                  tuple("pause", 4, pause.getFullName()),
-                  tuple("resume", 5, ResumePausedJobAttempts.getDescriptor().getFullName()));
-        });
-    assertThat(pause.getFields())
-        .extracting(
-            FieldDescriptor::getName,
-            FieldDescriptor::getNumber,
-            FieldDescriptor::isRepeated,
-            field -> field.getMessageType().getFullName())
-        .containsExactly(
-            tuple("job_attempt_ids", 1, true, Uuid.getDescriptor().getFullName()),
-            tuple("hold_limit", 2, false, Duration.getDescriptor().getFullName()));
-    assertThat(ResumePausedJobAttempts.getDescriptor().getFields()).isEmpty();
+        .containsExactly(6, 7);
+    assertThat(declared.getReservedNameList()).containsExactly("yield_to_seek", "hold_back");
   }
 
   @Test
@@ -1836,114 +1748,6 @@ class TranscodeWorkerContractTest {
         .isEqualTo(WorkerVerifiedVideoEncoder.getDescriptor());
     assertThat(JobAttemptFailure.JOB_ATTEMPT_FAILURE_HARDWARE_ENCODER_FAILED.getNumber())
         .isEqualTo(9);
-  }
-
-  @Test
-  @DisplayName(
-      "Should keep the field numbers and types that workers build against when publishing the hold-back command")
-  void shouldKeepTheFieldNumbersAndTypesThatWorkersBuildAgainstWhenPublishingTheHoldBackCommand() {
-    var command = EstablishWorkerSessionResponse.getDescriptor().findFieldByName("hold_back");
-    var holdBack = HoldBackCommand.getDescriptor();
-    var heldBack = HeldBackJobAttempt.getDescriptor();
-
-    assertThat(command.getNumber()).isEqualTo(7);
-    assertThat(command.getContainingOneof().getName()).isEqualTo("command");
-    assertThat(command.getMessageType()).isEqualTo(holdBack);
-    assertThat(
-            Stream.concat(
-                Stream.of("target").map(holdBack::findFieldByName),
-                Stream.of("job_attempt_id", "release_after").map(heldBack::findFieldByName)))
-        .extracting(
-            FieldDescriptor::getName,
-            FieldDescriptor::getNumber,
-            FieldDescriptor::isRepeated,
-            field -> field.getMessageType().getFullName())
-        .containsExactly(
-            tuple("target", 1, false, WorkerIdentity.getDescriptor().getFullName()),
-            tuple("job_attempt_id", 1, false, Uuid.getDescriptor().getFullName()),
-            tuple("release_after", 2, false, Duration.getDescriptor().getFullName()));
-  }
-
-  @Test
-  @DisplayName(
-      "Should carry every held-back job attempt with its release time in the hold action when the"
-          + " server sends a hold-back command")
-  void shouldCarryEveryHeldBackJobAttemptWithItsReleaseTimeInTheHoldActionWhenServerSendsHoldBack()
-      throws Exception {
-    var ahead = uuid(UUID.randomUUID());
-    var fartherAhead = uuid(UUID.randomUUID());
-    var command =
-        EstablishWorkerSessionResponse.newBuilder()
-            .setHoldBack(
-                HoldBackCommand.newBuilder()
-                    .setTarget(workerIdentity())
-                    .setHold(
-                        HoldBackJobAttempts.newBuilder()
-                            .addJobAttempts(heldBack(ahead, 12))
-                            .addJobAttempts(heldBack(fartherAhead, 40))))
-            .build();
-
-    var parsed = EstablishWorkerSessionResponse.parseFrom(command.toByteArray()).getHoldBack();
-
-    assertThat(parsed.getActionCase()).isEqualTo(HoldBackCommand.ActionCase.HOLD);
-    assertThat(parsed.getHold().getJobAttemptsList())
-        .containsExactly(heldBack(ahead, 12), heldBack(fartherAhead, 40));
-  }
-
-  @Test
-  @DisplayName(
-      "Should reserve the number and name of the hold-back's list when the hold action carries it")
-  void shouldReserveTheNumberAndNameOfTheHoldBacksListWhenTheHoldActionCarriesIt() {
-    var holdBack = HoldBackCommand.getDescriptor();
-    var declared = holdBack.toProto();
-
-    assertThat(holdBack.findFieldByNumber(2)).isNull();
-    assertThat(holdBack.findFieldByName("job_attempts")).isNull();
-    assertThat(
-            declared.getReservedRangeList().stream()
-                .flatMapToInt(range -> IntStream.range(range.getStart(), range.getEnd()))
-                .boxed())
-        .contains(2);
-    assertThat(declared.getReservedNameList()).contains("job_attempts");
-  }
-
-  @Test
-  @DisplayName(
-      "Should keep the field numbers and types that workers build against when publishing the"
-          + " hold-back command's actions")
-  void shouldKeepTheFieldNumbersAndTypesThatWorkersBuildAgainstWhenPublishingTheHoldBackActions() {
-    var holdBack = HoldBackCommand.getDescriptor();
-    var hold = HoldBackJobAttempts.getDescriptor();
-
-    assertThat(holdBack.getOneofs())
-        .singleElement()
-        .satisfies(action -> {
-          assertThat(action.getName()).isEqualTo("action");
-          assertThat(action.getFields())
-              .extracting(
-                  FieldDescriptor::getName,
-                  FieldDescriptor::getNumber,
-                  field -> field.getMessageType().getFullName())
-              .containsExactly(
-                  tuple("hold", 3, hold.getFullName()),
-                  tuple("release", 4, ReleaseHeldBackJobAttempts.getDescriptor().getFullName()));
-        });
-    assertThat(hold.getFields())
-        .extracting(
-            FieldDescriptor::getName,
-            FieldDescriptor::getNumber,
-            FieldDescriptor::isRepeated,
-            field -> field.getMessageType().getFullName())
-        .containsExactly(
-            tuple("job_attempts", 1, true, HeldBackJobAttempt.getDescriptor().getFullName()));
-    assertThat(ReleaseHeldBackJobAttempts.getDescriptor().getFields()).isEmpty();
-  }
-
-  private static HeldBackJobAttempt heldBack(Uuid jobAttemptId, long releaseAfterSeconds) {
-    return HeldBackJobAttempt.newBuilder()
-        .setJobAttemptId(jobAttemptId)
-        .setReleaseAfter(Duration.newBuilder().setSeconds(releaseAfterSeconds))
-        .build();
   }
 
   private AudioDecision.Builder audioEncode() {
