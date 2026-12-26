@@ -1,13 +1,16 @@
 package com.streamarr.server.services.streaming.remote;
 
 import static com.streamarr.server.services.streaming.remote.FakeWorkerPlayback.BOUND;
-import static com.streamarr.server.services.streaming.remote.FakeWorkerPlayback.startedJobs;
-import static com.streamarr.server.services.streaming.remote.FakeWorkerPlayback.store;
 import static com.streamarr.transcode.v1.JobAttemptFailure.JOB_ATTEMPT_FAILURE_TRANSCODE_FAILED;
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.streamarr.server.domain.streaming.StreamSession;
 import com.streamarr.server.services.streaming.delivery.SegmentDelivery;
 import com.streamarr.server.services.streaming.remote.StartedJobAttempts.Started;
+import com.streamarr.server.support.BoundedTask;
+import com.streamarr.transcode.v1.DescribeJobAttemptCommand;
+import com.streamarr.transcode.v1.EstablishWorkerSessionResponse;
+import com.streamarr.transcode.v1.JobAttemptDescription;
 import java.time.Duration;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
@@ -28,14 +31,15 @@ class StoppedToMakeRoomTest {
       "Should deliver the new variant when the worker stopped the left variant to make room")
   void shouldDeliverTheNewVariantWhenTheWorkerStoppedTheLeftVariantToMakeRoom() throws Exception {
     var session = playback.playing480p(worker);
-    var left = startedJobs(worker).getLast();
+    var left = next("480p");
 
     try (var switching = playback.requesting(session, "1080p/segment1.m4s")) {
-      worker.reportStoppedToMakeRoom(left.getJobAttemptId());
-      store(worker, startedJobs(worker).getLast(), "segment1.m4s");
+      var requested = nextConfirmed("1080p");
+      stopToMakeRoom(left);
+      requested.store("segment1.m4s");
 
       assertThat(switching.await(BOUND)).isInstanceOf(SegmentDelivery.Ready.class);
-      assertThat(startedJobs(worker, "480p")).containsExactly(left);
+      assertThat(starts.notHandedOutIds()).isEmpty();
     }
   }
 
@@ -50,9 +54,9 @@ class StoppedToMakeRoomTest {
     var left = next("480p");
     try (var held = playback.requesting(session, "480p/segment1.m4s");
         var switching = playback.requesting(session, "1080p/segment1.m4s")) {
-      var requested = next("1080p");
+      var requested = nextConfirmed("1080p");
 
-      worker.reportStoppedToMakeRoom(left.jobAttemptId());
+      stopToMakeRoom(left);
 
       assertThat(held.await(BOUND)).isInstanceOf(SegmentDelivery.Unrecoverable.class);
       requested.store("segment1.m4s");
@@ -73,13 +77,11 @@ class StoppedToMakeRoomTest {
     var left = next("480p");
     try (var stalled = playback.requesting(session, "480p/segment1.m4s");
         var switching = playback.requesting(session, "1080p/segment1.m4s")) {
-      var requested = next("1080p");
-      requested.reportStarted();
+      var requested = nextConfirmed("1080p");
       playback.clock().advance(Duration.ofSeconds(11));
       playback
           .transcodeExecutor()
-          .afterLookingForAStopToMakeRoom(
-              looks, () -> worker.reportStoppedToMakeRoom(left.jobAttemptId()));
+          .afterLookingForAStopToMakeRoom(looks, () -> stopToMakeRoom(left));
 
       playback.wake(session, "480p");
 
@@ -96,15 +98,15 @@ class StoppedToMakeRoomTest {
     var session = playback.playing480p(worker);
     var left = next("480p");
     try (var switching = playback.requesting(session, "1080p/segment1.m4s")) {
-      worker.reportStoppedToMakeRoom(left.jobAttemptId());
-      next("1080p").store("segment1.m4s");
+      var requested = nextConfirmed("1080p");
+      stopToMakeRoom(left);
+      requested.store("segment1.m4s");
       assertThat(switching.await(BOUND)).isInstanceOf(SegmentDelivery.Ready.class);
     }
 
     assertThat(playback.takeStopToMakeRoom(session, left)).isEmpty();
   }
 
-  // One worker gives a variant one recovery: the job attempt that fails and one replacement.
   @Test
   @DisplayName(
       "Should keep every recovery of the left variant when the player returns to it after the"
@@ -112,17 +114,11 @@ class StoppedToMakeRoomTest {
   void shouldKeepEveryRecoveryWhenThePlayerReturnsToTheLeftVariantThatMadeRoom() throws Exception {
     var session = playback.playing480p(worker);
     var left = next("480p");
-    try (var _ = playback.requesting(session, "1080p/segment1.m4s")) {
-      next("1080p");
-      worker.reportStoppedToMakeRoom(left.jobAttemptId());
+    switchTo1080p(session);
+    stopToMakeRoom(left);
 
-      try (var returning = playback.requesting(session, "480p/segment1.m4s")) {
-        next("480p").fail(JOB_ATTEMPT_FAILURE_TRANSCODE_FAILED);
-        next("480p").fail(JOB_ATTEMPT_FAILURE_TRANSCODE_FAILED);
-
-        assertThat(returning.await(BOUND)).isInstanceOf(SegmentDelivery.Unrecoverable.class);
-        assertThat(starts.notHandedOutIds()).isEmpty();
-      }
+    try (var returning = playback.requesting(session, "480p/segment1.m4s")) {
+      assertThatEveryRecoveryIsLeft(returning);
     }
   }
 
@@ -136,8 +132,8 @@ class StoppedToMakeRoomTest {
     var left = next("480p");
     try (var upload = playback.startStoring(left, "segment1.m4s");
         var _ = playback.requesting(session, "1080p/segment1.m4s")) {
-      next("1080p");
-      worker.reportStoppedToMakeRoom(left.jobAttemptId());
+      nextConfirmed("1080p");
+      stopToMakeRoom(left);
 
       try (var returning = playback.requesting(session, "480p/segment1.m4s")) {
         next("480p");
@@ -161,22 +157,15 @@ class StoppedToMakeRoomTest {
       throws Exception {
     var session = playback.playing480p(worker);
     var left = next("480p");
-    try (var _ = playback.requesting(session, "1080p/segment1.m4s");
-        var returning = playback.requesting(session, "480p/segment1.m4s")) {
-      next("1080p");
+    switchTo1080p(session);
+    try (var returning = playback.requesting(session, "480p/segment1.m4s")) {
+      stopToMakeRoom(left);
 
-      worker.reportStoppedToMakeRoom(left.jobAttemptId());
-      next("480p").fail(JOB_ATTEMPT_FAILURE_TRANSCODE_FAILED);
-      next("480p").fail(JOB_ATTEMPT_FAILURE_TRANSCODE_FAILED);
-
-      assertThat(returning.await(BOUND)).isInstanceOf(SegmentDelivery.Unrecoverable.class);
-      assertThat(starts.notHandedOutIds()).isEmpty();
+      assertThatEveryRecoveryIsLeft(returning);
     }
   }
 
-  // The replacement attempt that made room is the one recovery that its worker gives, until its
-  // stop
-  // gives that recovery back.
+  // The replacement attempt is the one recovery that its worker gives. Its stop gives it back.
   @Test
   @DisplayName(
       "Should start the variant again with every recovery when its replacement attempt made room"
@@ -188,18 +177,49 @@ class StoppedToMakeRoomTest {
     try (var _ = playback.requesting(session, "480p/segment1.m4s")) {
       first.fail(JOB_ATTEMPT_FAILURE_TRANSCODE_FAILED);
       var left = next("480p");
-      try (var _ = playback.requesting(session, "1080p/segment1.m4s");
-          var returning = playback.requesting(session, "480p/segment1.m4s")) {
-        next("1080p");
+      switchTo1080p(session);
+      try (var returning = playback.requesting(session, "480p/segment1.m4s")) {
+        stopToMakeRoom(left);
 
-        worker.reportStoppedToMakeRoom(left.jobAttemptId());
-        next("480p").fail(JOB_ATTEMPT_FAILURE_TRANSCODE_FAILED);
-        next("480p").fail(JOB_ATTEMPT_FAILURE_TRANSCODE_FAILED);
-
-        assertThat(returning.await(BOUND)).isInstanceOf(SegmentDelivery.Unrecoverable.class);
-        assertThat(starts.notHandedOutIds()).isEmpty();
+        assertThatEveryRecoveryIsLeft(returning);
       }
     }
+  }
+
+  /** Returns once 1080p runs. The player gives up its request, as one that switches again does. */
+  private void switchTo1080p(StreamSession session) {
+    try (var _ = playback.requesting(session, "1080p/segment1.m4s")) {
+      nextConfirmed("1080p");
+    }
+  }
+
+  // One worker gives a variant one recovery: the job attempt that fails and one replacement.
+  private void assertThatEveryRecoveryIsLeft(BoundedTask<SegmentDelivery> request)
+      throws Exception {
+    next("480p").fail(JOB_ATTEMPT_FAILURE_TRANSCODE_FAILED);
+    next("480p").fail(JOB_ATTEMPT_FAILURE_TRANSCODE_FAILED);
+
+    assertThat(request.await(BOUND)).isInstanceOf(SegmentDelivery.Unrecoverable.class);
+    assertThat(starts.notHandedOutIds()).isEmpty();
+  }
+
+  // A worker stops another viewer's left variant only once the server says that the requested
+  // variant runs. The player can have returned to the left variant since.
+  private void stopToMakeRoom(Started left) {
+    assertThat(worker.commands())
+        .filteredOn(EstablishWorkerSessionResponse::hasDescribeJobAttempt)
+        .extracting(EstablishWorkerSessionResponse::getDescribeJobAttempt)
+        .filteredOn(described -> described.getJobAttemptId().equals(left.jobAttemptId()))
+        .extracting(DescribeJobAttemptCommand::getDescription)
+        .as("the worker may stop the left variant")
+        .anyMatch(JobAttemptDescription::getRequestedVariantRuns);
+    worker.reportStoppedToMakeRoom(left.jobAttemptId());
+  }
+
+  private Started nextConfirmed(String variantLabel) {
+    var next = next(variantLabel);
+    next.reportStarted();
+    return next;
   }
 
   private Started next(String variantLabel) {
