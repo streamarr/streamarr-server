@@ -60,8 +60,10 @@ Each worker grants four separate capacities when it connects, as https://github.
 A probe never takes a playback slot, and a job attempt never takes a probe unit.
 A job attempt that copies the video, with or without an audio encode, takes no playback slot, and the server sends one to a worker whose slots are all in use.
 The worker runs as many copies as its heap holds, at up to 256 MiB of output each after its slots' memory and a 512 MiB reserve, and refuses a copy beyond them with `COPY_CAP_REACHED`.
-The server treats that refusal as any failed start: recovery starts a replacement on an eligible worker, and the variant fails once recovery has tried every eligible worker.
-When the refusing worker runs another stream session's left variant that copies the video, the server first stops that left variant and starts the refused copy on that worker once more, since a left variant never keeps another stream session from playing.
+What the server does then depends on the worker.
+A worker that makes room itself gets the treatment that <<_when_every_worker_is_full>> describes.
+For any other worker the server treats that refusal as any failed start: recovery starts a replacement on an eligible worker, and the variant fails once recovery has tried every eligible worker.
+When such a worker runs another stream session's left variant that copies the video, the server first stops that left variant and starts the refused copy on that worker once more, since a left variant never keeps another stream session from playing.
 Only `COPY_CAP_REACHED` stops a left variant: a copy that fails to start for another reason, such as `STARTUP_FAILED`, leaves every left variant running (https://github.com/streamarr/streamarr-adr/blob/main/adr/0019-recoverable-jit-hls-segment-delivery.adoc[ADR 0019]).
 
 The Helm chart limits each worker to 3 GiB of memory and gives it one playback slot.
@@ -94,8 +96,7 @@ The worker's `streamarr.worker.copy_fullness` metric tells an autoscaler how ful
 The worker also refuses an encode beyond its own maximum number of encodes with `ENCODE_CAP_REACHED`.
 Several server instances can send encodes to one worker, so only the worker counts them.
 The server treats that refusal as a memory refusal (https://github.com/streamarr/streamarr-adr/blob/main/adr/0089-variants-start-on-demand-and-the-variant-a-player-leaves-runs-until-the-switch-delivers.adoc[ADR 0089]): the job attempt does not count toward the variant's recovery, the refusing worker keeps its try, and recovery asks the next eligible worker.
-When every eligible worker refused as full, the server stops a left variant on a refusing worker and tries once more.
-Without a left variant to stop, the request fails, and the next request tries each refusing worker again.
+<<_when_every_worker_is_full>> describes what follows when every eligible worker refused as full.
 A stream session can therefore start on a worker while a library scan probes many files on the same worker.
 A playback probe can also use a free background unit, but a background probe never uses a playback probe unit.
 A playback probe therefore starts even while a scan uses every background unit.
@@ -159,7 +160,7 @@ These metrics report the same facts:
 * `streamarr.playback.probe_waits` reports the playback requests that wait for a probe now.
 * `streamarr.streaming.playback_slots` and `streamarr.streaming.playback_slots_in_use` report each worker's playback slots and the job attempts that encode the video in them. They carry the `worker` tag.
 * `streamarr.streaming.production_speed` reports the media seconds that a worker produced per second of production time, for each media segment it uploads. It carries the `worker` tag.
-* `streamarr.streaming.pause_lock_wait` times how long a thread waited for the lock that guards which job attempts the server pauses. The segment requests and seeks of every stream session take this lock, and so does each upload of a variant's media segment, so a long wait delays all of them.
+* `streamarr.streaming.pause_lock_wait` times how long a thread waited for the lock that guards which job attempts the server pauses. The server pauses job attempts only on workers that do not choose their pauses. The segment requests and seeks of every stream session take this lock, and so does each upload of a variant's media segment, so a long wait delays all of them.
 * `streamarr.streaming.pause_command_send` times how long the server tried to send a command that pauses job attempts, or that resumes or releases them. A send that failed counts too. The server holds the same lock while it sends. Its `command` tag is `yield_to_seek` or `hold_back`.
 * `streamarr.streaming.worker_sessions_lock_wait` times how long a thread waited for the lock around all worker sessions. The server takes this lock to choose a worker and start a job attempt there, to stop a job attempt, to send a probe, and to answer the `transcoding` health group and the active-streams view. A thread that starts or stops a job attempt holds the lock while it sends the command to the worker, so a worker that reads its commands slowly makes other threads wait. A stop does not wait for the segment that the worker uploads. A long wait delays the playback starts, seeks and variant switches of all viewers, and also probes. A segment request that only waits for a running job attempt does not take this lock.
 * `streamarr.streaming.capacity_refusals` counts the stream sessions refused for lack of capacity. Its `cause` tag is `no_connected_worker`, `no_free_worker_slot`, `no_encoder_with_free_slot`, or `no_software_encoder_after_hardware_failure`. The last cause counts the stream sessions that must encode a codec family on a software encoder, because its hardware encoder failed earlier in the playback session, when no connected worker has a software encoder of that codec family and the failed hardware encoder writes what the client plays.
@@ -177,6 +178,84 @@ Sum only the counts that each server instance holds alone, such as `streamarr.st
 The `observability` profile exports these metrics to the OpenTelemetry collector, as the observability section of `docs/dev-setup.adoc` describes.
 Under Docker Compose, Prometheus stores them, as <<_docker_compose>> describes.
 A meter tagged with a worker's UUID stops being exported when that worker disconnects.
+
+== What the server tells a worker about each job attempt
+
+A worker that several server instances share runs job attempts that no single server instance knows.
+So the worker decides which job attempts pause (https://github.com/streamarr/streamarr-adr/blob/main/adr/0137-the-worker-decides-which-job-attempts-pause-from-what-the-server-says-about-each-viewer.adoc[ADR 0137]), and which left variant stops when the worker is full (https://github.com/streamarr/streamarr-adr/blob/main/adr/0089-variants-start-on-demand-and-the-variant-a-player-leaves-runs-until-the-switch-delivers.adoc[ADR 0089]).
+The server tells the worker what each job attempt is for and where its viewer is.
+
+A worker says that it does this with `chooses_pauses_and_makes_room` in `WorkerCapabilities`.
+The server says that it describes job attempts with `describes_job_attempts` in `WorkerSessionAccepted`.
+On a worker session where both say so, the server sends no `YieldToSeekCommand` or `HoldBackCommand`, and stops no other viewer's left variant.
+When the server does not say so, the worker obeys those commands and stops nothing to make room.
+
+=== The description
+
+`StartVariantCommand` carries the first `JobAttemptDescription`.
+`DescribeJobAttemptCommand` replaces it as a whole, until the job attempt ends.
+Only the server instance that started the job attempt describes it.
+
+[cols="1,3"]
+|===
+|Field |Meaning
+
+|`revision`
+|A number that grows with each description. It starts at 1 or higher, because the server counts over every job attempt of the stream session.
+
+|`purpose`
+|`NEEDED_VARIANT` for a variant that a player needs now, `LEFT_VARIANT` for the variant that the player has left and can return to.
+
+|`seek_waits_for_first_media_segment`
+|Whether a seek waits until the server has stored the first media segment of this job attempt.
+
+|`advancing_media_time` or `standing_media_time`
+|The viewer's position on the stream session's timeline, which starts at zero. It is the end of the furthest media that the player has requested since its latest seek, or the reported position when that is further. An advancing position moves on in real time.
+
+|`requested_variant_runs`
+|On a left variant, whether the variant that its player requests now has a running job attempt.
+|===
+
+The worker follows these rules:
+
+* It applies a description only when its `revision` is higher than the last one that it applied. It ignores a description with revision 0, and one for a job attempt that it does not run.
+* It moves an advancing position on with its own clock, from the moment when the description arrived.
+* It takes the end of the media that the job attempt has stored without a gap, less the viewer's position, as the job attempt's lead. Media time comes from the segment list, `segment_start_ticks` times the time base. When the list is empty, a media segment's index times the target segment duration gives it.
+* Zero is a real position. It never pauses a job attempt whose position is not set, is negative or is malformed.
+* It neither pauses nor stops a job attempt with a purpose that it does not know.
+* A start without a description runs a needed variant with an unknown position.
+
+The server sends another description when the purpose changes, when a seek starts or stops waiting, and when the viewer pauses, continues or seeks.
+While a viewer plays, it also sends one when the viewer is more than 2 seconds further than the worker believes, or more than 8 seconds behind.
+A purpose can change while the start is on its way. The server then describes the job attempt again after the start on the same worker session.
+
+=== When every worker is full
+
+The server first tries every worker that can run the job attempt.
+A worker that refuses with `ENCODE_CAP_REACHED` keeps its try, and so does a worker that makes room itself and refuses with `COPY_CAP_REACHED`.
+When all of them have refused, the server looks for room in this order:
+
+. It stops the same stream session's left variant on a full worker, or another stream session's left variant on a full worker that does not make room itself, and starts there once more.
+. It asks each full worker that makes room itself, one after the other. This second start sets `may_stop_left_variant`, and the server sends it even when the worker reports no free slot.
+
+A worker may stop a left variant only for a start with `may_stop_left_variant`.
+It stops the same stream session's left variant first.
+It stops a left variant of another stream session only while `requested_variant_runs` is true for it, and it never stops a needed variant.
+The worker reports the stopped job attempt with `JobAttemptStopped` and the reason `MADE_ROOM`.
+The server that started that job attempt counts no failure and no recovery for it, and its stream session plays on.
+A worker that finds no left variant to stop refuses the second start in the same way as the first.
+
+For a media segment request, the server may ask for room at any time.
+For an initialization request it asks only when the viewer has requested no media segment yet.
+A request waits at most `STREAMING_PRODUCER_STALL_THRESHOLD` plus one target segment duration, 16 seconds by default, counted from the first refusal.
+No later start or refusal makes that wait longer.
+The request ends earlier, with `503 Service Unavailable`, once every worker has refused.
+
+A mutation that starts playback asks full workers in the same way, and waits for their answer within the same limit.
+It returns `TranscodeCapacityUnavailableError` once every worker has refused, or when the limit ends.
+A worker without a left variant refuses at once, so the mutation then answers at once too.
+The mutation does not wait when a worker reports a free slot, or when no full worker makes room itself.
+Keep `GRAPHQL_HTTP_REQUEST_TIMEOUT` above the sum of this limit and `STREAMING_PROBE_WAIT_LIMIT` when both waits can meet in one request.
 
 == Media and health
 

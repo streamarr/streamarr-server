@@ -59,6 +59,12 @@ takes a lock in any other order. A thread may always take a lock again that it h
   own first.
 - Under the playback session's lock, only change memory. `PlaybackSession` returns a
   `NextStep`, which `PlaybackSessionService.carryOut` does after the lock is free.
+- Send a job attempt's description with none of the four held, because a slow connection
+  can delay the send. `WorkerCommands` has one send lock per worker session, which every
+  command to that worker takes. Under it, the monitor of `DescribedStreamSession`, one per
+  stream session, covers only memory.
+- A new viewer's start can wait for a full worker to make room. `FirstStart` holds none of
+  the four, no transaction and no connection while it waits.
 - No single lock guards `KnownFailures`. Replace the record in one `compute` of its map.
 - `FetchedAudioTrack` publishes its event under a monitor of its own, and the listener
   takes the playback session's lock. Hold none of the four locks when you call it.
