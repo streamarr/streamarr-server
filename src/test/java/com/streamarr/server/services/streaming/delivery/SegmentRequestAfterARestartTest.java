@@ -9,6 +9,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import com.streamarr.server.domain.streaming.AudioDecision;
 import com.streamarr.server.domain.streaming.AudioRendition;
 import com.streamarr.server.domain.streaming.ExecutionTargetId;
+import com.streamarr.server.domain.streaming.PlaybackState;
 import com.streamarr.server.domain.streaming.PreemptionPolicy;
 import com.streamarr.server.domain.streaming.SessionAudioDelivery;
 import com.streamarr.server.domain.streaming.StreamSession;
@@ -24,10 +25,13 @@ import com.streamarr.server.fakes.FakeTranscodeExecutor;
 import com.streamarr.server.fixtures.StoredSegments;
 import com.streamarr.server.fixtures.StreamingRigFixture;
 import com.streamarr.server.properties.StreamingProperties;
+import com.streamarr.server.services.events.watchprogress.StreamSessionTimelineReportedEvent;
+import com.streamarr.server.services.streaming.events.JobAttemptEndedEvent;
 import com.streamarr.server.services.streaming.segment.SegmentNames;
 import com.streamarr.server.services.streaming.streamsession.EndedStarts;
 import com.streamarr.server.services.streaming.streamsession.ProducerLifecycleService;
 import com.streamarr.server.services.streaming.streamsession.StreamSessionService;
+import com.streamarr.server.services.streaming.streamsession.ViewerStatusListener;
 import com.streamarr.server.support.BoundedTask;
 import com.streamarr.server.support.SegmentRequestWaits;
 import java.time.Duration;
@@ -72,6 +76,7 @@ class SegmentRequestAfterARestartTest {
   private SegmentDeliveryCoordinator coordinator;
   private ProducerLifecycleService lifecycle;
   private StreamSessionService streaming;
+  private ViewerStatusListener viewerStatus;
 
   @BeforeEach
   void setUp() {
@@ -86,6 +91,7 @@ class SegmentRequestAfterARestartTest {
             .build();
     coordinator = rig.coordinator();
     lifecycle = rig.lifecycle();
+    viewerStatus = rig.viewerStatusListener();
     streaming =
         streamSessionServiceBuilder()
             .connectedWorkers(workers)
@@ -261,18 +267,23 @@ class SegmentRequestAfterARestartTest {
 
   @Test
   @DisplayName(
-      "Should say that a restarted stream session's seek still waits when the earlier start is"
-          + " cleaned up after the restart")
-  void shouldSayThatTheRestartsSeekStillWaitsWhenTheEarlierStartIsCleanedUpAfterTheRestart() {
+      "Should say that a restarted stream session's seek still waits when its viewer reports a"
+          + " position after the earlier start was cleaned up")
+  void shouldSayThatTheRestartsSeekStillWaitsWhenItsViewerReportsAfterTheEarlierStartsCleanup() {
     var ended = started();
     play(ended);
     var restarted = startedAgainBeforeTheCleanup();
     play(restarted);
 
     try (var seek = requestWaits.awaitWaiting(request(Requested.VIDEO, restarted, 100))) {
+      var toldBeforeTheCleanup = viewerStatusesOf(restarted);
       cleanUp(ended);
+      viewerStatus.onJobAttemptEnded(new JobAttemptEndedEvent(ended.getRegistration()));
+      reportPausedAt(restarted, 10);
 
-      assertThat(viewerStatusOf(restarted).seekWaits()).isTrue();
+      var told = viewerStatusesOf(restarted);
+      assertThat(told).hasSize(toldBeforeTheCleanup.size() + 1);
+      assertThat(told.getLast().seekWaits()).isTrue();
       assertThat(seek.isDone()).isFalse();
     }
   }
@@ -313,8 +324,19 @@ class SegmentRequestAfterARestartTest {
         coordinator.deliver(session.getRegistration(), "480p", "480p/segment0.m4s"));
   }
 
+  private void reportPausedAt(StreamSession session, int positionSeconds) {
+    var registration = session.getRegistration();
+    registry.updatePlaybackState(registration, positionSeconds, PlaybackState.PAUSED);
+    viewerStatus.onStreamSessionTimelineReported(
+        new StreamSessionTimelineReportedEvent(registration));
+  }
+
   private ViewerStatus viewerStatusOf(StreamSession session) {
-    return workers.viewerStatus(session.getVariantHandle("480p").orElseThrow().attemptId());
+    return viewerStatusesOf(session).getLast();
+  }
+
+  private List<ViewerStatus> viewerStatusesOf(StreamSession session) {
+    return workers.viewerStatuses(session.getVariantHandle("480p").orElseThrow().attemptId());
   }
 
   private StreamSession started() {
