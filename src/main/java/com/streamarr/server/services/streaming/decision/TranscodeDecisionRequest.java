@@ -93,8 +93,9 @@ public record TranscodeDecisionRequest(
   }
 
   /**
-   * Whether an encode may plan {@code format} in {@code codecFamily}: no failure keeps it out, and
-   * a software continuation keeps the failed encode's range in it (ADR 0100).
+   * Whether an encode in {@code codecFamily} may plan {@code format}: no failure keeps the format
+   * out, and a software continuation keeps the failed encode's range in it (ADR 0100). The caller
+   * leaves out the codec families that may not encode at all.
    */
   public boolean mayEncode(@NonNull String codecFamily, @NonNull EncodeFormat format) {
     return !excludedEncodeFormats.contains(format)
