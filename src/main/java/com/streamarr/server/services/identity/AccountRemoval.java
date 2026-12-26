@@ -12,11 +12,11 @@ import com.streamarr.server.repositories.auth.AccountTransferLockCommand;
 import com.streamarr.server.repositories.auth.AuthSessionRepository;
 import com.streamarr.server.repositories.auth.PasswordResetCodeRepository;
 import com.streamarr.server.repositories.auth.ProfileHouseholdShareRepository;
-import com.streamarr.server.repositories.auth.ProfileManagerRepository;
 import com.streamarr.server.repositories.auth.ProfileRepository;
 import com.streamarr.server.repositories.auth.UserAccountRepository;
 import com.streamarr.server.services.auth.DeviceRegistrationLifecycle;
 import com.streamarr.server.services.auth.ProfileManagerInvitationLifecycle;
+import com.streamarr.server.services.auth.ProfileManagerLifecycle;
 import com.streamarr.server.services.auth.ProfileShareLifecycle;
 import java.time.Clock;
 import java.time.Instant;
@@ -43,7 +43,7 @@ class AccountRemoval {
   private final ProfileHouseholdShareRepository shareRepository;
   private final ProfileShareLifecycle shareLifecycle;
   private final NotificationDismissals notificationDismissals;
-  private final ProfileManagerRepository profileManagerRepository;
+  private final ProfileManagerLifecycle managerLifecycle;
   private final ProfileManagerInvitationLifecycle managerInvitationLifecycle;
   private final AccountInvitationRepository accountInvitationRepository;
   private final PasswordResetCodeRepository passwordResetCodeRepository;
@@ -162,7 +162,7 @@ class AccountRemoval {
         profileRepository.lockWithPersonalProfileOf(profileId, managerId);
         // The preserved Profile needs its replacement anchor before the person leaves it behind,
         // and the grant's foreign key checks the manager's Account before this one is locked.
-        profileManagerRepository.tryGrantDirectManagement(managerId, profileId);
+        managerLifecycle.tryGrantDirectManagement(managerId, profileId);
         userAccountRepository.lockForDeletionKeepingProfile(
             account.getId(), profileId, List.of(account.getHouseholdId(), destinationHouseholdId));
       }
@@ -179,6 +179,7 @@ class AccountRemoval {
     managerInvitationLifecycle.invalidatePendingForItsAccountByProfileId(
         profileId, replacementManagerAccountId, "named Account became a manager", now);
     shareLifecycle.convertMembershipShareToOrdinaryShare(profileId, sourceHouseholdId);
+    announceOwnAccountLeaves(profileId, account.getId());
     deleteAccountRow(account);
     if (sourceHouseholdId.equals(destinationHouseholdId)) {
       return;
@@ -194,6 +195,14 @@ class AccountRemoval {
     shareLifecycle.ensureActiveMembershipShare(profileId, destinationHouseholdId, now);
     shareLifecycle.convertMembershipShareToOrdinaryShare(profileId, destinationHouseholdId);
     invalidateWaitingProposalsOfMovedProfile(profileId, now);
+  }
+
+  // The Account of a restricted Profile is not one of its managers, so nothing changes for them.
+  private void announceOwnAccountLeaves(UUID profileId, UUID accountId) {
+    profileRepository
+        .findByIdAndReloadFromDatabase(profileId)
+        .filter(profile -> !profile.isRestricted())
+        .ifPresent(profile -> managerLifecycle.announceOwnAccount(profile.getId(), accountId));
   }
 
   /** Deletes an unlinked Profile with its selections and pending Profile-bound artifacts. */
@@ -233,6 +242,7 @@ class AccountRemoval {
   }
 
   private void deleteAccountRow(UserAccount account) {
+    managerLifecycle.announceDeletionWithAccount(account.getId());
     if (!userAccountRepository.tryDelete(account.getId(), account.getHouseholdId())) {
       throw new AccountRemovalConflictException();
     }

@@ -33,10 +33,12 @@ import com.streamarr.server.fixtures.ProfileFixture;
 import com.streamarr.server.services.auth.AuthenticatedIdentity;
 import com.streamarr.server.services.auth.OpaqueOneTimeCodes;
 import com.streamarr.server.services.auth.ProfileManagerInvitationLifecycle;
+import com.streamarr.server.services.auth.ProfileManagerLifecycle;
 import com.streamarr.server.services.auth.ProfileShareLifecycle;
 import com.streamarr.server.services.authorization.AuthorizationUnit;
 import com.streamarr.server.services.authorization.Decision;
 import com.streamarr.server.services.authorization.Intent;
+import com.streamarr.server.services.events.auth.ProfileManagerChangedEvent;
 import com.streamarr.server.services.events.notification.TellNotificationEvent;
 import com.streamarr.server.services.mutation.ConstraintViolationTranslator;
 import com.streamarr.server.services.mutation.MutationTransactions;
@@ -66,6 +68,7 @@ class ProfileManagerAdministrationServiceTest {
       new FakeProfileHouseholdShareRepository();
   private final FakeProfileRepository profiles = new FakeProfileRepository(shares);
   private final FakeProfileManagerRepository managers = new FakeProfileManagerRepository();
+  private final CapturingEventPublisher managerEvents = new CapturingEventPublisher();
   private final FakeUserAccountRepository accounts =
       new FakeUserAccountRepository(profiles, managers);
   private final FakeProfileManagerInvitationRepository invitations =
@@ -99,6 +102,7 @@ class ProfileManagerAdministrationServiceTest {
         invitations,
         new ProfileManagerInvitationLifecycle(invitations, new CapturingEventPublisher()),
         managers,
+        new ProfileManagerLifecycle(managers, managerEvents),
         profiles,
         accounts,
         new LeavingManagerProposals(
@@ -770,6 +774,8 @@ class ProfileManagerAdministrationServiceTest {
                 service.administrativelyGrantProfileManager(
                     identity(), orphan.getId(), recipient.getId(), "again")))
         .isInstanceOf(ManagerRejections.AlreadyManager.class);
+    assertThat(managerEvents.getEventsOfType(ProfileManagerChangedEvent.class))
+        .containsExactly(new ProfileManagerChangedEvent(orphan.getId(), recipient.getId()));
   }
 
   @Test
@@ -814,6 +820,8 @@ class ProfileManagerAdministrationServiceTest {
                 service.administrativelyRemoveProfileManager(
                     identity(), orphan.getId(), recipient.getId(), "again")))
         .isInstanceOf(ManagerRejections.NotAManager.class);
+    assertThat(managerEvents.getEventsOfType(ProfileManagerChangedEvent.class))
+        .containsExactly(new ProfileManagerChangedEvent(orphan.getId(), recipient.getId()));
   }
 
   @Test
@@ -830,6 +838,8 @@ class ProfileManagerAdministrationServiceTest {
 
     assertThat(rejectionOf(service.relinquishProfileManagement(identity(), orphan.getId())))
         .isInstanceOf(ManagerRejections.ManagementAlreadyRemoved.class);
+    assertThat(managerEvents.getEventsOfType(ProfileManagerChangedEvent.class))
+        .containsExactly(new ProfileManagerChangedEvent(orphan.getId(), inviter.getId()));
   }
 
   @Test

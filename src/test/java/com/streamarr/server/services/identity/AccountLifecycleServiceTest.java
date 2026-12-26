@@ -44,10 +44,12 @@ import com.streamarr.server.fixtures.ProfileFixture;
 import com.streamarr.server.services.auth.AuthenticatedIdentity;
 import com.streamarr.server.services.auth.DeviceRegistrationLifecycle;
 import com.streamarr.server.services.auth.ProfileManagerInvitationLifecycle;
+import com.streamarr.server.services.auth.ProfileManagerLifecycle;
 import com.streamarr.server.services.auth.ProfileShareLifecycle;
 import com.streamarr.server.services.authorization.AuthorizationUnit;
 import com.streamarr.server.services.authorization.Decision;
 import com.streamarr.server.services.authorization.Intent;
+import com.streamarr.server.services.events.auth.ProfileManagerChangedEvent;
 import com.streamarr.server.services.events.auth.ProfileShareChangedEvent;
 import com.streamarr.server.services.identity.AccountLifecycleService.AdministrativelyDeleteAccountCommand;
 import com.streamarr.server.services.identity.AccountLifecycleService.ProfileCleanup;
@@ -90,6 +92,7 @@ class AccountLifecycleServiceTest {
   private final FakeUserAccountRepository accounts = new FakeUserAccountRepository(shares);
   private final FakeHouseholdRepository households = new FakeHouseholdRepository();
   private final FakeProfileManagerRepository managers = new FakeProfileManagerRepository();
+  private final CapturingEventPublisher managerEvents = new CapturingEventPublisher();
   private final FakeProfileManagerInvitationRepository managerInvitations =
       new FakeProfileManagerInvitationRepository();
   private final FakeAccountInvitationRepository accountInvitations =
@@ -111,7 +114,7 @@ class AccountLifecycleServiceTest {
               shares,
               new ProfileShareLifecycle(shares, shareEvents),
               new NotificationDismissals(shares, managerInvitations, shareEvents),
-              managers,
+              new ProfileManagerLifecycle(managers, managerEvents),
               new ProfileManagerInvitationLifecycle(
                   managerInvitations, new CapturingEventPublisher()),
               accountInvitations,
@@ -677,6 +680,38 @@ class AccountLifecycleServiceTest {
                 preserved.getId(), source.getId(), ProfileShareStatus.ACTIVE)
             .orElseThrow();
     assertThat(availability.isStructural()).isFalse();
+    assertThat(managerEvents.getEventsOfType(ProfileManagerChangedEvent.class))
+        .containsExactly(
+            new ProfileManagerChangedEvent(preserved.getId(), anchor.getId()),
+            new ProfileManagerChangedEvent(preserved.getId(), mover.getId()));
+  }
+
+  @Test
+  @DisplayName(
+      "Should announce only the replacement manager when the deleted Account's kept Profile is"
+          + " restricted")
+  void shouldAnnounceOnlyTheReplacementManagerWhenTheKeptProfileIsRestricted() {
+    var kept = profiles.findById(mover.getPersonalProfileId()).orElseThrow();
+    kept.setMaximumAllowedRatingAge(13);
+    var admin = residentOf(source, HouseholdRole.ADMIN);
+
+    assertThat(deleteKeeping(admin.getId())).isInstanceOf(Outcome.Accepted.class);
+
+    assertThat(managerEvents.getEventsOfType(ProfileManagerChangedEvent.class))
+        .containsExactly(new ProfileManagerChangedEvent(kept.getId(), admin.getId()));
+  }
+
+  @Test
+  @DisplayName("Should announce each Profile that loses the manager when an Account is deleted")
+  void shouldAnnounceEachProfileThatLosesTheManagerWhenAnAccountIsDeleted() {
+    var managed = UUID.randomUUID();
+    managers.tryGrantDirectManagement(mover.getId(), managed);
+
+    assertThat(service.administrativelyDeleteAccount(identity(), deletionCommand().build()))
+        .isInstanceOf(Outcome.Accepted.class);
+
+    assertThat(managerEvents.getEventsOfType(ProfileManagerChangedEvent.class))
+        .containsExactly(new ProfileManagerChangedEvent(managed, mover.getId()));
   }
 
   @Test

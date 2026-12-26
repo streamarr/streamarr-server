@@ -42,6 +42,7 @@ import com.streamarr.server.properties.AuthTokenProperties;
 import com.streamarr.server.properties.CredentialCodeProperties;
 import com.streamarr.server.services.auth.AccountInvitationService.AcceptInvitationCommand;
 import com.streamarr.server.services.auth.AccountInvitationService.InvitationCodeCommand;
+import com.streamarr.server.services.events.auth.ProfileManagerChangedEvent;
 import com.streamarr.server.services.events.auth.ProfileShareChangedEvent;
 import com.streamarr.server.services.mutation.ConstraintViolationTranslator;
 import java.sql.SQLException;
@@ -79,6 +80,7 @@ class AccountInvitationServiceTest {
   private final FakeUserAccountRepository accounts = new FakeUserAccountRepository();
   private final FakeProfileRepository profiles = new FakeProfileRepository();
   private final FakeProfileManagerRepository managers = new FakeProfileManagerRepository();
+  private final CapturingEventPublisher managerEvents = new CapturingEventPublisher();
   private final FakeProfileManagerInvitationRepository managerInvitations =
       new FakeProfileManagerInvitationRepository();
   private final FakeProfileHouseholdShareRepository shares =
@@ -140,6 +142,8 @@ class AccountInvitationServiceTest {
     assertThat(shares.isActivelyShared(profile.getId(), account.getHouseholdId())).isTrue();
     assertThat(managers.existsByAccountIdAndProfileId(localManager.getId(), profile.getId()))
         .isTrue();
+    assertThat(managerEvents.getEventsOfType(ProfileManagerChangedEvent.class))
+        .containsExactly(new ProfileManagerChangedEvent(profile.getId(), localManager.getId()));
     assertThat(accepted.rawRefreshToken()).isNotBlank();
     assertThat(invitations.findAll().getFirst().getStatus())
         .isEqualTo(AccountInvitationStatus.ACCEPTED);
@@ -342,6 +346,7 @@ class AccountInvitationServiceTest {
         accountRepository,
         profiles,
         managers,
+        new ProfileManagerLifecycle(managers, managerEvents),
         new ProfileManagerInvitationLifecycle(managerInvitations, new CapturingEventPublisher()),
         shares,
         new ProfileShareLifecycle(shares, shareEvents),
@@ -387,6 +392,10 @@ class AccountInvitationServiceTest {
             .orElseThrow();
     assertThat(homeShare.getStatus()).isEqualTo(ProfileShareStatus.ACTIVE);
     assertThat(homeShare.isStructural()).isTrue();
+    assertThat(managerEvents.getEventsOfType(ProfileManagerChangedEvent.class))
+        .as("the new own Account manages its unrestricted Profile")
+        .containsExactly(
+            new ProfileManagerChangedEvent(fixture.profileId(), accepted.account().getId()));
   }
 
   @Test
@@ -484,6 +493,9 @@ class AccountInvitationServiceTest {
         .filteredOn(share -> share.getStatus() == ProfileShareStatus.PENDING)
         .extracting(ProfileHouseholdShare::getRequestedByAccountId)
         .containsOnly(issuerAccountId);
+    assertThat(managerEvents.getEventsOfType(ProfileManagerChangedEvent.class))
+        .as("the Account of a restricted Profile does not manage it")
+        .isEmpty();
   }
 
   @Test

@@ -16,4 +16,6 @@ public interface ProfileManagerRepository
   List<ProfileManager> findByAccountIdAndProfileIdIn(UUID accountId, Collection<UUID> profileIds);
 
   List<ProfileManager> findByProfileId(UUID profileId);
+
+  List<ProfileManager> findByAccountId(UUID accountId);
 }
