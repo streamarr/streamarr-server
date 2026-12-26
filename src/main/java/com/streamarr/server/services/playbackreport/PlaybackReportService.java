@@ -10,6 +10,7 @@ import com.streamarr.server.services.playbackreport.SharePlaybackReportRejection
 import com.streamarr.server.services.playbackreport.SharePlaybackReportRejection.PlaybackReportLimitReached;
 import com.streamarr.server.services.playbackreport.SharePlaybackReportRejection.PlaybackSessionMissing;
 import com.streamarr.server.services.playbackreport.SharePlaybackReportRejection.PlayerFigureInvalid;
+import com.streamarr.server.services.playbackreport.events.PlaybackReportsChangedEvent;
 import com.streamarr.server.services.streaming.playbacksession.PlaybackSessionRequest;
 import com.streamarr.server.services.streaming.playbacksession.PlaybackSessionService;
 import com.streamarr.server.services.streaming.playbacksession.ReportablePlayback;
@@ -21,6 +22,7 @@ import java.util.UUID;
 import java.util.stream.Stream;
 import lombok.NonNull;
 import lombok.RequiredArgsConstructor;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -45,6 +47,7 @@ public class PlaybackReportService {
   private final PlaybackSessionService playbackSessions;
   private final PlaybackReportRepository playbackReportRepository;
   private final Clock clock;
+  private final ApplicationEventPublisher events;
 
   /**
    * Stores the viewer's figures and note with what the server decided for the playback session. The
@@ -96,13 +99,15 @@ public class PlaybackReportService {
       return Outcome.rejected(new PlaybackReportLimitReached());
     }
 
-    return Outcome.accepted(
+    var playbackReportId =
         playbackReportRepository.save(
             newReport(command, playback.get())
                 .profileId(profileId)
                 .note(note)
                 .decidedPlayback(DecidedPlaybackCodec.encode(decided.get()))
-                .build()));
+                .build());
+    events.publishEvent(new PlaybackReportsChangedEvent(List.of(playbackReportId)));
+    return Outcome.accepted(playbackReportId);
   }
 
   private boolean hasReachedLimit(UUID profileId) {

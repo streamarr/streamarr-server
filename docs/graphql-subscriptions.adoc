@@ -5,6 +5,7 @@ Every client with a selected Profile receives library additions and removals. On
 Every client of a Profile receives that Profile's watch-state changes.
 Every signed-in client receives the changes to the Profile shares it may read.
 Every client of an Account session that is not device-bound receives the changes to that Account's Notifications.
+Only a ServerAdmin's client receives the changes to the playback reports.
 https://github.com/streamarr/streamarr-adr/blob/main/adr/0042-graphql-subscriptions-run-over-websocket-until-token-expiry.adoc[ADR 0042] records the decision.
 The schema descriptions in `src/main/resources/schema/` define each field.
 https://github.com/streamarr/streamarr-adr/blob/main/adr/0063-notifications-are-stored-per-recipient-as-requests-or-news.adoc[ADR 0063] records the Notifications.
@@ -53,7 +54,9 @@ A browser client that sees 1006 before `connection_ack` refreshes its token befo
 
 Each operation is authorized when the client subscribes.
 A refused caller gets a `next` message with an error code, then `complete`.
-`libraryStatusChanged` and `activeStreamsChanged` require a ServerAdmin.
+`libraryStatusChanged`, `activeStreamsChanged` and `playbackReportsChanged` require a ServerAdmin.
+`activeStreamsChanged` and `playbackReportsChanged` decide again before each change.
+<<Playback reports>> describes it for the reports.
 `profileShareChanged` needs no selected Profile.
 It refuses a device-bound session and a disabled Account with `FORBIDDEN`, and it decides again for each change, as <<Profile shares>> describes.
 `notificationsChanged` needs no selected Profile either.
@@ -125,7 +128,7 @@ A client stops and reports these codes instead of reconnecting.
 |The field needs a selected Profile, and the access token has none. The operation ends.
 
 |`FORBIDDEN`
-|The caller may not subscribe to the field. The operation ends. A `profileShareChanged` or `notificationsChanged` operation can also end this way at a later change, in an `error` message.
+|The caller may not subscribe to the field. The operation ends. A `profileShareChanged`, `notificationsChanged`, `activeStreamsChanged` or `playbackReportsChanged` operation can also end this way at a later change, in an `error` message.
 
 |`AUTHENTICATION_REQUIRED`
 |The caller may no longer play. The operation ends.
@@ -212,6 +215,10 @@ Null means that the server could not read the value, as <<Field errors>> describ
 |`NotificationsChange.notifications`
 |`RemovedFromList { nodeId }`
 |The Notification was dismissed, so it is not in the Account's list.
+
+|`PlaybackReportsChange.playbackReports`
+|`RemovedFromList { nodeId }`
+|The report was deleted, so it is not in the list.
 
 |`activeStreamsChanged`
 |`EndedActiveStream { playbackSessionId }`
@@ -523,6 +530,37 @@ It places each `NotificationEdge` by its `orderKey`, and it removes only the Not
 A `null` list or placement has an error and removes nothing: the client keeps the Notifications where they are and runs its queries again.
 It sets its unread count from `unreadNotificationCount` when that is not `null`.
 The server delivers one operation's changes in order, so the last change for a Notification carries its latest state.
+After every reconnect, the client subscribes and queries again.
+
+== Playback reports
+
+`playbackReportsChanged` delivers each committed change to the server's playback reports.
+A change arrives when a viewer shares a report, when a ServerAdmin marks a report read for the first time, and when reports are deleted together with their Profile or its Household.
+A viewer's client that sends a report again changes nothing, and neither does a second read mark.
+Each change carries `playbackReports`, one placement for each report that the change touched, and `unreadPlaybackReportCount`, the number of unread reports after the change.
+A placement is the `PlaybackReportEdge` that the `playbackReports` query returns, or a `RemovedFromList` for a deleted report.
+One change can remove several hundred reports, because the deletion of a Household is one change.
+
+=== Who may subscribe
+
+A ServerAdmin may subscribe, with or without a selected Profile.
+Everyone else gets `FORBIDDEN`, and so does a ServerAdmin's device-bound session.
+The server decides this when the field opens and again before each change, for each operation on its own.
+An Account that is no ServerAdmin by the time of a change gets `FORBIDDEN` instead of the change, and the operation ends.
+
+=== What does not arrive
+
+The hourly deletion of reports older than 30 days does not arrive.
+Such a report may stay on an open page until the next read.
+When a ServerAdmin opens it, `playbackReport` is `null`, and `markPlaybackReportRead` answers that the report no longer exists.
+The deletion can lower the number of unread reports, and the next change or read has the right number again.
+
+=== Building current state
+
+A client subscribes first and then queries `playbackReports` and `unreadPlaybackReportCount`.
+It places each `PlaybackReportEdge` by its `orderKey`, and it removes only the report that a `RemovedFromList` names.
+A `null` list or placement has an error and removes nothing: the client keeps the reports where they are and runs its queries again.
+It sets its unread number from `unreadPlaybackReportCount` when that is not `null`.
 After every reconnect, the client subscribes and queries again.
 
 == Configuration

@@ -28,7 +28,7 @@ class SubscriptionContractTest {
 
   private static final TypeDefinitionRegistry SCHEMA = ServerSchema.load();
   private static final List<String> SERVER_ADMIN_FIELDS =
-      List.of("libraryStatusChanged", "activeStreamsChanged");
+      List.of("libraryStatusChanged", "activeStreamsChanged", "playbackReportsChanged");
   private static final String SHARE_FIELD = "profileShareChanged";
   private static final String NOTIFICATIONS_FIELD = "notificationsChanged";
   private static final List<String> PLAYBACK_FIELDS =
@@ -155,6 +155,28 @@ class SubscriptionContractTest {
 
   @Test
   @DisplayName(
+      "Should say what is not pushed and when access is decided when the playback reports field is"
+          + " documented")
+  void shouldSayWhatIsNotPushedAndWhenAccessIsDecidedWhenThePlaybackReportsFieldIsDocumented() {
+    assertThat(descriptionOf(subscriptionField("playbackReportsChanged")).replaceAll("\\s+", " "))
+        .contains("The hourly deletion of reports older than 30 days is not pushed.")
+        .contains("opening it says that it no longer exists")
+        .contains("when the field opens and again before each change");
+  }
+
+  @Test
+  @DisplayName(
+      "Should deliver a nullable list of nullable placements when a playback reports change is"
+          + " delivered")
+  void shouldDeliverANullableListOfNullablePlacementsWhenAPlaybackReportsChangeIsDelivered() {
+    assertThat(objectType("PlaybackReportsChange").getFieldDefinitions())
+        .extracting(field -> field.getName() + ": " + AstPrinter.printAst(field.getType()))
+        .containsExactly(
+            "playbackReports: [PlaybackReportPlacement]", "unreadPlaybackReportCount: Int");
+  }
+
+  @Test
+  @DisplayName(
       "Should require a selected Profile and ViewProfileActivity when each other subscription field is documented")
   void
       shouldRequireSelectedProfileAndViewProfileActivityWhenEachOtherSubscriptionFieldIsDocumented() {
@@ -239,6 +261,7 @@ class SubscriptionContractTest {
           ContinueWatchingPlacement | ContinueWatchingEdge, RemovedFromList
           LibraryItemPlacement      | MediaEdge, RemovedFromList
           NotificationPlacement     | NotificationEdge, RemovedFromList
+          PlaybackReportPlacement   | PlaybackReportEdge, RemovedFromList
           ProfileSharePlacement     | ProfileShareEdge, RemovedFromList
           RecentlyAddedPlacement    | RecentlyAddedEdge, RemovedFromList
           """)
@@ -274,7 +297,12 @@ class SubscriptionContractTest {
             .toList();
 
     assertThat(edgeTypes)
-        .contains("MediaEdge", "ContinueWatchingEdge", "ProfileShareEdge", "NotificationEdge")
+        .contains(
+            "MediaEdge",
+            "ContinueWatchingEdge",
+            "ProfileShareEdge",
+            "NotificationEdge",
+            "PlaybackReportEdge")
         .allSatisfy(name ->
             assertThat(objectType(name).getImplements())
                 .extracting(SubscriptionContractTest::typeName)

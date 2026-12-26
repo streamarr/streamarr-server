@@ -20,6 +20,7 @@ import com.streamarr.server.domain.playbackreport.NewPlaybackReport;
 import com.streamarr.server.domain.playbackreport.PlayerFigures.PlayerAudio;
 import com.streamarr.server.domain.playbackreport.PlayerFigures.PlayerAudioOutput;
 import com.streamarr.server.domain.streaming.VideoQuality;
+import com.streamarr.server.fakes.CapturingEventPublisher;
 import com.streamarr.server.fakes.FakeAuthorizationService;
 import com.streamarr.server.fakes.FakeEpisodeRepository;
 import com.streamarr.server.fakes.FakeMediaFileRepository;
@@ -156,7 +157,8 @@ class PlaybackReportAdministrationResolverTest {
           authorizationService,
           repository,
           new PlaybackReportList(repository),
-          Clock.fixed(NOW, ZoneOffset.UTC));
+          Clock.fixed(NOW, ZoneOffset.UTC),
+          new CapturingEventPublisher());
     }
   }
 
@@ -305,6 +307,20 @@ class PlaybackReportAdministrationResolverTest {
             "{\"id\":\"%s\",\"media\":null}".formatted(unmatched),
             "{\"id\":\"%s\",\"media\":null}".formatted(removed));
     assertThat(mediaFiles.findAllByIdReads()).isEqualTo(1);
+  }
+
+  @Test
+  @DisplayName("Should give the edges ascending order keys when the list is newest first")
+  void shouldGiveTheEdgesAscendingOrderKeysWhenTheListIsNewestFirst() {
+    shareFor(UUID.randomUUID(), SHARED_AT.minusSeconds(1));
+    shareFor(UUID.randomUUID(), SHARED_AT);
+    shareFor(UUID.randomUUID(), SHARED_AT.minusSeconds(2));
+
+    var page = execute("query { playbackReports(first: 3) { edges { orderKey } } }");
+
+    assertThat(page.path("edges").valueStream().map(edge -> edge.path("orderKey").asString()))
+        .hasSize(3)
+        .isSorted();
   }
 
   @Test

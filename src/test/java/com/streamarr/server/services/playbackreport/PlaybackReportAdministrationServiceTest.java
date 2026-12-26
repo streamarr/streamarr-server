@@ -10,6 +10,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.streamarr.server.domain.pagination.PaginationDirection;
 import com.streamarr.server.domain.streaming.VideoQuality;
+import com.streamarr.server.fakes.CapturingEventPublisher;
 import com.streamarr.server.fakes.FakeAuthorizationService;
 import com.streamarr.server.fakes.FakePlaybackReportRepository;
 import com.streamarr.server.fakes.MutableClock;
@@ -18,10 +19,12 @@ import com.streamarr.server.services.auth.AuthenticatedIdentity;
 import com.streamarr.server.services.authorization.Intent;
 import com.streamarr.server.services.pagination.PageRequest;
 import com.streamarr.server.services.playbackreport.MarkPlaybackReportReadRejection.PlaybackReportMissing;
+import com.streamarr.server.services.playbackreport.events.PlaybackReportsChangedEvent;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicReference;
 import org.assertj.core.api.ThrowableAssert.ThrowingCallable;
@@ -41,9 +44,14 @@ class PlaybackReportAdministrationServiceTest {
   private final AtomicReference<Instant> now = new AtomicReference<>(NOW);
   private final FakeAuthorizationService authorization = new FakeAuthorizationService(ADMIN);
   private final FakePlaybackReportRepository repository = new FakePlaybackReportRepository();
+  private final CapturingEventPublisher events = new CapturingEventPublisher();
   private final PlaybackReportAdministrationService service =
       new PlaybackReportAdministrationService(
-          authorization, repository, new PlaybackReportList(repository), new MutableClock(now));
+          authorization,
+          repository,
+          new PlaybackReportList(repository),
+          new MutableClock(now),
+          events);
 
   @Test
   @DisplayName("Should list the reports newest first when a ServerAdmin reads them")
@@ -115,6 +123,26 @@ class PlaybackReportAdministrationServiceTest {
   }
 
   @Test
+  @DisplayName("Should announce only the first mark when a report is marked read twice")
+  void shouldAnnounceOnlyTheFirstMarkWhenAReportIsMarkedReadTwice() {
+    var id = shareAt(NOW);
+
+    accepted(service.markPlaybackReportRead(ADMIN, id));
+    accepted(service.markPlaybackReportRead(ADMIN, id));
+
+    assertThat(events.getEventsOfType(PlaybackReportsChangedEvent.class))
+        .containsExactly(new PlaybackReportsChangedEvent(List.of(id)));
+  }
+
+  @Test
+  @DisplayName("Should announce nothing when no report has the ID to mark")
+  void shouldAnnounceNothingWhenNoReportHasTheIdToMark() {
+    service.markPlaybackReportRead(ADMIN, UUID.randomUUID());
+
+    assertThat(events.getEventsOfType(PlaybackReportsChangedEvent.class)).isEmpty();
+  }
+
+  @Test
   @DisplayName("Should refuse each read and the mark when the caller is no ServerAdmin")
   void shouldRefuseEachReadAndTheMarkWhenTheCallerIsNoServerAdmin() {
     var id = shareAt(NOW);
@@ -122,14 +150,18 @@ class PlaybackReportAdministrationServiceTest {
 
     assertThat(
             List.<ThrowingCallable>of(
+                () -> service.requireViewPlaybackReports(ADMIN),
                 () -> service.playbackReports(ADMIN, firstPage(1)),
                 () -> service.playbackReport(ADMIN, id),
                 () -> service.unreadPlaybackReportCount(ADMIN),
+                () -> service.changedPlaybackReports(ADMIN, Set.of(id)),
                 () -> service.markPlaybackReportRead(ADMIN, id)))
-        .hasSize(4)
+        .hasSize(6)
         .allSatisfy(call -> assertThatThrownBy(call).isInstanceOf(AccessDeniedException.class));
     assertThat(authorization.recordedIntents())
         .containsExactly(
+            new Intent.ViewPlaybackReports(),
+            new Intent.ViewPlaybackReports(),
             new Intent.ViewPlaybackReports(),
             new Intent.ViewPlaybackReports(),
             new Intent.ViewPlaybackReports(),

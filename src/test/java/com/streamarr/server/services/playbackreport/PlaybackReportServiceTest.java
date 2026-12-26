@@ -33,6 +33,7 @@ import com.streamarr.server.domain.playbackreport.StoredPlaybackReport;
 import com.streamarr.server.domain.streaming.ProbedCodecFamily;
 import com.streamarr.server.exceptions.AuthenticationRequiredException;
 import com.streamarr.server.exceptions.ProfileRequiredException;
+import com.streamarr.server.fakes.CapturingEventPublisher;
 import com.streamarr.server.fakes.FakeAuthorizationService;
 import com.streamarr.server.fakes.FakeCreatingStreamingService;
 import com.streamarr.server.fakes.FakePlaybackAuthorityGate;
@@ -44,6 +45,7 @@ import com.streamarr.server.services.playbackreport.SharePlaybackReportRejection
 import com.streamarr.server.services.playbackreport.SharePlaybackReportRejection.PlaybackReportLimitReached;
 import com.streamarr.server.services.playbackreport.SharePlaybackReportRejection.PlaybackSessionMissing;
 import com.streamarr.server.services.playbackreport.SharePlaybackReportRejection.PlayerFigureInvalid;
+import com.streamarr.server.services.playbackreport.events.PlaybackReportsChangedEvent;
 import com.streamarr.server.services.streaming.playbacksession.PlaybackFormatFailure;
 import com.streamarr.server.services.streaming.playbacksession.PlaybackSessionService;
 import com.streamarr.server.services.streaming.playbacksession.PlaybackSessionSnapshot;
@@ -77,6 +79,7 @@ class PlaybackReportServiceTest {
 
   private final AtomicReference<Instant> now = new AtomicReference<>(NOW);
   private final MutableClock clock = new MutableClock(now);
+  private final CapturingEventPublisher events = new CapturingEventPublisher();
   private final FakePlaybackAuthorityGate authorityGate = new FakePlaybackAuthorityGate();
   private final PlaybackSessionService playbackSessions =
       playbackServiceBuilder(new FakeCreatingStreamingService())
@@ -705,6 +708,26 @@ class PlaybackReportServiceTest {
   }
 
   @Test
+  @DisplayName("Should announce the report once when a viewer shares it and sends it again")
+  void shouldAnnounceTheReportOnceWhenAViewerSharesItAndSendsItAgain() {
+    var submission = shareBuilder().build();
+
+    var stored = accepted(service.sharePlaybackReport(submission));
+    accepted(service.sharePlaybackReport(submission));
+
+    assertThat(events.getEventsOfType(PlaybackReportsChangedEvent.class))
+        .containsExactly(new PlaybackReportsChangedEvent(List.of(stored)));
+  }
+
+  @Test
+  @DisplayName("Should announce nothing when the report is refused")
+  void shouldAnnounceNothingWhenTheReportIsRefused() {
+    service.sharePlaybackReport(shareBuilder().note(Optional.of("a".repeat(281))).build());
+
+    assertThat(events.getEventsOfType(PlaybackReportsChangedEvent.class)).isEmpty();
+  }
+
+  @Test
   @DisplayName("Should store the report when only another Profile shared twenty")
   void shouldStoreTheReportWhenOnlyAnotherProfileSharedTwenty() {
     IntStream.range(0, 20).forEach(_ -> repository.save(newReportBuilder().sharedAt(NOW).build()));
@@ -718,7 +741,8 @@ class PlaybackReportServiceTest {
         profiles,
         sessions,
         repository,
-        clock);
+        clock,
+        events);
   }
 
   private void shareTwentyReports() {

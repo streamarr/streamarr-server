@@ -30,6 +30,7 @@ import com.streamarr.server.services.authorization.Decision;
 import com.streamarr.server.services.authorization.Intent;
 import com.streamarr.server.services.authorization.ProfilePolicyTransition;
 import com.streamarr.server.services.authorization.ProfileSafetyRule;
+import com.streamarr.server.services.events.auth.ProfileDeletionEvent;
 import com.streamarr.server.services.language.PreferredAudioLanguagesRule;
 import com.streamarr.server.services.mutation.MutationRejection;
 import com.streamarr.server.services.mutation.MutationTransactions;
@@ -39,6 +40,7 @@ import java.util.Optional;
 import java.util.UUID;
 import lombok.Builder;
 import lombok.RequiredArgsConstructor;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 
 /**
@@ -73,6 +75,7 @@ public class ProfileAdministrationService {
   private final ProfilePinHasher profilePinHasher;
   private final MutationTransactions mutationTransactions;
   private final Clock clock;
+  private final ApplicationEventPublisher events;
 
   public Outcome<Profile, ProfileRejections.CreateProfile> createProfile(
       AuthenticatedIdentity identity, CreateProfileCommand command) {
@@ -456,6 +459,7 @@ public class ProfileAdministrationService {
               profileId, "Profile deleted", clock.instant());
           shareLifecycle.announceDeletionWithProfile(profileId, clock.instant());
           notificationDismissals.profileDeleted(profileId);
+          events.publishEvent(new ProfileDeletionEvent(profileId));
           profileRepository.deleteById(profileId);
           profileRepository.flush();
           securityAuditEventRepository.append(

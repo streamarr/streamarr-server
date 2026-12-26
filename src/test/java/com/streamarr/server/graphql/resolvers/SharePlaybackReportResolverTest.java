@@ -21,6 +21,7 @@ import com.streamarr.server.domain.playbackreport.PlayerFigures.PlayerScreen;
 import com.streamarr.server.domain.playbackreport.PlayerFigures.QualityStep;
 import com.streamarr.server.domain.playbackreport.PlayerHdrMode;
 import com.streamarr.server.domain.playbackreport.StoredPlaybackReport;
+import com.streamarr.server.fakes.CapturingEventPublisher;
 import com.streamarr.server.fakes.FakeAuthorizationService;
 import com.streamarr.server.fakes.FakeCreatingStreamingService;
 import com.streamarr.server.fakes.FakePlaybackReportRepository;
@@ -115,7 +116,12 @@ class SharePlaybackReportResolverTest {
       var profiles = new FakeProfileRepository();
       profiles.save(defaultProfileBuilder().id(START.identity().profileId()).build());
       return new PlaybackReportService(
-          authorizationService, profiles, playbackSessionService, repository, Clock.systemUTC());
+          authorizationService,
+          profiles,
+          playbackSessionService,
+          repository,
+          Clock.systemUTC(),
+          new CapturingEventPublisher());
     }
   }
 

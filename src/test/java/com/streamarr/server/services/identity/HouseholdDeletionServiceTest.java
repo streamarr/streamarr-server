@@ -698,7 +698,8 @@ class HouseholdDeletionServiceTest {
             registrationLifecycle,
             Clock.fixed(NOW, ZoneOffset.UTC),
             new ShareCodeIssuerAuthority(
-                new FakeShareCodeRepository(), accountRepository, authorization)),
+                new FakeShareCodeRepository(), accountRepository, authorization),
+            shareEvents),
         households,
         accountRepository,
         profiles,

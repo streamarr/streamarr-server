@@ -19,6 +19,7 @@ import com.streamarr.server.services.auth.ProfileManagerInvitationLifecycle;
 import com.streamarr.server.services.auth.ProfileShareLifecycle;
 import com.streamarr.server.services.authorization.AuthorizationService;
 import com.streamarr.server.services.authorization.Intent;
+import com.streamarr.server.services.events.auth.ProfileDeletionEvent;
 import com.streamarr.server.services.mutation.MutationRejection;
 import com.streamarr.server.services.mutation.MutationTransactions;
 import com.streamarr.server.services.mutation.Outcome;
@@ -28,6 +29,7 @@ import java.util.Optional;
 import java.util.UUID;
 import lombok.Builder;
 import lombok.RequiredArgsConstructor;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 
 @Service
@@ -54,6 +56,7 @@ public class ProfileLifecycleService {
   private final SecurityAuditEventRepository securityAuditEventRepository;
   private final MutationTransactions mutationTransactions;
   private final Clock clock;
+  private final ApplicationEventPublisher events;
 
   public Outcome<Profile, TransferRejections.TransferProfile> transferProfile(
       AuthenticatedIdentity identity, TransferProfileCommand command) {
@@ -178,6 +181,7 @@ public class ProfileLifecycleService {
           invalidateProfileBoundArtifacts(profileId, PROFILE_DELETED, now);
           shareLifecycle.announceDeletionWithProfile(profileId, now);
           notificationDismissals.profileDeleted(profileId);
+          events.publishEvent(new ProfileDeletionEvent(profileId));
           if (!profileRepository.tryDeleteUnlinked(profileId)) {
             throw profileDeletionRejection(profileId);
           }

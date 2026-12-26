@@ -18,7 +18,7 @@ import org.springframework.stereotype.Component;
 @RequiredArgsConstructor
 public class PlaybackReportList implements PagedList<StoredPlaybackReport, ServerScope> {
 
-  private static final ListOrder NEWEST_FIRST =
+  public static final ListOrder NEWEST_FIRST =
       ListOrder.builder().valueKind(SortValueKind.INSTANT).direction(SortDirection.DESC).build();
 
   private final PlaybackReportRepository playbackReportRepository;
