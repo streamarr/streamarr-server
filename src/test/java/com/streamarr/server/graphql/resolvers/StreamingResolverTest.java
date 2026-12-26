@@ -4963,7 +4963,12 @@ class StreamingResolverTest {
             .registration(StreamSessionRegistration.forStartOf(played.getStreamSessionId()))
             .build();
     playbackSessions.close(new PlaybackSessionRequest(playbackId, caller));
-    playbackSessions.startAgain(new StartPlaybackSessionAgainCommand(playbackId, caller, again));
+    playbackSessions.startAgain(
+        StartPlaybackSessionAgainCommand.builder()
+            .playbackSessionId(playbackId)
+            .identity(caller)
+            .streamSession(again)
+            .build());
     return again;
   }
 
