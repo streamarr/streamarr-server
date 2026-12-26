@@ -99,43 +99,47 @@ class ActiveStreamAdministrationServiceTest {
     assertThat(streams.getAllSessions()).hasSize(1);
   }
 
+  // The snapshots of the others expire during an outage, so their silence proves nothing.
   @Test
   @DisplayName(
-      "Should say that the stream plays on when another server instance plays it and NATS is not"
-          + " connected")
-  void shouldSayThatTheStreamPlaysOnWhenAnotherServerInstancePlaysItAndNatsIsNotConnected() {
+      "Should not say that the stream ended when NATS is not connected and no server instance is"
+          + " known to play it")
+  void shouldNotSayThatTheStreamEndedWhenNatsIsNotConnectedAndNoServerInstanceIsKnownToPlayIt() {
     losingNats();
-    var elsewhere = UUID.randomUUID();
-    snapshots.keep(UUID.randomUUID(), List.of(streamElsewhere(elsewhere)));
+    var unknown = UUID.randomUUID();
 
-    assertThatThrownBy(() -> service.administrativelyEndPlaybackSession(serverAdmin, elsewhere))
+    assertThatThrownBy(() -> service.administrativelyEndPlaybackSession(serverAdmin, unknown))
         .isInstanceOf(ServerInstanceUnreachableException.class);
   }
 
-  // A playback session that moved here can still show in the snapshot of the instance it left.
+  // During a network partition, two server instances can play the same playback session (ADR 0119).
   @Test
   @DisplayName(
-      "Should succeed when the stream ends here although NATS is not connected and another server"
-          + " instance's snapshot still names it")
-  void shouldSucceedWhenTheStreamEndsHereAlthoughAnotherInstancesSnapshotStillNamesIt() {
+      "Should not say that the stream ended when NATS is not connected and another server instance"
+          + " plays it too")
+  void shouldNotSayThatTheStreamEndedWhenNatsIsNotConnectedAndAnotherInstancePlaysItToo() {
     losingNats();
     var playing = acceptedPlayback(playbackSessions.start(viewersStart));
-    var moved = playing.playbackSessionId();
-    snapshots.keep(UUID.randomUUID(), List.of(streamElsewhere(moved)));
+    var onBoth = playing.playbackSessionId();
+    snapshots.keep(UUID.randomUUID(), List.of(streamElsewhere(onBoth)));
 
-    assertThatCode(() -> service.administrativelyEndPlaybackSession(serverAdmin, moved))
-        .doesNotThrowAnyException();
+    assertThatThrownBy(() -> service.administrativelyEndPlaybackSession(serverAdmin, onBoth))
+        .isInstanceOf(ServerInstanceUnreachableException.class);
 
     assertThat(streams.getAllSessions()).isEmpty();
   }
 
   @Test
-  @DisplayName("Should succeed when no server instance plays the stream and NATS is not connected")
-  void shouldSucceedWhenNoServerInstancePlaysTheStreamAndNatsIsNotConnected() {
+  @DisplayName("Should succeed each time when the stream plays only here and NATS is not connected")
+  void shouldSucceedEachTimeWhenTheStreamPlaysOnlyHereAndNatsIsNotConnected() {
     losingNats();
-    var unknown = UUID.randomUUID();
+    var playing = acceptedPlayback(playbackSessions.start(viewersStart));
+    var here = playing.playbackSessionId();
 
-    assertThatCode(() -> service.administrativelyEndPlaybackSession(serverAdmin, unknown))
+    service.administrativelyEndPlaybackSession(serverAdmin, here);
+
+    assertThat(streams.getAllSessions()).isEmpty();
+    assertThatCode(() -> service.administrativelyEndPlaybackSession(serverAdmin, here))
         .doesNotThrowAnyException();
   }
 

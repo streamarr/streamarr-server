@@ -101,9 +101,9 @@ class PlaybackSessionEndBridgeIT {
 
   @Test
   @DisplayName(
-      "Should say that the stream plays on when the connection to NATS is lost, and send nothing"
+      "Should say that the stream may play on when the connection to NATS is lost, and send nothing"
           + " later")
-  void shouldSayThatTheStreamPlaysOnWhenTheConnectionToNatsIsLostAndSendNothingLater()
+  void shouldSayThatTheStreamMayPlayOnWhenTheConnectionToNatsIsLostAndSendNothingLater()
       throws InterruptedException {
     try (var nats = ProxiedNatsServer.start();
         var asked = Instance.connectedTo(nats.url());

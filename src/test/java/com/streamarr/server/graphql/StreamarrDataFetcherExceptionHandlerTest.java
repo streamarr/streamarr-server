@@ -250,8 +250,9 @@ class StreamarrDataFetcherExceptionHandlerTest {
   }
 
   @Test
-  @DisplayName("Should map an unreachable server instance to unavailable when it plays the stream")
-  void shouldMapUnreachableServerInstanceToUnavailableWhenItPlaysTheStream() {
+  @DisplayName(
+      "Should map an unreachable server instance to unavailable when it may play the stream")
+  void shouldMapUnreachableServerInstanceToUnavailableWhenItMayPlayTheStream() {
     var error = errorFor(new ServerInstanceUnreachableException());
 
     assertThat(error.getExtensions())
@@ -259,8 +260,8 @@ class StreamarrDataFetcherExceptionHandlerTest {
         .containsEntry("code", "SERVER_INSTANCE_UNREACHABLE");
     assertThat(error.getMessage())
         .isEqualTo(
-            "The stream plays on, because its server can't be reached right now. Try again in a few"
-                + " minutes.");
+            "This stream may still be playing on another server that can't be reached right now. Try"
+                + " again in a few minutes.");
   }
 
   @Test
