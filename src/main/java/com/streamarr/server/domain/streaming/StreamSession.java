@@ -10,7 +10,6 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.OptionalInt;
 import java.util.UUID;
-import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
@@ -58,8 +57,7 @@ public class StreamSession {
   private final OptionalInt directPlayAudioTrackPosition = OptionalInt.empty();
 
   @Getter(lombok.AccessLevel.NONE)
-  @Builder.Default
-  private final Map<String, TranscodeHandle> variantHandles = new ConcurrentHashMap<>();
+  private final RunningJobAttempts runningJobAttempts = new RunningJobAttempts();
 
   /**
    * The encoder of each encoded variant, by label, which the server chooses when the stream session
@@ -268,7 +266,12 @@ public class StreamSession {
 
   /** Live view — reflects concurrent handle mutations; not a snapshot. */
   public Map<String, TranscodeHandle> getVariantHandles() {
-    return Collections.unmodifiableMap(variantHandles);
+    return runningJobAttempts.handles();
+  }
+
+  /** The one place that writes the variant's running job attempt and its status. */
+  public RunningJobAttempt runningJobAttempt(@NonNull String variantLabel) {
+    return runningJobAttempts.of(variantLabel);
   }
 
   public Optional<TranscodeHandle> getHandle() {
@@ -276,37 +279,31 @@ public class StreamSession {
   }
 
   public void setHandle(TranscodeHandle handle) {
-    variantHandles.put(DEFAULT_VARIANT, handle);
+    setVariantHandle(DEFAULT_VARIANT, handle);
   }
 
   public void setVariantHandle(String variantLabel, TranscodeHandle handle) {
-    variantHandles.put(variantLabel, handle);
+    runningJobAttempt(variantLabel).accept(handle);
   }
 
   public Optional<TranscodeHandle> getVariantHandle(String variantLabel) {
-    return Optional.ofNullable(variantHandles.get(variantLabel));
+    return Optional.ofNullable(getVariantHandles().get(variantLabel));
   }
 
   public void removeVariantHandle(String variantLabel) {
-    variantHandles.remove(variantLabel);
+    getVariantHandle(variantLabel)
+        .ifPresent(handle -> runningJobAttempt(variantLabel).markStopped(handle.attemptId()));
   }
 
   /** Each accepted attempt sets the fallback segment. */
   public void installAcceptedAttempt(
       @NonNull String variantLabel, @NonNull TranscodeHandle handle) {
-    setVariantHandle(variantLabel, handle);
+    runningJobAttempt(variantLabel).accept(handle);
     setCurrentSegment(handle.startSequenceNumber());
   }
 
   public void suspendActiveVariants() {
-    for (var entry : variantHandles.entrySet()) {
-      var handle = entry.getValue();
-      if (handle.status() != TranscodeStatus.ACTIVE) {
-        continue;
-      }
-
-      setVariantHandle(entry.getKey(), handle.withStatus(TranscodeStatus.SUSPENDED));
-    }
+    getVariantHandles().keySet().forEach(label -> runningJobAttempt(label).suspend());
   }
 
   /**
@@ -352,12 +349,14 @@ public class StreamSession {
   }
 
   public boolean isSuspended() {
-    return !variantHandles.isEmpty()
-        && variantHandles.values().stream().allMatch(h -> h.status() == TranscodeStatus.SUSPENDED);
+    var handles = getVariantHandles();
+    return !handles.isEmpty()
+        && handles.values().stream().allMatch(h -> h.status() == TranscodeStatus.SUSPENDED);
   }
 
   public boolean hasActiveTranscodes() {
-    return variantHandles.values().stream().anyMatch(h -> h.status() == TranscodeStatus.ACTIVE);
+    return getVariantHandles().values().stream()
+        .anyMatch(h -> h.status() == TranscodeStatus.ACTIVE);
   }
 
   /**

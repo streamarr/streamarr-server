@@ -479,18 +479,13 @@ public class ProducerLifecycleService {
   // A refused switch keeps the played variant it stopped as suspended, so the player resumes it
   // as a suspended stream session resumes (ADR 0019).
   private void keepSuspended(StreamSessionRegistration registration, PlayedVariant played) {
-    var session =
-        runtimeRegistry
-            .find(registration)
-            .filter(current -> current.getVariantHandle(played.label()).isEmpty());
-    if (session.isEmpty()) {
+    var session = runtimeRegistry.find(registration).orElse(null);
+    if (session == null
+        || !session.runningJobAttempt(played.label()).keepSuspended(played.handle())) {
       return;
     }
 
-    session
-        .get()
-        .setVariantHandle(played.label(), played.handle().withStatus(TranscodeStatus.SUSPENDED));
-    runtimeRegistry.save(session.get());
+    runtimeRegistry.save(session);
   }
 
   private void requestMedia(SegmentRequest request, int index, SessionVariantsLookup lookup) {
