@@ -4,19 +4,16 @@ import com.streamarr.server.domain.BaseAuditableEntity;
 import com.streamarr.server.domain.BaseCollectable;
 import com.streamarr.server.domain.auth.AuthSession;
 import com.streamarr.server.domain.auth.Profile;
-import com.streamarr.server.domain.media.MediaFile;
 import com.streamarr.server.domain.streaming.ExecutionTargetId;
 import com.streamarr.server.domain.streaming.MediaTimeRange;
 import com.streamarr.server.domain.streaming.PlaybackSnapshot;
 import com.streamarr.server.domain.streaming.StreamSession;
 import com.streamarr.server.repositories.auth.AuthSessionRepository;
 import com.streamarr.server.repositories.auth.ProfileRepository;
-import com.streamarr.server.repositories.media.EpisodeRepository;
-import com.streamarr.server.repositories.media.MediaFileRepository;
-import com.streamarr.server.repositories.media.MovieRepository;
 import com.streamarr.server.services.auth.AuthenticatedIdentity;
 import com.streamarr.server.services.authorization.AuthorizationService;
 import com.streamarr.server.services.authorization.Intent;
+import com.streamarr.server.services.mediafile.MediaOfFiles;
 import com.streamarr.server.services.streaming.JobAttemptControl;
 import com.streamarr.server.services.streaming.playbacksession.PlaybackFormatAttempt;
 import com.streamarr.server.services.streaming.playbacksession.PlaybackSessionActivity;
@@ -24,7 +21,6 @@ import com.streamarr.server.services.streaming.playbacksession.PlaybackSessionSe
 import com.streamarr.server.services.streaming.streamsession.ProducerLifecycleService;
 import java.time.Duration;
 import java.util.Collection;
-import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -55,9 +51,7 @@ public class ActiveStreamService {
   private final ProducerLifecycleService producerLifecycle;
   private final ProfileRepository profileRepository;
   private final AuthSessionRepository authSessionRepository;
-  private final MediaFileRepository mediaFileRepository;
-  private final MovieRepository movieRepository;
-  private final EpisodeRepository episodeRepository;
+  private final MediaOfFiles mediaOfFiles;
 
   /** Requires a ServerAdmin on a session that is not device-bound. */
   public void requireViewActiveStreams(@NonNull AuthenticatedIdentity identity) {
@@ -176,7 +170,7 @@ public class ActiveStreamService {
     return new Descriptions(
         byId(profileRepository.findAllById(ids(keys, StoredKeys::profileId))),
         byId(authSessionRepository.findAllById(ids(keys, StoredKeys::authSessionId))),
-        mediaByMediaFileId(ids(keys, StoredKeys::mediaFileId)));
+        mediaOfFiles.mediaByFileId(ids(keys, StoredKeys::mediaFileId)));
   }
 
   private record Descriptions(
@@ -200,23 +194,6 @@ public class ActiveStreamService {
           .workers(state.workers())
           .build();
     }
-  }
-
-  // One read of the media files and one each of their movies and episodes, however many streams.
-  private Map<UUID, BaseCollectable<?>> mediaByMediaFileId(List<UUID> mediaFileIds) {
-    var mediaIdByMediaFileId =
-        mediaFileRepository.findAllById(mediaFileIds).stream()
-            .filter(file -> file.getMediaId() != null)
-            .collect(Collectors.toMap(MediaFile::getId, MediaFile::getMediaId));
-    var mediaIds = mediaIdByMediaFileId.values().stream().distinct().toList();
-    Map<UUID, BaseCollectable<?>> mediaById = new HashMap<>();
-    movieRepository.findAllById(mediaIds).forEach(movie -> mediaById.put(movie.getId(), movie));
-    episodeRepository
-        .findAllById(mediaIds)
-        .forEach(episode -> mediaById.put(episode.getId(), episode));
-    return mediaIdByMediaFileId.entrySet().stream()
-        .filter(entry -> mediaById.containsKey(entry.getValue()))
-        .collect(Collectors.toMap(Map.Entry::getKey, entry -> mediaById.get(entry.getValue())));
   }
 
   private static Optional<StreamSession> readySession(PlaybackSessionActivity activity) {

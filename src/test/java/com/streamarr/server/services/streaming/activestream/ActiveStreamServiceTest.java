@@ -46,6 +46,7 @@ import com.streamarr.server.fakes.MutableClock;
 import com.streamarr.server.fixtures.ProfileFixture;
 import com.streamarr.server.fixtures.StreamingRigFixture;
 import com.streamarr.server.properties.StreamingProperties;
+import com.streamarr.server.services.mediafile.MediaOfFiles;
 import com.streamarr.server.services.streaming.TargetedStart;
 import com.streamarr.server.services.streaming.events.TerminalTranscodeFailureEvent;
 import com.streamarr.server.services.streaming.playbacksession.PlaybackFormatAttempt;
@@ -510,9 +511,7 @@ class ActiveStreamServiceTest {
         .producerLifecycle(producerLifecycle)
         .profileRepository(profiles)
         .authSessionRepository(authSessions)
-        .mediaFileRepository(mediaFiles)
-        .movieRepository(movies)
-        .episodeRepository(episodes);
+        .mediaOfFiles(new MediaOfFiles(mediaFiles, movies, episodes));
   }
 
   private static ActiveStreamSnapshots snapshots() {

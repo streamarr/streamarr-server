@@ -33,6 +33,7 @@ import com.streamarr.server.graphql.dto.EndedActiveStreamDto;
 import com.streamarr.server.graphql.dto.MediaTimeRangeDto;
 import com.streamarr.server.properties.StreamingProperties;
 import com.streamarr.server.properties.SubscriptionProperties;
+import com.streamarr.server.services.mediafile.MediaOfFiles;
 import com.streamarr.server.services.streaming.activestream.ActiveStreamService;
 import com.streamarr.server.services.streaming.activestream.ActiveStreamSnapshots;
 import com.streamarr.server.services.streaming.activestream.ActiveStreamState;
@@ -651,9 +652,9 @@ class ActiveStreamEventListenerTest {
             .producerLifecycle(producerLifecycle)
             .profileRepository(new FakeProfileRepository())
             .authSessionRepository(new FakeAuthSessionRepository())
-            .mediaFileRepository(mediaFiles)
-            .movieRepository(new FakeMovieRepository())
-            .episodeRepository(new FakeEpisodeRepository())
+            .mediaOfFiles(
+                new MediaOfFiles(
+                    mediaFiles, new FakeMovieRepository(), new FakeEpisodeRepository()))
             .build();
     return ActiveStreamEventListener.builder()
         .activeStreams(service)
