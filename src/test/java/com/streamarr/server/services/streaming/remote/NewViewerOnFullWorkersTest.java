@@ -342,6 +342,79 @@ class NewViewerOnFullWorkersTest {
   }
 
   @Test
+  @DisplayName(
+      "Should deliver the second worker's first media segment when another viewer took the preferred"
+          + " worker's last place")
+  void shouldDeliverTheSecondWorkersFirstMediaSegmentWhenThePreferredWorkersPlaceWasTaken()
+      throws Exception {
+    var preferred = playback.connectHardwareWorkerChoosingPauses(1);
+    var second = playback.connectWorkerChoosingPauses(1);
+    var starts = new StartedJobAttempts(preferred, second);
+    playback.transcodeExecutor().afterTheNextChoiceOfAnEncoder(playback::watching480p);
+    viewers.startOnAFreePlace();
+    starts.next();
+    var started = starts.next();
+    assertThat(started.worker()).isSameAs(second);
+
+    store(second, started.command().getJob(), "segment0.m4s");
+
+    try (var request = playback.startRequest(started, "segment0.m4s")) {
+      assertThat(request.await(BOUND)).isInstanceOf(SegmentDelivery.Ready.class);
+    }
+  }
+
+  @Test
+  @DisplayName(
+      "Should stop the job attempt that the preferred worker did not answer when another worker"
+          + " starts the encode at the deadline")
+  void shouldStopTheUnansweredJobAttemptWhenAnotherWorkerStartsTheEncodeAtTheDeadline()
+      throws Exception {
+    var preferred = playback.connectHardwareWorkerChoosingPauses(1);
+    var second = playback.connectWorkerChoosingPauses(1);
+    var starts = new StartedJobAttempts(preferred, second);
+    playback.watching480p();
+    playback.watching480p();
+    starts.next();
+    var other = starts.next();
+
+    try (var start = viewers.waitingStart()) {
+      var unanswered = starts.next();
+      playback.clock().advance(LONGEST_WAIT);
+      second.reportStopped(other.jobAttemptId());
+      playback.wake(unanswered);
+
+      accepted(start.await(BOUND));
+      assertThat(unanswered.worker()).isSameAs(preferred);
+      assertThat(starts.next().worker()).isSameAs(second);
+      assertThat(starts.stopped()).containsExactly(unanswered.jobAttemptId());
+    }
+  }
+
+  // The other viewer comes after the server chose the worker, and before it dispatches the start.
+  @Test
+  @DisplayName(
+      "Should ask no other worker when the viewer closes the playback session after another viewer"
+          + " took the chosen worker's last place")
+  void shouldAskNoOtherWorkerWhenTheViewerClosesThePlaybackSessionAfterItsPlaceWasTaken()
+      throws Exception {
+    playback.connectWorkerWithoutSupport(1);
+    var free = new AtomicReference<ReportingWorker>();
+    var steered = playback.transcodeExecutor();
+    steered.afterTheNextChoiceOfAnEncoder(() -> {
+      playback.watching480p();
+      steered.beforeTheNextLookForEncoders(() -> {
+        viewers.closeTheLastStarted();
+        free.set(playback.connectWorkerWithoutSupport(1));
+      });
+    });
+
+    try (var start = viewers.start()) {
+      assertThat(rejectionOf(start.await(BOUND))).isInstanceOf(TranscodeCapacityUnavailable.class);
+      assertThat(startedJobs(free.get())).isEmpty();
+    }
+  }
+
+  @Test
   @DisplayName("Should end the start when the server shuts down")
   void shouldEndTheStartWhenTheServerShutsDown() {
     var starts = new StartedJobAttempts(playback.connectWorkerChoosingPauses(1));

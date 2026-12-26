@@ -1,7 +1,9 @@
 package com.streamarr.server.services.streaming.remote;
 
+import com.streamarr.server.domain.streaming.EncoderInventory;
 import com.streamarr.server.domain.streaming.ExecutionTargetId;
 import com.streamarr.server.domain.streaming.StreamSessionRegistration;
+import com.streamarr.server.domain.streaming.TranscodeDecision;
 import com.streamarr.server.services.streaming.VariantRequirements;
 import com.streamarr.server.services.streaming.remote.variant.RemoteTranscodeExecutor;
 import java.util.Optional;
@@ -15,6 +17,8 @@ final class SteeredTranscodeExecutor extends ForwardingTranscodeExecutor {
   private final AtomicReference<Countdown> looksForAStopToMakeRoom = new AtomicReference<>();
 
   private final AtomicReference<Runnable> afterTheNextLookForWorkers = new AtomicReference<>();
+  private final AtomicReference<Runnable> beforeTheNextLookForEncoders = new AtomicReference<>();
+  private final AtomicReference<Runnable> afterTheNextChoiceOfAnEncoder = new AtomicReference<>();
 
   SteeredTranscodeExecutor(RemoteTranscodeExecutor delegate) {
     super(delegate);
@@ -37,11 +41,38 @@ final class SteeredTranscodeExecutor extends ForwardingTranscodeExecutor {
     afterTheNextLookForWorkers.set(callback);
   }
 
+  /** Runs once, right before the next look for the encoders of every worker. */
+  void beforeTheNextLookForEncoders(Runnable callback) {
+    beforeTheNextLookForEncoders.set(callback);
+  }
+
+  /** Runs once, right after the next answer to which encoders can run a decision. */
+  void afterTheNextChoiceOfAnEncoder(Runnable callback) {
+    afterTheNextChoiceOfAnEncoder.set(callback);
+  }
+
+  @Override
+  public EncoderInventory encoders(EncoderInventory.Scope scope) {
+    runOnce(beforeTheNextLookForEncoders);
+    return super.encoders(scope);
+  }
+
+  @Override
+  public EncoderInventory encoders(EncoderInventory.Scope scope, TranscodeDecision decision) {
+    var encoders = super.encoders(scope, decision);
+    runOnce(afterTheNextChoiceOfAnEncoder);
+    return encoders;
+  }
+
   @Override
   public Set<ExecutionTargetId> executionTargets(VariantRequirements requirements) {
     var targets = super.executionTargets(requirements);
-    Optional.ofNullable(afterTheNextLookForWorkers.getAndSet(null)).ifPresent(Runnable::run);
+    runOnce(afterTheNextLookForWorkers);
     return targets;
+  }
+
+  private static void runOnce(AtomicReference<Runnable> callback) {
+    Optional.ofNullable(callback.getAndSet(null)).ifPresent(Runnable::run);
   }
 
   @Override

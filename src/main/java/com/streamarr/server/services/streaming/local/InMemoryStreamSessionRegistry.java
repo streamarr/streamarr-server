@@ -26,6 +26,13 @@ public class InMemoryStreamSessionRegistry implements RuntimeStreamSessionRegist
   }
 
   @Override
+  public boolean replace(@NonNull StreamSession session) {
+    return find(session.getRegistration())
+        .filter(earlier -> sessions.replace(session.getStreamSessionId(), earlier, session))
+        .isPresent();
+  }
+
+  @Override
   public StreamSessionAccess access(
       @NonNull UUID sessionId,
       @NonNull Predicate<StreamSession> admitsRequest,

@@ -36,6 +36,7 @@ import java.util.function.BiConsumer;
 import java.util.function.BiFunction;
 import java.util.function.Consumer;
 import java.util.function.Function;
+import java.util.function.Predicate;
 import java.util.function.Supplier;
 import lombok.Builder;
 import lombok.NonNull;
@@ -294,10 +295,22 @@ public class ProducerLifecycleService {
   // keeps nobody waiting: it takes that start's session mutex, and changes only what that start
   // has.
   boolean tryRegister(@NonNull StreamSession session) {
+    return admit(session, runtimeRegistry::register);
+  }
+
+  /**
+   * Gives a registered start another plan, once the plan before it is cleaned up. Refuses it after
+   * that start has ended, also while a later start of the stream session is registered.
+   */
+  boolean tryReplace(@NonNull StreamSession session) {
+    return admit(session, runtimeRegistry::replace);
+  }
+
+  private boolean admit(StreamSession session, Predicate<StreamSession> registry) {
     return withSessionLock(
         session.getRegistration(),
         () -> {
-          if (!runtimeRegistry.register(session)) {
+          if (!registry.test(session)) {
             return false;
           }
 

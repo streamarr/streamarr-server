@@ -158,45 +158,65 @@ public class StreamSessionService implements StreamingService {
       StartDecision decision, NewStreamSession starting) {
     return switch (decision) {
       case StartDecision.DirectPlay plan -> startDirectPlay(starting.builder().get(), plan);
-      case StartDecision.Hls plan ->
-          startHls(starting, plan)
-              .<Outcome<StreamSession, CreateStreamSessionRejection>>map(Outcome::accepted)
-              .orElseGet(() -> carryOut(plan.whenNoWorkerHasRoom().get(), starting));
+      case StartDecision.Hls plan -> startHls(starting, plan);
       case StartDecision.Refused(var rejection) -> Outcome.rejected(rejection);
     };
   }
 
-  // Empty when no worker that can run the plan has room, which leaves nothing of it behind.
-  private Optional<StreamSession> startHls(NewStreamSession starting, StartDecision.Hls plan) {
+  private Outcome<StreamSession, CreateStreamSessionRejection> startHls(
+      NewStreamSession starting, StartDecision.Hls plan) {
     var session = plannedSession(starting, plan);
-    var registration = session.getRegistration();
     // A refused stream session ID must leave its earlier stream session's state and producers
     // alone.
     producerLifecycle.register(session);
+    try {
+      return startRegistered(starting, plan, session);
+    } catch (RuntimeException startupFailure) {
+      rollbackFailedStartup(session.getRegistration(), startupFailure);
+      throw startupFailure;
+    }
+  }
+
+  private Outcome<StreamSession, CreateStreamSessionRejection> startRegistered(
+      NewStreamSession starting, StartDecision.Hls plan, StreamSession session) {
     if (session.getNormalEnd().isPresent()) {
-      return Optional.of(session);
+      return Outcome.accepted(session);
     }
 
     try {
-      session =
+      var started =
           plan.asksFullWorkers()
               ? starting.firstStart().start(session)
               : producerLifecycle.startFirstListedVariant(session);
+      log.info(
+          "Created streaming session {} for media file {} (mode: {}, variants: {})",
+          started.getStreamSessionId(),
+          started.getMediaFileId(),
+          plan.transcodeDecision().transcodeMode(),
+          plan.variants().size());
+      return Outcome.accepted(started);
     } catch (NoFreeJobSlotException _) {
-      discardRefusedStartup(registration);
-      return Optional.empty();
-    } catch (RuntimeException startupFailure) {
-      rollbackFailedStartup(registration, startupFailure);
-      throw startupFailure;
+      return startWithTheNextPlan(starting, plan, session.getRegistration());
     }
-    log.info(
-        "Created streaming session {} for media file {} (mode: {}, variants: {})",
-        registration.streamSessionId(),
-        session.getMediaFileId(),
-        plan.transcodeDecision().transcodeMode(),
-        plan.variants().size());
+  }
 
-    return Optional.of(session);
+  // The start stays registered between its plans, so the viewer's close still finds it, and a
+  // restart that takes its place stays.
+  private Outcome<StreamSession, CreateStreamSessionRejection> startWithTheNextPlan(
+      NewStreamSession starting,
+      StartDecision.Hls refused,
+      StreamSessionRegistration registration) {
+    cleanUpRefusedPlan(registration);
+    var next = refused.whenNoWorkerHasRoom().get();
+    if (!(next instanceof StartDecision.Hls plan)) {
+      discardRefusedStartup(registration);
+      return carryOut(next, starting);
+    }
+
+    var session = plannedSession(starting, plan);
+    return producerLifecycle.tryReplace(session)
+        ? startRegistered(starting, plan, session)
+        : Outcome.rejected(new CreateStreamSessionRejection.TranscodeCapacityUnavailable());
   }
 
   private StreamSession plannedSession(NewStreamSession starting, StartDecision.Hls plan) {
@@ -301,6 +321,13 @@ public class StreamSessionService implements StreamingService {
         .options(command.options())
         .startPosition(command.startPosition().orElse(null))
         .createdAt(Instant.now());
+  }
+
+  // Comes before the next decision, because the refused start can still hold a place on a worker.
+  private void cleanUpRefusedPlan(StreamSessionRegistration registration) {
+    var failures = new ArrayList<Throwable>();
+    cleanUp(List.of(registration), unservedSegments::countAfterSessionStartFailed, failures);
+    throwFailuresOrLog(List.of(), failures);
   }
 
   private void discardRefusedStartup(StreamSessionRegistration registration) {
