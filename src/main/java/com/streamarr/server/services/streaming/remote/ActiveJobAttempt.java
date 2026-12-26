@@ -47,7 +47,7 @@ final class ActiveJobAttempt {
   final StreamSessionRegistration registration;
   final VariantJob job;
   final VariantDispatch dispatch;
-  private final JobAttemptDescriber describer;
+  private final StreamSessionJob streamSessionJob;
   private final Optional<CompletableFuture<Boolean>> confirmation;
   // Held while the store moves an upload's file into place, which a slow disk can hold up. Only
   // the job attempt's next upload waits for it.
@@ -68,8 +68,10 @@ final class ActiveJobAttempt {
     job = streamSessionJob.job();
     id = fromProto(job.getJobAttemptId());
     this.dispatch = dispatch;
-    describer =
-        route.choosesPausesAndMakesRoom ? streamSessionJob.describer() : JobAttemptDescriber.SILENT;
+    this.streamSessionJob =
+        route.choosesPausesAndMakesRoom
+            ? streamSessionJob
+            : new StreamSessionJob(registration, job);
     confirmation =
         dispatch instanceof VariantDispatch.Encode
             ? Optional.of(new CompletableFuture<>())
@@ -88,7 +90,7 @@ final class ActiveJobAttempt {
           return Optional.of(StartRefusal.ALREADY_ASSIGNED);
         }
 
-        sent = route.commands.startVariant(job, describer);
+        sent = route.commands.startVariant(streamSessionJob);
         return sent ? Optional.empty() : Optional.of(StartRefusal.SEND_FAILED);
       } finally {
         moveTo(sent ? State.RUNNING : State.ENDED);

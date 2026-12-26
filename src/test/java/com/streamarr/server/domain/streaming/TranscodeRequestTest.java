@@ -214,7 +214,8 @@ class TranscodeRequestTest {
         request.encoderPreset(),
         null,
         request.advertisedEnd(),
-        request.describer());
+        request.describer(),
+        request.mayStopLeftVariant());
   }
 
   private static TranscodeRequest.TranscodeRequestBuilder requestBuilder() {

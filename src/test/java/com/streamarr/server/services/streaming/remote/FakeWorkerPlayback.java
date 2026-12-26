@@ -110,6 +110,13 @@ final class FakeWorkerPlayback {
     return rig.lifecycle().startFirstListedVariant(session);
   }
 
+  /** A stream session that started again from its signed decisions, so it has no job attempt. */
+  StreamSession startedAgain() {
+    var session = defaultLadderSessionBuilder().build();
+    streamSessions.register(session);
+    return session;
+  }
+
   /** The player has received the first media segment of 480p, which the worker runs. */
   StreamSession playing480p(ReportingWorker worker) throws Exception {
     var session = watching480p();

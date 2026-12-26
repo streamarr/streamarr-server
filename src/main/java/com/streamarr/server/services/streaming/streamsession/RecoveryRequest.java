@@ -23,9 +23,9 @@ record RecoveryRequest(
         && latest().filter(last -> last.variantLabel().equals(segment.variantLabel())).isPresent();
   }
 
-  // The first-listed copy, or an encode that a worker refused as full, can need room even before
-  // the player requests its first media segment.
-  boolean makesRoomForCopy(StreamSession session) {
+  // The first-listed variant can need room even before the player requests its first media segment,
+  // once a worker refused it.
+  boolean makesRoomOnceRefused(StreamSession session) {
     if (latest().isPresent()) {
       return makesRoomForReplacementAttempt();
     }

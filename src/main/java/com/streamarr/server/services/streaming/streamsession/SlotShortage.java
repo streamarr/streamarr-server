@@ -2,6 +2,8 @@ package com.streamarr.server.services.streaming.streamsession;
 
 import com.streamarr.server.domain.streaming.ExecutionTargetId;
 import java.util.Set;
+import java.util.function.Predicate;
+import java.util.stream.Collectors;
 import lombok.NonNull;
 
 // The slots that a start found taken, and the execution targets that can run the start. Stopping
@@ -19,6 +21,12 @@ record SlotShortage(@NonNull WorkerSlot workerSlot, @NonNull Set<ExecutionTarget
 
   boolean any() {
     return workerSlot != WorkerSlot.NONE;
+  }
+
+  /** The shortage on these of its workers alone; none when no worker remains. */
+  SlotShortage on(Predicate<ExecutionTargetId> workers) {
+    var remaining = usableTargets.stream().filter(workers).collect(Collectors.toUnmodifiableSet());
+    return remaining.isEmpty() ? NONE : new SlotShortage(workerSlot, remaining);
   }
 
   static SlotShortage workerJobSlots(Set<ExecutionTargetId> usableTargets) {

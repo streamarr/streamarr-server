@@ -627,8 +627,9 @@ public class ProducerLifecycleService {
   // Answers whether it stopped one. It takes another stream session's mutex only when that mutex is
   // free, so it never waits on another stream session's work. A caller that held its own mutex
   // would keep two stream sessions that look for room at once from taking each other's mutex.
-  private boolean stopLeftVariantOfAnotherStreamSession(RoomSearch search) {
+  private boolean stopLeftVariantOfAnotherStreamSession(RoomSearch onEveryWorker) {
     PlaybackLock.STREAM_SESSION.requireMayTakeAnother();
+    var search = onEveryWorker.where(dispatch::serverMakesRoomOn);
     if (!search.shortage().any()) {
       return false;
     }

@@ -30,7 +30,9 @@ public record TranscodeRequest(
     @NonNull Optional<EncoderPreset> encoderPreset,
     @NonNull Optional<WorkerVerifiedEncoder> pinnedEncoder,
     @NonNull Optional<Duration> advertisedEnd,
-    @NonNull JobAttemptDescriber describer) {
+    @NonNull JobAttemptDescriber describer,
+    // A full worker may stop a left variant to run the job attempt (ADR 0089).
+    boolean mayStopLeftVariant) {
 
   /**
    * Seek fields follow ADR 0095 and are absent at segment 0; {@code exactSegmentStarts} holds the

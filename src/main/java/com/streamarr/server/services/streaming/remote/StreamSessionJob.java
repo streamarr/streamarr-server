@@ -9,17 +9,18 @@ import lombok.Builder;
 import lombok.NonNull;
 
 /**
- * A variant's job with the registration of its stream session, which the worker does not learn, and
- * the describer of its job attempts.
+ * A variant's job with the registration of its stream session, which the worker does not learn, the
+ * describer of its job attempts, and whether a full worker may stop a left variant to run it.
  */
 @Builder(toBuilder = true)
 public record StreamSessionJob(
     @NonNull StreamSessionRegistration registration,
     @NonNull VariantJob job,
-    @NonNull JobAttemptDescriber describer) {
+    @NonNull JobAttemptDescriber describer,
+    boolean mayStopLeftVariant) {
 
   public StreamSessionJob(StreamSessionRegistration registration, VariantJob job) {
-    this(registration, job, JobAttemptDescriber.SILENT);
+    this(registration, job, JobAttemptDescriber.SILENT, false);
   }
 
   public StreamSessionJob {

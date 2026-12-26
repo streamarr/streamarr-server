@@ -29,6 +29,11 @@ final class StartedJobAttempts {
       return command.getJob().getJobAttemptId();
     }
 
+    /** Whether the worker may stop a left variant to run this job attempt. */
+    boolean mayStopALeftVariant() {
+      return command.getMayStopLeftVariant();
+    }
+
     /** The worker is full, although this server counts a free place there. */
     void refuse() {
       reportFailed(worker, command.getJob(), JOB_ATTEMPT_FAILURE_ENCODE_CAP_REACHED);

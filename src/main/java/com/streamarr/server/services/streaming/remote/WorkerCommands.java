@@ -22,7 +22,6 @@ import com.streamarr.transcode.v1.StartProbeCommand;
 import com.streamarr.transcode.v1.StartVariantCommand;
 import com.streamarr.transcode.v1.StopVariantCommand;
 import com.streamarr.transcode.v1.Uuid;
-import com.streamarr.transcode.v1.VariantJob;
 import com.streamarr.transcode.v1.WorkerIdentity;
 import com.streamarr.transcode.v1.WorkerSessionAccepted;
 import com.streamarr.transcode.v1.YieldToSeekCommand;
@@ -87,10 +86,16 @@ final class WorkerCommands {
     }
   }
 
-  boolean startVariant(@NonNull VariantJob job, @NonNull JobAttemptDescriber describer) {
-    var command = StartVariantCommand.newBuilder().setTarget(worker).setJob(job);
+  boolean startVariant(@NonNull StreamSessionJob streamSessionJob) {
+    var job = streamSessionJob.job();
+    var command =
+        StartVariantCommand.newBuilder()
+            .setTarget(worker)
+            .setJob(job)
+            .setMayStopLeftVariant(streamSessionJob.mayStopLeftVariant());
     synchronized (sendLock) {
-      describer
+      streamSessionJob
+          .describer()
           .describe(fromProto(job.getJobAttemptId()))
           .map(RemoteJobAttemptDescriptionMapper::toProto)
           .ifPresent(command::setDescription);

@@ -1,9 +1,13 @@
 package com.streamarr.server.services.streaming.streamsession;
 
+import com.streamarr.server.domain.streaming.ExecutionTargetId;
 import com.streamarr.server.services.streaming.SegmentRequest;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.HashSet;
+import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 
 /**
  * How long a variant's start has waited for room since the first worker refused it as full (ADR
@@ -11,6 +15,7 @@ import java.util.Optional;
  */
 final class WaitForRoom {
   private Optional<Instant> firstRefusal = Optional.empty();
+  private final Set<ExecutionTargetId> asked = new HashSet<>();
   private long newestRequest = Long.MIN_VALUE;
   private boolean exhausted;
   private boolean answered;
@@ -22,6 +27,7 @@ final class WaitForRoom {
   /** The start has found room, or another start begins. */
   void startOver() {
     firstRefusal = Optional.empty();
+    asked.clear();
     exhausted = false;
     answered = false;
   }
@@ -29,6 +35,15 @@ final class WaitForRoom {
   /** Empty while no worker has refused the start. */
   Optional<Instant> deadline(Duration longestWait) {
     return firstRefusal.map(refusal -> refusal.plus(longestWait));
+  }
+
+  /** The first of these workers that this start has not asked to make room yet. */
+  Optional<ExecutionTargetId> nextToAsk(List<ExecutionTargetId> workersThatMakeRoom) {
+    return workersThatMakeRoom.stream().filter(worker -> !asked.contains(worker)).findFirst();
+  }
+
+  void asked(ExecutionTargetId worker) {
+    asked.add(worker);
   }
 
   boolean isFirstLookOf(SegmentRequest request) {
