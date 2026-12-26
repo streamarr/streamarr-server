@@ -140,25 +140,28 @@ class KeyedSubscriptionBroadcasterTest {
   }
 
   @Test
-  @DisplayName("Should deliver the first value to the new registration alone when it has one")
-  void shouldDeliverFirstValueToNewRegistrationAloneWhenItHasOne() {
+  @DisplayName("Should deliver a missed value to the new registration alone when there is one")
+  void shouldDeliverMissedValueToNewRegistrationAloneWhenThereIsOne() {
     var earlier = new RecordingSubscriber<String>(Long.MAX_VALUE);
     broadcaster.register("profile-a").subscribe(earlier);
     var added = new RecordingSubscriber<String>(Long.MAX_VALUE);
 
-    broadcaster.register("profile-a", () -> true, Optional.of("first")).subscribe(added);
+    broadcaster.register("profile-a", () -> true, () -> Optional.of("missed")).subscribe(added);
     broadcaster.broadcast("profile-a", "second");
 
-    assertThat(added.take()).isEqualTo("first");
+    assertThat(added.take()).isEqualTo("missed");
     assertThat(added.take()).isEqualTo("second");
     assertThat(earlier.take()).isEqualTo("second");
   }
 
   @Test
-  @DisplayName("Should complete without the first value when the scope is gone")
-  void shouldCompleteWithoutFirstValueWhenScopeIsGone() throws Exception {
+  @DisplayName("Should complete without a missed value when the scope is gone")
+  void shouldCompleteWithoutMissedValueWhenScopeIsGone() throws Exception {
     var ended =
-        broadcaster.register("missing", () -> false, Optional.of("first")).collectList().toFuture();
+        broadcaster
+            .register("missing", () -> false, () -> Optional.of("missed"))
+            .collectList()
+            .toFuture();
 
     assertThat(ended.get(BOUND.toMillis(), TimeUnit.MILLISECONDS)).isEmpty();
   }

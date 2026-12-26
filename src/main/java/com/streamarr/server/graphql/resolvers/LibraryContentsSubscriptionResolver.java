@@ -19,6 +19,7 @@ import com.streamarr.server.graphql.inputs.MediaFilterRequest;
 import com.streamarr.server.graphql.inputs.MediaSortInput;
 import com.streamarr.server.graphql.subscriptions.KeyedSubscriptionBroadcaster;
 import com.streamarr.server.graphql.subscriptions.LibraryContentsBroadcasters;
+import com.streamarr.server.services.auth.AuthenticatedIdentity;
 import com.streamarr.server.services.authorization.AuthorizationService;
 import com.streamarr.server.services.events.library.LibraryItemAddedEvent;
 import com.streamarr.server.services.events.library.LibraryItemChangedEvent;
@@ -123,7 +124,9 @@ public class LibraryContentsSubscriptionResolver {
         broadcasters
             .getItemCountChanges()
             .register(
-                library, () -> contents.findLibrary(library).isPresent(), before.map(_ -> library));
+                library,
+                () -> contents.findLibrary(library).isPresent(),
+                () -> before.filter(earlier -> changedSince(earlier, identity)).map(_ -> library));
     return notices.handle((id, sink) -> {
       var current = counts.findRestrictedCounts(identity, id);
       var earlier = known.getAndSet(current);
@@ -134,6 +137,13 @@ public class LibraryContentsSubscriptionResolver {
 
       contents.findLibrary(id).ifPresent(changed -> sink.next(countNotice(changed, current)));
     });
+  }
+
+  private boolean changedSince(RestrictedCounts earlier, AuthenticatedIdentity identity) {
+    return counts
+        .findRestrictedCounts(identity, earlier.libraryId())
+        .filter(now -> !now.showsTheSameAs(earlier))
+        .isPresent();
   }
 
   // The compared counts go with the notice. Counts read again could already hold a later change,

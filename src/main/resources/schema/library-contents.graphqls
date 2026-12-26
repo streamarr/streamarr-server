@@ -49,8 +49,8 @@ extend type Subscription {
     """
     Committed metadata, artwork, file or nested season/episode changes identify the
     affected movie or parent series. Watch-state changes reach only the authenticated
-    connection's selected Profile; other changes reach all subscribed Profiles, with
-    watch-state fields resolved for each subscriber. Update the initially queried
+    connection's selected Profile; other changes reach all subscribed Profiles that may see
+    the title, with watch-state fields resolved for each subscriber. Update the initially queried
     Library.items state using item and placement. Requires a selected Profile and
     ViewProfileActivity permission for that Profile, as libraryItemAdded does.
     """
@@ -71,7 +71,8 @@ extend type Subscription {
     changes the library's titles sends at most one item count notice every two seconds,
     so a subscriber can receive notices from several instances, and notices can arrive
     close together. An instance sends a notice for its first change after a quiet
-    interval at once. Apply these values independently of loaded edges.
+    interval at once. A Profile with a Content Ceiling can also get one right after it
+    subscribes, for a change that came just before. Apply these values independently of loaded edges.
     The initial itemCount and alphabetIndex come from library or libraries queries.
     Uses libraryItemAdded visibility, requires ViewProfileActivity for the
     selected Profile, and requires no follow-up query.

@@ -15,15 +15,16 @@ Subscriptions check live Profile activity authority once when they open; deliver
 bounded by the opening token's expiry (ADRs 0016, 0025 and 0042).
 They do not require ServerAdmin authority. Library-administration status subscriptions
 remain separate. The current catalog queries expose all libraries to a selected
-Profile; these operations use that same visibility. A future restriction on readable
-items must be shared by queries, item lookup, removal receipts and aggregate reads,
-not applied only to the subscription's entity field. When readable scope is lost,
+Profile; these operations use that same visibility. A Profile with a Content Ceiling
+hears nothing of a title that is hidden from it. Queries, item lookup, removal receipts
+and counts apply the same ceiling. [The subscription guide](graphql-subscriptions.adoc)
+says what such a Profile receives when a rating changes. When readable scope is lost,
 clients must discard that scope's cached entities and connections rather than infer
 that a hidden item was deleted.
 
 A watch-state change updates library subscribers belonging to that Profile only.
 The selected Profile comes from the authenticated connection, never an input argument.
-Metadata and artwork changes are delivered to every subscribed Profile in that library;
+Metadata and artwork changes are delivered to every subscribed Profile that may see the title;
 selected watch-state fields still resolve for each subscriber's own Profile.
 
 ## Placement and pagination

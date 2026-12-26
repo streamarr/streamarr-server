@@ -3,6 +3,8 @@
 `Library.itemCount` is the number of committed top-level movies or series in the
 library. It is independent of the selected filter, sort and page. Seasons,
 episodes and extra file versions do not increase it. An empty library returns zero.
+For a Profile with a Content Ceiling, the total and the letters count only the titles
+that it may see, so two Profiles can read different numbers for one library.
 The total equals the sum of `alphabetIndex.count`, including `HASH` for titles
 whose sort title does not start with an ASCII letter. Sort titles fold Latin
 diacritics, so `Élite` counts under `E`; titles in other scripts count under `HASH`.
@@ -34,6 +36,9 @@ stay the same. Each server instance that changes a library sends at most one
 item count notice for it every two seconds: the first change after a quiet interval sends
 one at once, and the changes within an interval send one when it ends. A subscriber
 can receive notices from several instances, and notices can arrive close together.
+A Profile with a Content Ceiling gets a notice only when the counts of its visible
+titles changed. It can also get one right after it subscribes, for a change that came
+just before.
 A rolled-back write publishes nothing. Watch-state changes of one Profile publish
 nothing, because they change no count. Consumers read current
 authoritative values when the event reaches them, rather than deriving a

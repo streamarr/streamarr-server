@@ -32,6 +32,7 @@ import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.stream.Collectors;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
@@ -139,7 +140,7 @@ class ItemCountNoticeTest {
 
     TITLES.add(AlphabetLetter.C, "G");
     announce();
-    assertThat(deliveredCounts()).containsExactly(2);
+    assertThat(deliveredCounts()).containsExactly(Map.of("A", 1, "C", 1));
   }
 
   @Test
@@ -153,7 +154,7 @@ class ItemCountNoticeTest {
     TITLES.removeLast();
     announce();
 
-    assertThat(deliveredCounts()).containsExactly(0);
+    assertThat(deliveredCounts()).containsExactly(Map.of());
   }
 
   @Test
@@ -180,11 +181,11 @@ class ItemCountNoticeTest {
     TITLES.add(AlphabetLetter.A, "G");
     TITLES.afterNextRead(() -> TITLES.add(AlphabetLetter.A, "G"));
     announce();
-    assertThat(deliveredCounts()).containsExactly(1);
+    assertThat(deliveredCounts()).containsExactly(Map.of("A", 1));
 
     TITLES.removeLast();
     announce();
-    assertThat(deliveredCounts()).containsExactly(1);
+    assertThat(deliveredCounts()).containsExactly(Map.of("A", 1));
   }
 
   @Test
@@ -197,11 +198,12 @@ class ItemCountNoticeTest {
     TITLES.add(AlphabetLetter.B, "G");
     announce();
     attachTo(notices);
-    assertThat(deliveredCounts()).containsExactly(2);
+    assertThat(deliveredCounts()).containsExactly(Map.of("A", 1, "B", 1));
 
     TITLES.removeLast();
     announce();
-    assertThat(deliveredCounts()).containsExactly(2, 1);
+    assertThat(deliveredCounts()).containsExactly(Map.of("A", 1, "B", 1), Map.of("A", 1));
+    assertThat(endings).isEmpty();
   }
 
   @Test
@@ -214,8 +216,25 @@ class ItemCountNoticeTest {
     TITLES.add(AlphabetLetter.B, "R");
     announce();
     attachTo(notices);
-
     assertThat(deliveredCounts()).isEmpty();
+
+    TITLES.add(AlphabetLetter.C, "G");
+    announce();
+    assertThat(deliveredCounts()).containsExactly(Map.of("A", 1, "C", 1));
+  }
+
+  @Test
+  @DisplayName("Should deliver nothing when only the ceiling was removed before the registration")
+  void shouldDeliverNothingWhenOnlyCeilingWasRemovedBeforeRegistration() {
+    storeCeiling(10);
+    TITLES.add(AlphabetLetter.A, "G");
+    var notices = open();
+
+    AUTHORIZATION.limitTitlesTo(new Unrestricted());
+    attachTo(notices);
+
+    assertThat(delivered).isEmpty();
+    assertThat(endings).isEmpty();
   }
 
   @Test
@@ -233,7 +252,7 @@ class ItemCountNoticeTest {
     announce();
     announce();
 
-    assertThat(deliveredCounts()).containsExactly(7, 7);
+    assertThat(deliveredCounts()).containsExactly(Map.of("A", 7), Map.of("A", 7));
   }
 
   @Test
@@ -263,7 +282,7 @@ class ItemCountNoticeTest {
   private Publisher<ExecutionResult> open() {
     var opened =
         graphQl.execute(
-            "subscription { libraryItemCountChanged(libraryId: \"%s\") { itemCount alphabetIndex { count } } }"
+            "subscription { libraryItemCountChanged(libraryId: \"%s\") { itemCount alphabetIndex { letter count } } }"
                 .formatted(library.getId()));
     assertThat(opened.getErrors()).isEmpty();
     return opened.getData();
@@ -281,16 +300,22 @@ class ItemCountNoticeTest {
     broadcasters.getItemCountChanges().broadcast(library.getId(), library.getId());
   }
 
-  /** The item count of each notice. Its alphabet index has to add up to the same number. */
-  private List<Integer> deliveredCounts() {
-    return delivered.stream().map(ItemCountNoticeTest::countIn).toList();
+  /** The alphabet index of each notice. It has to add up to the item count beside it. */
+  private List<Map<String, Integer>> deliveredCounts() {
+    return delivered.stream().map(ItemCountNoticeTest::countsIn).toList();
   }
 
-  private static int countIn(ExecutionResult notice) {
+  private static Map<String, Integer> countsIn(ExecutionResult notice) {
     var json = JsonPath.parse(notice.<Map<String, Object>>getData());
+    List<Map<String, Object>> letters = json.read("$.libraryItemCountChanged.alphabetIndex");
+    var counts =
+        letters.stream()
+            .collect(
+                Collectors.toMap(
+                    entry -> entry.get("letter").toString(),
+                    entry -> (Integer) entry.get("count")));
     int itemCount = json.read("$.libraryItemCountChanged.itemCount");
-    List<Integer> letterCounts = json.read("$.libraryItemCountChanged.alphabetIndex[*].count");
-    assertThat(letterCounts.stream().mapToInt(Integer::intValue).sum()).isEqualTo(itemCount);
-    return itemCount;
+    assertThat(counts.values().stream().mapToInt(Integer::intValue).sum()).isEqualTo(itemCount);
+    return counts;
   }
 }
