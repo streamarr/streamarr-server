@@ -78,8 +78,8 @@ type Mutation {
     the new one failed or was refused, the payload holds the playback session's failure. When the new one lacks
     the chosen track, it plays on and later format attempts keep the earlier subtitle choice.
 
-    When the title is hidden by the Profile's Content Ceiling, the server answers MediaFileNotFoundError before
-    it ends anything, and the current stream session plays on.
+    When the switch needs a new stream session and the title is hidden by the Profile's Content Ceiling, the
+    server answers MediaFileNotFoundError before it ends anything, and the current stream session plays on.
 
     The new stream session counts as starting until it stores its first media segment. When it fails before
     then, after the mutation returned, the server starts a stream session on the earlier subtitle choice at
