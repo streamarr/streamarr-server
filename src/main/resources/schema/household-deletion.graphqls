@@ -87,7 +87,7 @@ type ProfileDeletionPreview {
     name: String!
 }
 
-"What deletion will take with it; null for whoever may not view the Household."
+"What deletion will take with it. ServerAdmin work: null for everyone else."
 type HouseholdDeletionPreview {
     accountCount: Int!
     profilesToDelete: [ProfileDeletionPreview!]!
