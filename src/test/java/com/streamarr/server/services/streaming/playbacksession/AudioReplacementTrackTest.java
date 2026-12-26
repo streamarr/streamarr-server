@@ -1097,7 +1097,10 @@ class AudioReplacementTrackTest {
     var outcome = playbackAnswering.switchAudioTrack(switchTo(started, FRENCH).build());
 
     assertThat(startAnswers).isEmpty();
-    assertThat(outcome).isInstanceOf(Outcome.Accepted.class);
+    assertThat(creations.getLast().audioTrackPosition()).hasValue(FRENCH);
+    assertThat(creations.getLast().startPosition()).contains(VIEWER_POSITION);
+    assertThat(liveStreamSessions()).containsExactly(streamIdOf(accepted(outcome)));
+    assertThat(streamIdOf(accepted(outcome))).isNotEqualTo(streamIdOf(started));
   }
 
   @Test
