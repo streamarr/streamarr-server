@@ -150,8 +150,7 @@ sealed interface CurrentFormatAttempt {
       return streamSession.normalEnd(shortCopy).isPresent();
     }
 
-    // The format change stays until the playback session ends (ADR 0106), so a later encode keeps
-    // it even where it plays PQ or HLG again.
+    // An earlier format change stays with its cause (ADR 0106), and a later encode keeps this one.
     Ready namingHdrNotKept() {
       if (choice.formatChange().isPresent()) {
         return this;
