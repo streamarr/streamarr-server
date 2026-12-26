@@ -2,13 +2,16 @@ package com.streamarr.server.services.serversettings;
 
 import java.util.Optional;
 import java.util.OptionalLong;
+import java.util.UUID;
 import lombok.NonNull;
 
 /**
  * The server's internet upload speed, as a ServerAdmin enters it from a speed test, with the range
- * that they can choose from. Empty while the upload budget is off, which is the default.
+ * that they can choose from. Empty while the upload budget is off, which is the default. The id is
+ * the server settings row's, so every read and change names the same setting.
  */
-public record UploadBudgetSetting(@NonNull Optional<Integer> internetUploadMegabitsPerSecond) {
+public record UploadBudgetSetting(
+    @NonNull UUID id, @NonNull Optional<Integer> internetUploadMegabitsPerSecond) {
 
   public static final int MINIMUM_INTERNET_UPLOAD_MEGABITS_PER_SECOND = 1;
   public static final int MAXIMUM_INTERNET_UPLOAD_MEGABITS_PER_SECOND = 10_000;

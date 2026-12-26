@@ -31,7 +31,7 @@ class UploadBudgetSettingIT extends AbstractIntegrationTest {
   private static final String SET_TO_20_MEGABITS =
       """
       mutation { changeUploadBudget(input: {internetUploadMegabitsPerSecond: 20}) {
-        uploadBudgetSetting { internetUploadMegabitsPerSecond streamShareMegabitsPerSecond }
+        uploadBudgetSetting { id internetUploadMegabitsPerSecond streamShareMegabitsPerSecond }
         userErrors { __typename } } }
       """;
 
@@ -58,14 +58,18 @@ class UploadBudgetSettingIT extends AbstractIntegrationTest {
   }
 
   @Test
-  @DisplayName("Should save the budget and record who changed it when a ServerAdmin sets it")
-  void shouldSaveTheBudgetAndRecordWhoChangedItWhenAServerAdminSetsIt() throws Exception {
+  @DisplayName(
+      "Should save the budget, read it back under the same id, and record who changed it when a"
+          + " ServerAdmin sets it")
+  void shouldSaveTheBudgetReadItBackAndRecordWhoChangedItWhenAServerAdminSetsIt() throws Exception {
     var bearer = authTestSupport.accountBearer(serverAdmin);
+    var settingId = dsl.selectFrom(SERVER_SETTINGS).fetchSingle().getId().toString();
 
     mockMvc
         .perform(graphqlRequest(bearer, SET_TO_20_MEGABITS))
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.errors").doesNotExist())
+        .andExpect(jsonPath("$.data.changeUploadBudget.uploadBudgetSetting.id").value(settingId))
         .andExpect(
             jsonPath(
                     "$.data.changeUploadBudget.uploadBudgetSetting.internetUploadMegabitsPerSecond")
@@ -81,11 +85,12 @@ class UploadBudgetSettingIT extends AbstractIntegrationTest {
                 bearer,
                 """
                 query { uploadBudgetSetting {
-                  internetUploadMegabitsPerSecond streamSharePercent streamShareMegabitsPerSecond
+                  id internetUploadMegabitsPerSecond streamSharePercent streamShareMegabitsPerSecond
                   minimumInternetUploadMegabitsPerSecond maximumInternetUploadMegabitsPerSecond } }
                 """))
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.errors").doesNotExist())
+        .andExpect(jsonPath("$.data.uploadBudgetSetting.id").value(settingId))
         .andExpect(jsonPath("$.data.uploadBudgetSetting.internetUploadMegabitsPerSecond").value(20))
         .andExpect(jsonPath("$.data.uploadBudgetSetting.streamSharePercent").value(80))
         .andExpect(jsonPath("$.data.uploadBudgetSetting.streamShareMegabitsPerSecond").value(16.0))

@@ -85,7 +85,8 @@ class UploadBudgetUseAnnouncerIT extends AbstractIntegrationTest {
     turnTheBudgetOn(() -> BoundedTask.runWithin(BOUND, () -> resetServerSettings(dsl)));
 
     assertThat(read.poll(BOUND.toSeconds(), TimeUnit.SECONDS))
-        .isEqualTo(new UploadBudgetSetting(Optional.empty()));
+        .extracting(UploadBudgetSetting::internetUploadMegabitsPerSecond)
+        .isEqualTo(Optional.empty());
   }
 
   // The committing thread runs the action before it tells the announcer of its change.

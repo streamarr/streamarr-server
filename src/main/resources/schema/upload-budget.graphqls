@@ -13,6 +13,8 @@ stream sessions over the share. The playlist always keeps its lowest variant. Th
 is served and reserves nothing, so the budget is a soft cap.
 """
 type UploadBudgetSetting {
+    "The same for every read and change, so a client cache can update the setting in place."
+    id: ID!
     "The internet upload speed in megabits per second, or null while the upload budget is off."
     internetUploadMegabitsPerSecond: Int
     "The percentage of the internet upload speed that counted stream sessions may use together."

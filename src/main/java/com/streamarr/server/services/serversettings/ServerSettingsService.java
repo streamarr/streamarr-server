@@ -254,7 +254,7 @@ public class ServerSettingsService implements InvitationLifetime {
     serverSettingsRepository.save(settings);
     eventPublisher.publishEvent(
         new ServerSettingChangedEvent(ServerSettingChangedEvent.Setting.UPLOAD_BUDGET));
-    return Outcome.accepted(new UploadBudgetSetting(internetUploadMegabitsPerSecond));
+    return Outcome.accepted(uploadBudgetOf(settings));
   }
 
   /**
@@ -266,8 +266,12 @@ public class ServerSettingsService implements InvitationLifetime {
   }
 
   private UploadBudgetSetting storedUploadBudget() {
+    return uploadBudgetOf(storedSettings());
+  }
+
+  private static UploadBudgetSetting uploadBudgetOf(ServerSettings settings) {
     return new UploadBudgetSetting(
-        Optional.ofNullable(storedSettings().getInternetUploadMegabitsPerSecond()));
+        settings.getId(), Optional.ofNullable(settings.getInternetUploadMegabitsPerSecond()));
   }
 
   private ServerSettings storedSettings() {

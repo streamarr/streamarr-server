@@ -567,6 +567,22 @@ class ServerSettingsServiceTest {
   }
 
   @Test
+  @DisplayName(
+      "Should identify the upload budget by the stored settings id when a ServerAdmin reads and"
+          + " changes it")
+  void shouldIdentifyTheUploadBudgetByTheStoredSettingsIdWhenAServerAdminReadsAndChangesIt() {
+    var settingsId = serverSettingsRepository.findAll().getFirst().getId();
+
+    var read = serverSettingsService.readUploadBudgetSetting(identity);
+    var changed = accepted(serverSettingsService.changeUploadBudget(identity, Optional.of(20)));
+
+    assertThat(settingsId).isNotNull();
+    assertThat(read.id()).isEqualTo(settingsId);
+    assertThat(changed.id()).isEqualTo(settingsId);
+    assertThat(serverSettingsService.uploadBudget().id()).isEqualTo(settingsId);
+  }
+
+  @Test
   @DisplayName("Should turn the upload budget off when a ServerAdmin clears it")
   void shouldTurnTheUploadBudgetOffWhenAServerAdminClearsIt() {
     accepted(serverSettingsService.changeUploadBudget(identity, Optional.of(20)));
