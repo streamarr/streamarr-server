@@ -107,7 +107,12 @@ final class WorkerUploads implements SegmentUploadSessions {
     var attempt = active.get();
     var outcome =
         jobAttempts.publishIfStillAuthorized(
-            attempt, metadata, () -> publishUnlessEnded(attempt.registration, publish));
+            attempt,
+            metadata,
+            () -> {
+              var publication = publish.get();
+              return refusedIfEnded(attempt.registration, publication);
+            });
     if (metadata.hasAudioRenditionSegment()) {
       announceRenditionSegmentStored(outcome, attempt.registration, metadata);
       return outcome.map(AuthorizedPublication::publication);
@@ -132,12 +137,11 @@ final class WorkerUploads implements SegmentUploadSessions {
     return outcome.map(AuthorizedPublication::publication);
   }
 
-  // The store learns of the end only when it deletes the files, after the stops of the job
-  // attempts. A listener of a stored segment ignores one whose stream session ends after this
-  // check.
-  private SegmentPublication publishUnlessEnded(
-      StreamSessionRegistration registration, Supplier<SegmentPublication> publish) {
-    var publication = publish.get();
+  // Asked once the store has answered: the store learns of an end only when it deletes the files.
+  // A stream session that ends after this check still has the segment announced, but under its own
+  // registration. UnservedSegments counts that until the cleanup, and no later start shares it.
+  private SegmentPublication refusedIfEnded(
+      StreamSessionRegistration registration, SegmentPublication publication) {
     return stillRegistered.test(registration)
         ? publication
         : SegmentPublication.STREAM_SESSION_ENDED;
