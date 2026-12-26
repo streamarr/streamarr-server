@@ -314,8 +314,8 @@ final class JobAttempts {
     heldRequests.wakeVariant(attempt.registration, attempt.job.getVariant().getVariantLabel());
   }
 
-  // No registration monitor or operation lock here: a disconnect must not wait for a publication
-  // or a blocked send. A publication already in flight still finishes.
+  // No registration monitor or transition lock here: a disconnect must not wait for a blocked send.
+  // A publication already in flight still finishes.
   List<ActiveJobAttempt> drain(JobAttemptRoute route) {
     var drained = on(route).filter(this::abandon).toList();
 
@@ -358,7 +358,7 @@ final class JobAttempts {
       return Optional.empty();
     }
 
-    return attempt.whileRunning(() -> publish(attempt, metadata, publish));
+    return attempt.publishIfRunning(() -> publish(attempt, metadata, publish));
   }
 
   private AuthorizedPublication publish(
@@ -375,7 +375,7 @@ final class JobAttempts {
 
   private void refuseDifferingInitialization(
       ActiveJobAttempt attempt, SegmentUploadMetadata metadata) {
-    // Stopping under the lock that authorized this upload fences the attempt's later uploads.
+    // Stopping under the upload lock that authorized this upload fences the attempt's later ones.
     // Its initialization segment comes first (ADR 0037), so no media segment of it is published
     // yet; a concurrent disconnect may have ended it.
     var jobAttemptId = fromProto(metadata.getJobAttemptId());

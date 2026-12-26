@@ -62,7 +62,7 @@ final class LiveWorkerConnectionRegistry {
         .orElseGet(() -> new FailureReport.Ignored(new ReportedJobAttemptEnd.Unknown()));
   }
 
-  // The stop can wait for a publication, so it runs without this monitor. A failure report that
+  // The stop can wait for a worker's stream, so it runs without this monitor. A failure report that
   // claimed a job attempt before the stop holds the monitor, so the forget comes after its record.
   void stopStreamSessionAndForgetFailures(StreamSessionRegistration registration) {
     try {

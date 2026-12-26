@@ -16,7 +16,8 @@ import lombok.NonNull;
 
 /**
  * One job attempt on one worker session, removed by identity even for equal jobs. Lock order: the
- * registry monitor, the registration monitor, the operation lock, then the commands' send lock.
+ * upload lock, the registry monitor, the registration monitor, the transition lock, then the
+ * commands' send lock.
  */
 final class ActiveJobAttempt {
 
@@ -44,8 +45,11 @@ final class ActiveJobAttempt {
   final VariantJob job;
   final VariantDispatch dispatch;
   private final Optional<CompletableFuture<Boolean>> confirmation;
-  // Held across the start send, each publication, the stop and the end, so each waits for the last.
-  private final Object operation = new Object();
+  // Held while the store moves an upload's file into place, which a slow disk can hold up. Only
+  // the job attempt's next upload waits for it.
+  private final Object uploadLock = new Object();
+  // Held across the start send, the stop and the end, so each waits for the last.
+  private final Object transitionLock = new Object();
   // Holding it, take no other lock. The drain ends an attempt with this lock alone.
   private final Object stateLock = new Object();
   private State state = State.RESERVED;
@@ -70,7 +74,7 @@ final class ActiveJobAttempt {
    * not run.
    */
   Optional<StartRefusal> start(BooleanSupplier reserve) {
-    synchronized (operation) {
+    synchronized (transitionLock) {
       var sent = false;
       try {
         if (!reserve.getAsBoolean()) {
@@ -97,19 +101,23 @@ final class ActiveJobAttempt {
     }
   }
 
-  <T> Optional<T> whileRunning(Supplier<T> publication) {
-    synchronized (operation) {
+  /**
+   * Runs the publication if the attempt runs when it begins. A stop, an end or a disconnect does
+   * not wait for the publication, which then still finishes.
+   */
+  <T> Optional<T> publishIfRunning(Supplier<T> publication) {
+    synchronized (uploadLock) {
       return isRunning() ? Optional.of(publication.get()) : Optional.empty();
     }
   }
 
   /**
-   * Stops the running attempt only if the condition holds once the operation in flight has ended.
-   * The stop command is sent while the attempt still runs, so its slot stays taken until the worker
-   * has been told.
+   * Stops the running attempt only if the condition holds once a start, stop or end in flight is
+   * done. The stop command is sent while the attempt still runs, so its slot stays taken until the
+   * worker has been told.
    */
   StopOutcome stopIf(BooleanSupplier condition) {
-    synchronized (operation) {
+    synchronized (transitionLock) {
       if (!isRunning() || !condition.getAsBoolean()) {
         return StopOutcome.NOT_STOPPED;
       }
@@ -126,19 +134,19 @@ final class ActiveJobAttempt {
     }
   }
 
-  /** Ends the attempt after its operation in flight, and returns the state it ended from. */
+  /** Ends the attempt after a start or stop in flight, and returns the state it ended from. */
   State end() {
-    synchronized (operation) {
+    synchronized (transitionLock) {
       return abandon();
     }
   }
 
   /**
-   * Claims the end for a failure report after the operation in flight, and returns the state it
+   * Claims the end for a failure report after a start or stop in flight, and returns the state it
    * claimed from. A running attempt is ending until the report forgets it.
    */
   State claimEnd() {
-    synchronized (operation) {
+    synchronized (transitionLock) {
       synchronized (stateLock) {
         var claimed = state;
         state =
@@ -152,7 +160,7 @@ final class ActiveJobAttempt {
     }
   }
 
-  /** Ends a running or stopping attempt without waiting for a publication in flight. */
+  /** Ends a running or stopping attempt without waiting for a start, stop or end in flight. */
   State abandon() {
     synchronized (stateLock) {
       var ended = state;

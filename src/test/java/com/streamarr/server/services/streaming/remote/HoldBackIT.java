@@ -257,8 +257,8 @@ class HoldBackIT {
 
   @Test
   @DisplayName(
-      "Should deliver a stored media segment whose request releases a hold while another upload of"
-          + " the same worker is being published and a stop waits for that worker")
+      "Should deliver a stored media segment whose request releases a hold, and then stop the job"
+          + " attempt, while another upload of the same worker is being published")
   void shouldDeliverAStoredMediaSegmentWhoseRequestReleasesAHoldWhileAnotherUploadIsBeingPublished()
       throws Exception {
     var worker = registerWorker();
@@ -268,14 +268,14 @@ class HoldBackIT {
     upload(playing, 1, 11);
     worker.responsesThrough(EstablishWorkerSessionResponse::hasHoldBack);
 
-    assertSegmentSixArrivesAndReleasesTheHoldWhileAPublicationAndAStopWait(playing);
+    assertSegmentSixArrivesReleasesTheHoldAndAStopFollowsWhileAPublicationWaits(playing);
   }
 
   @Test
   @DisplayName(
       "Should deliver a stored media segment of a job attempt that is held back and yields to a"
-          + " seek while another upload of the same worker is being published and a stop waits"
-          + " for that worker")
+          + " seek, and then stop that job attempt, while another upload of the same worker is"
+          + " being published")
   void shouldDeliverAStoredMediaSegmentOfAJobAttemptThatIsHeldBackAndYieldsToASeek()
       throws Exception {
     var worker = registerWorker();
@@ -291,7 +291,7 @@ class HoldBackIT {
     assertThat(yielded.getLast().getYieldToSeek().getPause().getJobAttemptIdsList())
         .contains(playing.job().getJobAttemptId());
 
-    assertSegmentSixArrivesAndReleasesTheHoldWhileAPublicationAndAStopWait(playing);
+    assertSegmentSixArrivesReleasesTheHoldAndAStopFollowsWhileAPublicationWaits(playing);
   }
 
   @Test
@@ -462,35 +462,34 @@ class HoldBackIT {
         .containsExactly(heldBack(later.job(), Duration.ofSeconds(36)));
   }
 
-  // Pauses the upload of segment 12 inside its publication, holding its connection's monitor, and
-  // parks a stop for that attempt holding the server's monitor. Segment 6 puts the viewer 30 s
-  // behind, so its request releases the hold and must arrive before publication gives up at 5 s.
-  private void assertSegmentSixArrivesAndReleasesTheHoldWhileAPublicationAndAStopWait(
+  // Pauses the upload of segment 12 inside its publication. Segment 6 puts the viewer 30 s behind,
+  // so its request releases the hold. The delivery and the stop must come before the publication
+  // gives up at 5 s.
+  private void assertSegmentSixArrivesReleasesTheHoldAndAStopFollowsWhileAPublicationWaits(
       Playing playing) throws Exception {
     publications.pauseNextPublication(PublicationPause.BEFORE_THE_SEGMENT_IS_READABLE);
     var publishing = playing.worker().uploadMediaSegment(playing.job(), 12);
     publications.awaitPausedPublication();
     var attemptId = ProtoUuid.fromProto(playing.job().getJobAttemptId());
-    try (var waitingStop =
+    var delivery = request(playing.sessionId(), segmentName(6)).await(Duration.ofSeconds(2));
+
+    assertThat(delivery).isInstanceOf(SegmentDelivery.Ready.class);
+    var released = playing.worker().responsesThrough(EstablishWorkerSessionResponse::hasHoldBack);
+    assertThat(released.getLast().getHoldBack().getActionCase())
+        .isEqualTo(HoldBackCommand.ActionCase.RELEASE);
+    try (var stop =
         BoundedTask.start(() ->
             sessions.stopVariant(
                 registry.registrationOf(playing.sessionId()), "480p", attemptId))) {
-      await().atMost(REQUEST_LIMIT).until(waitingStop::isBlockedOnAMonitor);
-
-      var delivery = request(playing.sessionId(), segmentName(6)).await(Duration.ofSeconds(2));
-
-      assertThat(delivery).isInstanceOf(SegmentDelivery.Ready.class);
-      var released = playing.worker().responsesThrough(EstablishWorkerSessionResponse::hasHoldBack);
-      assertThat(released.getLast().getHoldBack().getActionCase())
-          .isEqualTo(HoldBackCommand.ActionCase.RELEASE);
-      publications.releasePublication();
-      publishing.get(REQUEST_LIMIT.toSeconds(), TimeUnit.SECONDS);
-      assertThat(waitingStop.await(REQUEST_LIMIT)).isTrue();
-      var stopped =
-          playing.worker().responsesThrough(EstablishWorkerSessionResponse::hasStopVariant);
-      assertThat(stopped.getLast().getStopVariant().getJobAttemptId())
-          .isEqualTo(playing.job().getJobAttemptId());
+      assertThat(stop.await(Duration.ofSeconds(2))).isTrue();
     }
+
+    var stopped = playing.worker().responsesThrough(EstablishWorkerSessionResponse::hasStopVariant);
+    assertThat(stopped.getLast().getStopVariant().getJobAttemptId())
+        .isEqualTo(playing.job().getJobAttemptId());
+    assertThat(publishing).as("the upload is still being published").isNotDone();
+    publications.releasePublication();
+    publishing.get(REQUEST_LIMIT.toSeconds(), TimeUnit.SECONDS);
   }
 
   private LoopbackWorker registerWorker() throws InterruptedException {

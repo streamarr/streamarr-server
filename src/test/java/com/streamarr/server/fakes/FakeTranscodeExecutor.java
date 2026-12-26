@@ -968,8 +968,8 @@ public class FakeTranscodeExecutor
   }
 
   /**
-   * Runs the action just before the next running execution target read, as a worker connection that
-   * a publication holds would make that read wait.
+   * Runs the action just before the next running execution target read, as another stream session's
+   * dispatch would make that read wait.
    */
   public void runBeforeNextRunningExecutionTargetRead(Runnable action) {
     beforeNextRunningExecutionTargetRead.set(action);

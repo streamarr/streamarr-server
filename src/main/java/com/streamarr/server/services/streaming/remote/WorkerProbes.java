@@ -237,7 +237,7 @@ final class WorkerProbes {
 
   private void cancelProbeIfRequested(
       WorkerConnection worker, PendingProbe pending, ProbeCancelReason reason) {
-    // Grace includes time waiting for the writer. Publication can hold the connection
+    // Grace includes time waiting for the writer. The send of a start can hold the connection
     // monitor throughout, so neither the deadline nor the cancel takes that monitor.
     pending
         .terminated()

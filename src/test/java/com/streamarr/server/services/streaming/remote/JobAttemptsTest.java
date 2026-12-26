@@ -156,57 +156,49 @@ class JobAttemptsTest {
   }
 
   @Test
-  @DisplayName("Should stop a job attempt after its publication ends when it is stopped during it")
-  void shouldStopAJobAttemptAfterItsPublicationEndsWhenItIsStoppedDuringIt() throws Exception {
+  @DisplayName("Should stop a job attempt before its publication ends when it is stopped during it")
+  void shouldStopAJobAttemptBeforeItsPublicationEndsWhenItIsStoppedDuringIt() throws Exception {
     var publishing = PublishingAttempt.dispatch();
-    var stop =
-        new FutureTask<>(() ->
-            publishing.sessions().stopVariant(reg(publishing.stream()), "720p", publishing.id()));
 
-    publishing.publishWhileWaiting(stop);
-
-    assertThat(stop.get(BOUND.toSeconds(), TimeUnit.SECONDS)).isTrue();
-    assertThat(publishing.responses().getLast().getStopVariant().getJobAttemptId())
-        .isEqualTo(publishing.job().getJobAttemptId());
-    assertThat(publishing.isRunning()).isFalse();
+    publishing.publishWhile(() -> {
+      assertThat(
+              publishing.sessions().stopVariant(reg(publishing.stream()), "720p", publishing.id()))
+          .isTrue();
+      publishing.assertStopped();
+    });
   }
 
   @Test
   @DisplayName(
-      "Should end a job attempt after its publication ends when its worker reports it failed during"
-          + " it")
-  void shouldEndAJobAttemptAfterItsPublicationEndsWhenItsWorkerReportsItFailedDuringIt()
+      "Should end a job attempt before its publication ends when its worker reports it failed"
+          + " during it")
+  void shouldEndAJobAttemptBeforeItsPublicationEndsWhenItsWorkerReportsItFailedDuringIt()
       throws Exception {
     var publishing = PublishingAttempt.dispatch();
     var failed =
         JobAttemptFailed.newBuilder().setJobAttemptId(publishing.job().getJobAttemptId()).build();
-    var report = new FutureTask<Void>(() -> publishing.worker().reportFailed(failed), null);
 
-    publishing.publishWhileWaiting(report);
+    publishing.publishWhile(() -> {
+      publishing.worker().reportFailed(failed);
 
-    report.get(BOUND.toSeconds(), TimeUnit.SECONDS);
-    assertThat(publishing.isRunning()).isFalse();
-    assertThat(publishing.sessions().availableSlots(SOURCE_NAMESPACE_ID)).isOne();
+      assertThat(publishing.isRunning()).isFalse();
+      assertThat(publishing.sessions().availableSlots(SOURCE_NAMESPACE_ID)).isOne();
+    });
   }
 
   @Test
   @DisplayName(
-      "Should stop a job attempt after its publication ends when its stream session ends during it")
-  void shouldStopAJobAttemptAfterItsPublicationEndsWhenItsStreamSessionEndsDuringIt()
+      "Should stop a job attempt before its publication ends when its stream session ends during"
+          + " it")
+  void shouldStopAJobAttemptBeforeItsPublicationEndsWhenItsStreamSessionEndsDuringIt()
       throws Exception {
     var publishing = PublishingAttempt.dispatch();
-    var end =
-        new FutureTask<Void>(
-            () ->
-                publishing.sessions().stopStreamSessionAndForgetFailures(reg(publishing.stream())),
-            null);
 
-    publishing.publishWhileWaiting(end);
+    publishing.publishWhile(() -> {
+      publishing.sessions().stopStreamSessionAndForgetFailures(reg(publishing.stream()));
 
-    end.get(BOUND.toSeconds(), TimeUnit.SECONDS);
-    assertThat(publishing.responses().getLast().getStopVariant().getJobAttemptId())
-        .isEqualTo(publishing.job().getJobAttemptId());
-    assertThat(publishing.isRunning()).isFalse();
+      publishing.assertStopped();
+    });
   }
 
   @Test
@@ -522,19 +514,26 @@ class JobAttemptsTest {
       return sessions.isRunning(reg(stream()), "720p");
     }
 
-    // Starts the task inside the attempt's segment publication, which ends only once the task
-    // waits; the segment is then stored, and the task may finish.
-    private void publishWhileWaiting(FutureTask<?> task) {
-      store.publishNextAs(() -> {
-        startBlocked(task);
-        assertThat(task).isNotDone();
-        assertThat(responses).noneMatch(EstablishWorkerSessionResponse::hasStopVariant);
-        return SegmentPublication.PUBLISHED;
-      });
+    private void assertStopped() {
+      assertThat(responses.getLast().getStopVariant().getJobAttemptId())
+          .isEqualTo(job.getJobAttemptId());
+      assertThat(isRunning()).isFalse();
+    }
 
-      var upload = worker.upload(worker.segmentOf(job, SegmentNames.mediaSegmentName(0)));
+    // Runs the action inside the attempt's segment publication, which ends only after the action.
+    private void publishWhile(BoundedTask.Action action) throws Exception {
+      try (var during = new DuringPublication()) {
+        store.publishNextAs(() -> {
+          during.run("the stop or end of the job attempt", action);
+          return SegmentPublication.PUBLISHED;
+        });
 
-      assertThat(upload.isOk()).as("the publication stored the segment").isTrue();
+        var upload = worker.upload(worker.segmentOf(job, SegmentNames.mediaSegmentName(0)));
+
+        assertThat(during.stalled()).isEmpty();
+        during.join();
+        assertThat(upload.isOk()).as("the publication stored the segment").isTrue();
+      }
     }
   }
 }

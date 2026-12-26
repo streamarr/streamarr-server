@@ -3,13 +3,13 @@ package com.streamarr.server.services.streaming.remote;
 import static com.streamarr.server.fixtures.Registrations.reg;
 import static com.streamarr.server.services.streaming.remote.LiveWorkerConnectionRegistryFixture.registered;
 import static com.streamarr.server.services.streaming.remote.LiveWorkerConnectionRegistryFixture.registration;
-import static com.streamarr.server.services.streaming.remote.LiveWorkerConnectionRegistryFixture.startBlocked;
 import static com.streamarr.server.services.streaming.remote.LiveWorkerConnectionRegistryFixture.variantJob;
 import static com.streamarr.server.services.streaming.remote.protocol.ProtoUuid.fromProto;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.streamarr.server.services.streaming.local.LocalSegmentStore;
 import com.streamarr.server.services.streaming.remote.PausingSegmentStore.PublicationPause;
+import com.streamarr.server.support.BoundedTask;
 import com.streamarr.transcode.v1.VariantJob;
 import io.grpc.Status;
 import java.nio.file.Path;
@@ -20,7 +20,6 @@ import java.util.concurrent.Callable;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
-import java.util.concurrent.FutureTask;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
@@ -33,17 +32,13 @@ class LateUploadDuringStreamSessionEndTest {
   // Well inside the five seconds for which a store holds a publication.
   private static final Duration BOUND = Duration.ofSeconds(2);
 
-  // The end visits the workers in the order of these identifiers.
-  private static final UUID FIRST_STOPPED = new UUID(0, 1);
-  private static final UUID LAST_STOPPED = new UUID(0, 2);
-
   @TempDir private Path segmentFolder;
 
   @Test
   @DisplayName(
       "Should keep no file of an ended stream session when a worker disconnects during its upload"
-          + " while the end waits for another worker's upload")
-  void shouldKeepNoFileOfAnEndedSessionWhenAWorkerDisconnectsDuringItsUploadWhileTheEndWaits()
+          + " and another worker's upload is stored after its job attempt stopped")
+  void shouldKeepNoFileOfAnEndedSessionWhenUploadsOfAStoppedAndOfALeavingWorkerFinishLate()
       throws Exception {
     var stoppedStore = new PausingSegmentStore(new LocalSegmentStore(segmentFolder));
     var lateStore = new PausingSegmentStore(stoppedStore);
@@ -54,8 +49,8 @@ class LateUploadDuringStreamSessionEndTest {
     var lateJob = otherVariantOf(stoppedJob);
     var streamSessionId = fromProto(stoppedJob.getStreamSessionId());
     lateStore.acceptSegmentsOf(reg(streamSessionId));
-    var stopped = connectAndStart(listener, FIRST_STOPPED, stoppedJob);
-    var leaving = connectAndStart(listener, LAST_STOPPED, lateJob);
+    var stopped = connectAndStart(listener, stoppedJob);
+    var leaving = connectAndStart(listener, lateJob);
 
     try (var executor = Executors.newVirtualThreadPerTaskExecutor()) {
       try {
@@ -69,13 +64,10 @@ class LateUploadDuringStreamSessionEndTest {
                 executor,
                 lateStore,
                 () -> leaving.upload(leaving.segmentOf(lateJob, "segment0.m4s")));
-        var end =
-            startBlocked(
-                new FutureTask<Void>(
-                    () -> sessions.stopStreamSessionAndForgetFailures(reg(streamSessionId)), null));
         leaving.disconnect();
+        BoundedTask.runWithin(
+            BOUND, () -> sessions.stopStreamSessionAndForgetFailures(reg(streamSessionId)));
         stoppedStore.releasePublication();
-        assertThat(end).succeedsWithin(BOUND);
         assertThat(stoppedUpload).succeedsWithin(BOUND);
         lateStore.deleteSegmentsOf(reg(streamSessionId));
 
@@ -100,9 +92,8 @@ class LateUploadDuringStreamSessionEndTest {
     return other.build();
   }
 
-  private static ReportingWorker connectAndStart(
-      InProcessListener listener, UUID workerId, VariantJob job) {
-    var worker = ReportingWorker.connect(listener, registration(workerId, 1));
+  private static ReportingWorker connectAndStart(InProcessListener listener, VariantJob job) {
+    var worker = ReportingWorker.connect(listener, registration(UUID.randomUUID(), 1));
     assertThat(
             listener
                 .sessions()
