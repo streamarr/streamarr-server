@@ -298,9 +298,16 @@ class StreamSessionRestartsTest {
           + " instance starts Original or Auto again")
   void shouldKeepTheRequestedChoiceAndTheFormatChangeWhenAnotherInstanceStartsOriginalOrAutoAgain(
       Move move) throws Exception {
-    var startedAgain = startAgainOnAnotherInstance(move.playing(), move.signed());
+    var signed = move.signed();
 
-    assertThatItShows(move, startedAgain);
+    var startedAgain = startAgainOnAnotherInstance(move.playing(), signed);
+
+    assertThat(startedAgain.requestedChoice()).isEqualTo(signed.requestedChoice());
+    assertThat(startedAgain.playbackChoice()).isEqualTo(move.plays());
+    assertThat(startedAgain.formatChange()).isEqualTo(signed.formatChange());
+    assertThat(startedAgain.formatChangeCause()).isEqualTo(signed.formatChangeCause());
+    assertThat(startedAgain.offeredChoices())
+        .containsExactly(VideoQuality.ORIGINAL, VideoQuality.AUTO);
   }
 
   static Stream<Move> movesOfOriginalAndAuto() {
@@ -312,55 +319,71 @@ class StreamSessionRestartsTest {
                 PlaybackFormatChange.SUBTITLE_TRACK_SWITCHED,
                 PlaybackFormatChange.AUDIO_TRACK_SWITCHED)
             .map(change ->
-                showing(changed(VideoQuality.ORIGINAL, change)).plays(VideoQuality.AUTO).build());
+                encodeOf(changed(VideoQuality.ORIGINAL, change)).plays(VideoQuality.AUTO).build());
     var others =
         Stream.of(
-            showing(changed(VideoQuality.ORIGINAL, PlaybackFormatChange.AUDIO_TRACK_SWITCHED))
+            encodeOf(changed(VideoQuality.ORIGINAL, PlaybackFormatChange.AUDIO_TRACK_SWITCHED))
                 .playing(Playing.COPY)
                 .plays(VideoQuality.AUTO)
                 .build(),
-            showing(changed(VideoQuality.ORIGINAL, PlaybackFormatChange.DOLBY_VISION_STRIPPED))
+            encodeOf(changed(VideoQuality.ORIGINAL, PlaybackFormatChange.DOLBY_VISION_STRIPPED))
                 .playing(Playing.COPY)
                 .build(),
-            showing(hdrNotKeptOver11MegabitsPerSecond(VideoQuality.AUTO)).build(),
-            showing(changed(VideoQuality.AUTO, PlaybackFormatChange.HDR_NOT_KEPT)).build(),
-            showing(SignedChoice.of(VideoQuality.ORIGINAL)).playing(Playing.DIRECT_PLAY).build(),
-            showing(SignedChoice.of(VideoQuality.ORIGINAL)).playing(Playing.COPY).build(),
-            showing(SignedChoice.of(VideoQuality.AUTO)).playing(Playing.COPY).build(),
-            showing(SignedChoice.of(VideoQuality.AUTO)).build());
+            encodeOf(hdrNotKeptOver11MegabitsPerSecond(VideoQuality.AUTO)).build(),
+            encodeOf(changed(VideoQuality.AUTO, PlaybackFormatChange.HDR_NOT_KEPT)).build(),
+            encodeOf(SignedChoice.of(VideoQuality.ORIGINAL)).playing(Playing.DIRECT_PLAY).build(),
+            encodeOf(SignedChoice.of(VideoQuality.ORIGINAL)).playing(Playing.COPY).build(),
+            encodeOf(SignedChoice.of(VideoQuality.AUTO)).playing(Playing.COPY).build(),
+            encodeOf(SignedChoice.of(VideoQuality.AUTO)).build());
     return Stream.concat(encodesInAuto, others);
   }
 
   // The capability declaration that a fixed quality needs isn't signed, so Auto takes its place.
   @ParameterizedTest(name = "{0}")
-  @MethodSource("movesOfAFixedQuality")
+  @MethodSource("causesOfHdrNotKept")
   @DisplayName(
-      "Should play Auto and keep only HDR_NOT_KEPT with its cause when another server instance"
-          + " starts a fixed quality again")
-  void shouldPlayAutoAndKeepOnlyHdrNotKeptWhenAnotherInstanceStartsAFixedQualityAgain(Move move)
-      throws Exception {
-    var startedAgain = startAgainOnAnotherInstance(move.playing(), move.signed());
+      "Should play Auto and keep HDR_NOT_KEPT with its cause when another server instance starts a"
+          + " fixed quality again")
+  void shouldPlayAutoAndKeepHdrNotKeptWithItsCauseWhenAnotherInstanceStartsAFixedQualityAgain(
+      Optional<UploadBudgetCause> cause) throws Exception {
+    var hdrNotKept = Optional.of(PlaybackFormatChange.HDR_NOT_KEPT);
 
-    assertThatItShows(move, startedAgain);
+    var startedAgain =
+        startAgainOnAnotherInstance(
+            Playing.ENCODE, new SignedChoice(VideoQuality.FULL_HD_1080P, hdrNotKept, cause));
+
+    assertThatItPlaysAuto(startedAgain);
+    assertThat(startedAgain.formatChange()).isEqualTo(hdrNotKept);
+    assertThat(startedAgain.formatChangeCause()).isEqualTo(cause);
   }
 
-  static Stream<Move> movesOfAFixedQuality() {
+  static Stream<Optional<UploadBudgetCause>> causesOfHdrNotKept() {
+    return Stream.of(Optional.of(new UploadBudgetCause(11)), Optional.empty());
+  }
+
+  @ParameterizedTest(name = "{0}")
+  @MethodSource("movesOfAFixedQualityWithoutHdrNotKept")
+  @DisplayName(
+      "Should play Auto without a format change when another server instance starts a fixed quality"
+          + " again that names no HDR_NOT_KEPT")
+  void shouldPlayAutoWithoutAFormatChangeWhenAnotherInstanceStartsAFixedQualityWithoutHdrNotKept(
+      Move move) throws Exception {
+    var startedAgain = startAgainOnAnotherInstance(move.playing(), move.signed());
+
+    assertThatItPlaysAuto(startedAgain);
+    assertThat(startedAgain.formatChange()).isEmpty();
+    assertThat(startedAgain.formatChangeCause()).isEmpty();
+  }
+
+  static Stream<Move> movesOfAFixedQualityWithoutHdrNotKept() {
     var fixed = VideoQuality.FULL_HD_1080P;
-    var auto = SignedChoice.of(VideoQuality.AUTO);
     return Stream.of(
-        showing(hdrNotKeptOver11MegabitsPerSecond(VideoQuality.AUTO))
-            .signed(hdrNotKeptOver11MegabitsPerSecond(fixed))
-            .build(),
-        showing(changed(VideoQuality.AUTO, PlaybackFormatChange.HDR_NOT_KEPT))
-            .signed(changed(fixed, PlaybackFormatChange.HDR_NOT_KEPT))
-            .build(),
-        showing(auto).signed(changed(fixed, PlaybackFormatChange.COPY_FAILED)).build(),
-        showing(auto)
-            .signed(changed(fixed, PlaybackFormatChange.DOLBY_VISION_STRIPPED))
+        encodeOf(changed(fixed, PlaybackFormatChange.COPY_FAILED)).build(),
+        encodeOf(changed(fixed, PlaybackFormatChange.DOLBY_VISION_STRIPPED))
             .playing(Playing.COPY)
             .build(),
-        showing(auto).signed(SignedChoice.of(fixed)).playing(Playing.COPY).build(),
-        showing(auto).signed(SignedChoice.of(fixed)).build());
+        encodeOf(SignedChoice.of(fixed)).playing(Playing.COPY).build(),
+        encodeOf(SignedChoice.of(fixed)).build());
   }
 
   private enum Playing {
@@ -369,18 +392,13 @@ class StreamSessionRestartsTest {
     DIRECT_PLAY
   }
 
-  // What one server instance plays and signs, and what the next one shows and plays.
+  // What one server instance plays and signs, and the choice that the next one plays.
   @Builder
-  private record Move(
-      Playing playing, SignedChoice signed, SignedChoice shown, VideoQuality plays) {}
+  private record Move(Playing playing, SignedChoice signed, VideoQuality plays) {}
 
-  // An encode that signs and plays the choice that the next server instance shows.
-  private static Move.MoveBuilder showing(SignedChoice choice) {
-    return Move.builder()
-        .playing(Playing.ENCODE)
-        .signed(choice)
-        .shown(choice)
-        .plays(choice.requestedChoice());
+  // An encode that plays its requested choice.
+  private static Move.MoveBuilder encodeOf(SignedChoice signed) {
+    return Move.builder().playing(Playing.ENCODE).signed(signed).plays(signed.requestedChoice());
   }
 
   private static SignedChoice changed(VideoQuality requested, PlaybackFormatChange change) {
@@ -394,12 +412,9 @@ class StreamSessionRestartsTest {
         Optional.of(new UploadBudgetCause(11)));
   }
 
-  private static void assertThatItShows(Move move, PlaybackSessionSnapshot startedAgain) {
-    var shown = move.shown();
-    assertThat(startedAgain.requestedChoice()).isEqualTo(shown.requestedChoice());
-    assertThat(startedAgain.playbackChoice()).isEqualTo(move.plays());
-    assertThat(startedAgain.formatChange()).isEqualTo(shown.formatChange());
-    assertThat(startedAgain.formatChangeCause()).isEqualTo(shown.formatChangeCause());
+  private static void assertThatItPlaysAuto(PlaybackSessionSnapshot startedAgain) {
+    assertThat(startedAgain.requestedChoice()).isEqualTo(VideoQuality.AUTO);
+    assertThat(startedAgain.playbackChoice()).isEqualTo(VideoQuality.AUTO);
     assertThat(startedAgain.offeredChoices())
         .containsExactly(VideoQuality.ORIGINAL, VideoQuality.AUTO);
   }
