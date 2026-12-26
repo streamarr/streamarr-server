@@ -47,6 +47,14 @@ public record SignedDecisions(
     @JsonProperty("fs") @NonNull OptionalInt formatChangeUploadMegabitsPerSecond,
     @JsonProperty("d") @NonNull Delivery delivery) {
 
+  public SignedDecisions {
+    if (formatChangeUploadMegabitsPerSecond.isPresent()
+        && !formatChange.equals(Optional.of(PlaybackFormatChange.HDR_NOT_KEPT))) {
+      throw new IllegalArgumentException(
+          "The upload budget causes no format change but HDR_NOT_KEPT");
+    }
+  }
+
   /** The size and modification time of the source file that the server decided from. */
   public record Source(
       @JsonProperty("n") long size,

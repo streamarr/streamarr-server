@@ -823,6 +823,25 @@ class SignedDecisionsServiceTest {
       assertThat(verify(withoutChoice, session)).isInstanceOf(Rejected.class);
     }
 
+    // Only the upload budget has a speed, and it causes no other format change (ADR 0106).
+    @ParameterizedTest
+    @MethodSource("uploadSpeedsWithoutHdrNotKept")
+    @DisplayName(
+        "Should reject the signed decisions when they name an upload speed without HDR_NOT_KEPT")
+    void shouldRejectTheSignedDecisionsWhenTheyNameAnUploadSpeedWithoutHdrNotKept(
+        Map<String, Object> claims) throws Exception {
+      var session = defaultLadderSessionBuilder().build();
+      var signed = service.signedDecisionsOf(session, IN_AUTO);
+
+      var withASpeed = resignedWith(signed, claims);
+
+      assertThat(verify(withASpeed, session)).isInstanceOf(Rejected.class);
+    }
+
+    static Stream<Map<String, Object>> uploadSpeedsWithoutHdrNotKept() {
+      return Stream.of(Map.of("fs", 11), Map.of("fc", "COPY_FAILED", "fs", 11));
+    }
+
     @Test
     @DisplayName(
         "Should reject the signed decisions when their format change differs from the one that was"
