@@ -82,6 +82,15 @@ public class FakeProfileManagerInvitationRepository
             .count();
   }
 
+  @Override
+  public int countSentBySince(UUID inviterAccountId, Instant since) {
+    return (int)
+        database.values().stream()
+            .filter(invitation -> inviterAccountId.equals(invitation.getInviterAccountId()))
+            .filter(invitation -> invitation.getCreatedOn().isAfter(since))
+            .count();
+  }
+
   private Optional<ChangedManagerInvitation> tryTransitionPending(
       UUID invitationId, ProfileManagerInvitationStatus target, Instant now) {
     var invitation = database.get(invitationId);

@@ -55,7 +55,18 @@ class ManagerErrorsTest {
       softly
           .assertThat(
               ManagerErrors.toInviteError(new ManagerRejections.ManagerInvitationLimitReached()))
-          .isInstanceOf(ManagerInvitationLimitReachedError.class);
+          .isInstanceOfSatisfying(
+              ManagerInvitationLimitReachedError.class,
+              limit -> assertThat(limit.message()).startsWith("Ten invitations"));
+      softly
+          .assertThat(ManagerErrors.toInviteError(new ManagerRejections.TooManyInvitationsSent()))
+          .isInstanceOfSatisfying(
+              ManagerInvitationLimitReachedError.class,
+              limit ->
+                  assertThat(limit.message())
+                      .isEqualTo(
+                          "You have sent twenty invitations to manage a Profile in the last 24"
+                              + " hours. Try again later."));
       softly
           .assertThat(
               ManagerErrors.toCancelError(new ManagerRejections.ManagerInvitationNotFound()))

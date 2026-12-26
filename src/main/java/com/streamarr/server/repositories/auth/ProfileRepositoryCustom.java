@@ -63,14 +63,14 @@ public interface ProfileRepositoryCustom {
   Optional<ProfilePolicySnapshot> lockPolicyById(UUID profileId);
 
   /**
-   * Locks the Profile and the Personal Profile of the Account with the address, if any, in id order
-   * in one statement, so two invitations that each name the other's inviter wait rather than
-   * deadlock (ADR 0024: one global lock order). Whether the Profile exists.
+   * Locks the Profile and the Personal Profiles of the inviter and of the Account with the address,
+   * if any, in id order in one statement (ADR 0024: one global lock order), so an Account's
+   * invitations wait for each other and two that cross do not deadlock. Whether the Profile exists.
    */
-  boolean lockForInvitationTo(UUID profileId, String email);
+  boolean lockForInvitation(UUID profileId, UUID inviterAccountId, String email);
 
   /**
-   * Locks the Profile and the Account's Personal Profile in the order {@link #lockForInvitationTo}
+   * Locks the Profile and the Account's Personal Profile in the order {@link #lockForInvitation}
    * takes them, so an acceptance that rechecks its inviter and an invite to that inviter's address
    * wait for each other rather than deadlock. Whether the Profile exists.
    */
