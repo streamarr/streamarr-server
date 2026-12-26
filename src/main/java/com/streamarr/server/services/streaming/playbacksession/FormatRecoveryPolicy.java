@@ -64,7 +64,8 @@ record FormatRecoveryPolicy(int maximumFormatAttempts) {
           PlaybackSessionFailure.FirstSegmentOpenedLate _,
           PlaybackSessionFailure.AttemptsExhausted _,
           PlaybackSessionFailure.CreationRejected _,
-          PlaybackSessionFailure.StartupFailed _ ->
+          PlaybackSessionFailure.StartupFailed _,
+          PlaybackSessionFailure.EndedByServerAdmin _ ->
           false;
     };
   }
@@ -143,7 +144,8 @@ record FormatRecoveryPolicy(int maximumFormatAttempts) {
           PlaybackSessionFailure.FirstSegmentOpenedLate _,
           PlaybackSessionFailure.DolbyVisionConversionFailed _,
           PlaybackSessionFailure.FixedFormatFailed _,
-          PlaybackSessionFailure.AttemptsExhausted _ ->
+          PlaybackSessionFailure.AttemptsExhausted _,
+          PlaybackSessionFailure.EndedByServerAdmin _ ->
           false;
     };
   }

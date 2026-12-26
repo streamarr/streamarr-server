@@ -21,6 +21,8 @@ public sealed interface PlaybackSessionError extends MutationError {
 
   record PlaybackStartupFailedError(String message) implements PlaybackSessionError {}
 
+  record PlaybackEndedByServerAdminError(String message) implements PlaybackSessionError {}
+
   record AudioRenditionNotFoundError(@NonNull String message, @NonNull List<String> inputPath)
       implements PlaybackSessionError, InputMutationError {}
 

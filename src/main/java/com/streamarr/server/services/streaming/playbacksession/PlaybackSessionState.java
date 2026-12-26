@@ -164,9 +164,12 @@ record PlaybackSessionState(
           PlaybackSessionEvent.Closed _
           when isClosed() ->
           Transition.quiet(this);
-      // A client stop that came before the stream session was registered found nothing to end.
-      case PlaybackSessionEvent.StartedAgain() when isClosed() ->
+      // An end that came before the stream session was registered found nothing to end.
+      case PlaybackSessionEvent.StartedAgain() when isClosed() || playbackFailed() ->
           Transition.endingQuietly(this, origin.firstStreamSession());
+      case PlaybackSessionEvent.EndedByServerAdmin() when isClosed() || playbackFailed() ->
+          Transition.quiet(this);
+      case PlaybackSessionEvent.EndedByServerAdmin() -> endingForAServerAdmin();
       case PlaybackSessionEvent.StreamSessionFindings(var shortCopy, var playbackMoved) ->
           Transition.quiet(knowing(shortCopy, playbackMoved));
       case StreamSessionStarted started -> afterTheStart(started);
@@ -209,8 +212,26 @@ record PlaybackSessionState(
         : this;
   }
 
+  // The failed format attempt keeps the playback session open, so the viewer's client can read why
+  // playback ended and no stream request starts it again (ADR 0119).
+  private Transition endingForAServerAdmin() {
+    var reason = new PlaybackSessionFailure.EndedByServerAdmin();
+    var withoutASwitch =
+        trackSwitches
+            .beside()
+            .map(beside -> givingUp(beside, new TrackSwitchError.PlaybackSessionFailed(reason)))
+            .orElse(this);
+    return Transition.ending(
+            withoutASwitch.failing(reason), streamSessions, Announcement.BEFORE_THE_END)
+        .countingAsAccess();
+  }
+
   boolean isClosed() {
     return status == Status.CLOSED;
+  }
+
+  private boolean playbackFailed() {
+    return current instanceof CurrentFormatAttempt.Failed;
   }
 
   /** The stream session of the current format attempt once that is ready. */

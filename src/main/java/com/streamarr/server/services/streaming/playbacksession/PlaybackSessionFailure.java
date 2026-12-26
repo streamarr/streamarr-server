@@ -30,4 +30,7 @@ public sealed interface PlaybackSessionFailure {
       implements PlaybackSessionFailure {}
 
   record StartupFailed() implements PlaybackSessionFailure {}
+
+  /** A ServerAdmin ended the stream. The viewer never learns which one. */
+  record EndedByServerAdmin() implements PlaybackSessionFailure {}
 }

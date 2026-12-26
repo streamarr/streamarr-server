@@ -100,6 +100,9 @@ sealed interface PlaybackSessionEvent {
   /** The stream session of a playback session that a stream request started again is there. */
   record StartedAgain() implements PlaybackSessionEvent {}
 
+  /** A ServerAdmin ended what the playback session plays. */
+  record EndedByServerAdmin() implements PlaybackSessionEvent {}
+
   /**
    * The playback session ended. That also happens when its first start failed or lacks the subtitle
    * track that the viewer named.

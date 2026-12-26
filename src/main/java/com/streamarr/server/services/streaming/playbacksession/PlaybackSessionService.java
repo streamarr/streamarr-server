@@ -558,6 +558,30 @@ public class PlaybackSessionService implements AutoCloseable {
     accessibleSession(request.playbackSessionId(), request.identity()).ifPresent(this::discard);
   }
 
+  /**
+   * Ends what the playback session plays for a ServerAdmin, whom the caller has already required,
+   * and answers whether it played or prepared anything here. The playback session stays open with
+   * that reason until its client closes it or the retention time ends.
+   */
+  public boolean administrativelyEnd(@NonNull UUID playbackSessionId) {
+    var playback = sessions.get(playbackSessionId);
+    if (playback == null) {
+      return false;
+    }
+
+    var streamsToEnd =
+        streamsToEndOf(playback.apply(new PlaybackSessionEvent.EndedByServerAdmin()));
+    if (streamsToEnd.isEmpty()) {
+      return false;
+    }
+
+    attemptEach(
+        List.<Runnable>of(
+            () -> changed(playback), () -> streamingService.endStreamSessions(streamsToEnd)),
+        Runnable::run);
+    return true;
+  }
+
   private Optional<PlaybackSession> accessibleSession(
       UUID playbackSessionId, AuthenticatedIdentity identity) {
     // A closed one answers as if it were gone, without a live check.
