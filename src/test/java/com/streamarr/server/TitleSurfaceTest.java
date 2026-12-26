@@ -213,8 +213,8 @@ class TitleSurfaceTest {
           "LibraryOperation.progress");
 
   /**
-   * Reads or ends a stream that already runs, and a running stream plays to its end (ADR 0015). The
-   * server asked for the policy when it created each stream session.
+   * Belongs to a stream that the policy let start. It plays to its end (ADR 0015), and its player
+   * may read it, end it and report its position, also a little later.
    */
   private static final Set<String> SERVES_RUNNING_PLAYBACK =
       Set.of(
@@ -260,11 +260,14 @@ class TitleSurfaceTest {
           "Season",
           "Episode",
           "MediaFile",
+          "AlphabetIndex",
           "Chapter",
+          "Image",
           "ProfileActivityDetails",
           "Rating",
           "Review",
           "SelectedProfileState",
+          "WatchProgress",
           "WatchState");
 
   private static final TypeDefinitionRegistry SCHEMA = loadSchema();
@@ -335,7 +338,7 @@ class TitleSurfaceTest {
                 type Chapter { title: String }
                 interface Mood { name: String }
                 type Season implements Mood { name: String }
-                type Me { recentActivity: ProfileActivityDetails }
+                type Me { recentActivity: ProfileActivityDetails, art: Image, letters: AlphabetIndex }
                 """);
 
     assertThat(fieldsAnsweredByRecords(schema, Set.of("Library.items")))
@@ -345,6 +348,8 @@ class TitleSurfaceTest {
             "Genre.theme",
             "Genre.mood",
             "Me.recentActivity",
+            "Me.art",
+            "Me.letters",
             "Person.movies",
             "Person.movieRatings",
             "Person.watched",
