@@ -459,6 +459,23 @@ class HouseholdDeletionServiceTest {
   }
 
   @Test
+  @DisplayName(
+      "Should count no visiting Profile when only the Household's own Profiles are available there")
+  void shouldCountNoVisitingProfileWhenOnlyTheHouseholdsOwnProfilesAreAvailableThere() {
+    residentOf(doomed, HouseholdRole.ADMIN);
+    var unlinked =
+        profiles.save(ProfileFixture.kidProfileBuilder().householdId(doomed.getId()).build());
+    shares.share(unlinked.getId(), doomed.getId(), false);
+
+    var preview = service.deletionPreview(identity(), doomed.getId()).orElseThrow();
+
+    assertThat(preview.unlinkedProfiles())
+        .extracting(HouseholdDeletionService.DoomedProfileDetails::id)
+        .containsExactly(unlinked.getId());
+    assertThat(preview.visitingProfileCount()).isZero();
+  }
+
+  @Test
   @DisplayName("Should hide deletion preview when the caller may not view the Household")
   void shouldHideDeletionPreviewWhenCallerMayNotViewHousehold() {
     authorization.denyAll();

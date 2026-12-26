@@ -270,12 +270,13 @@ public class HouseholdDeletionService {
             .filter(profile -> !linkedProfileIds.contains(profile.getId()))
             .map(profile -> new DoomedProfileDetails(profile.getId(), profile.getName()))
             .toList();
-    var hostedVisits =
-        shareRepository.findByHouseholdIdAndStatus(householdId, ProfileShareStatus.ACTIVE).stream()
-            .filter(share -> !share.isStructural())
+    var visitingProfiles =
+        profileRepository.findAvailableInHousehold(householdId).stream()
+            .filter(profile -> !profile.getHouseholdId().equals(householdId))
             .count();
     return Optional.of(
-        new HouseholdDeletionPreviewDetails(residents.size(), doomedProfiles, (int) hostedVisits));
+        new HouseholdDeletionPreviewDetails(
+            residents.size(), doomedProfiles, (int) visitingProfiles));
   }
 
   /** A page of the security audit, newest first; only ServerAdmin reads it (whole-surface gate). */
