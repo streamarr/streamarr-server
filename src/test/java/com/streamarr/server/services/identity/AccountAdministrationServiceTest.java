@@ -132,6 +132,20 @@ class AccountAdministrationServiceTest {
   }
 
   @Test
+  @DisplayName("Should check no share request again when the Account has already lost ServerAdmin")
+  void shouldCheckNoShareRequestAgainWhenTheAccountHasAlreadyLostServerAdmin() {
+    var shareRequest = pendingShareRequestBy(target.getId());
+    authorization.decideForAccountWith(
+        _ -> new Decision.Failed<>(Decision.FailureCause.ENGINE_FAILURE));
+
+    var outcome = service.revokeServerAdmin(identity(), target.getId(), "again");
+
+    assertThat(outcome).isInstanceOf(Outcome.Accepted.class);
+    assertThat(shares.findById(shareRequest.getId()).orElseThrow().getStatus())
+        .isEqualTo(ProfileShareStatus.PENDING);
+  }
+
+  @Test
   @DisplayName("Should avoid authorization when the grant reason is missing")
   void shouldAvoidAuthorizationWhenGrantReasonMissing() {
     var outcome = service.grantServerAdmin(identity(), target.getId(), "  ");
