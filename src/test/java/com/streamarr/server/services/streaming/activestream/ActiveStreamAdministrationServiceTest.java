@@ -9,6 +9,7 @@ import static com.streamarr.server.fixtures.StreamSessionFixture.identityFor;
 import static com.streamarr.server.services.streaming.activestream.ActiveStreamStates.streamElsewhere;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
+import static org.assertj.core.api.Assertions.assertThatNullPointerException;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.streamarr.server.exceptions.ServerInstanceUnreachableException;
@@ -162,6 +163,19 @@ class ActiveStreamAdministrationServiceTest {
 
     assertThat(streams.getAllSessions()).isEmpty();
     assertThat(playbackSessions.holds(here)).isFalse();
+  }
+
+  @Test
+  @DisplayName("Should name the missing argument when the caller or the ID is null")
+  void shouldNameTheMissingArgumentWhenTheCallerOrTheIdIsNull() {
+    var id = UUID.randomUUID();
+
+    assertThatNullPointerException()
+        .isThrownBy(() -> service.administrativelyEndPlaybackSession(null, id))
+        .withMessageContaining("identity");
+    assertThatNullPointerException()
+        .isThrownBy(() -> service.administrativelyEndPlaybackSession(serverAdmin, null))
+        .withMessageContaining("playbackSessionId");
   }
 
   private void losingNats() {

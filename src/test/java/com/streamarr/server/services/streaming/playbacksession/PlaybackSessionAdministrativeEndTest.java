@@ -169,6 +169,19 @@ class PlaybackSessionAdministrativeEndTest {
     assertThat(playback.holds(started.playbackSessionId())).isFalse();
   }
 
+  // The reaper closes the playback session in one step and lets go of it in a later one.
+  @Test
+  @DisplayName("Should not answer that it held the playback session when that is already closing")
+  void shouldNotAnswerThatItHeldThePlaybackSessionWhenThatIsAlreadyClosing() {
+    var started = acceptedPlayback(playback.start(command));
+    var session = streamOf(started);
+    playback.closeOf(session.getRegistration()).inOneStepWith(() -> Optional.of(session));
+
+    var heldHere = playback.administrativelyEnd(started.playbackSessionId());
+
+    assertThat(heldHere).isFalse();
+  }
+
   @Test
   @DisplayName("Should end the first stream session when a ServerAdmin ends playback as it starts")
   void shouldEndTheFirstStreamSessionWhenAServerAdminEndsPlaybackAsItStarts() {
