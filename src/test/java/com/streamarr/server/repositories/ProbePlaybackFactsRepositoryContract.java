@@ -5,7 +5,6 @@ import static org.assertj.core.api.Assertions.assertThat;
 import com.streamarr.server.domain.media.ProbeVersion;
 import com.streamarr.server.domain.media.SourceFileSnapshot;
 import com.streamarr.server.domain.streaming.AudioStreamProperties;
-import com.streamarr.server.domain.streaming.ChapterKnowledge;
 import com.streamarr.server.domain.streaming.ChosenVideoStream;
 import com.streamarr.server.domain.streaming.ChromaSubsampling;
 import com.streamarr.server.domain.streaming.ChromaticityCoordinates;
@@ -711,11 +710,7 @@ public interface ProbePlaybackFactsRepositoryContract {
   }
 
   private ProbeOutcome.Success storedOutcome(UUID mediaFileId) {
-    var outcome =
-        repository()
-            .findByMediaFileId(mediaFileId)
-            .orElseThrow()
-            .getOutcome(KeyframeKnowledge.NotReported::new, ChapterKnowledge.NotReported::new);
+    var outcome = repository().findByMediaFileId(mediaFileId).orElseThrow().outcome();
     assertThat(outcome).isInstanceOf(ProbeOutcome.Success.class);
     return (ProbeOutcome.Success) outcome;
   }

@@ -1,7 +1,7 @@
 package com.streamarr.server.fakes;
 
 import com.streamarr.server.domain.media.LearnedStreamEnd;
-import com.streamarr.server.domain.media.MediaFileContainerInfo;
+import com.streamarr.server.domain.media.PersistedProbeOutcome;
 import com.streamarr.server.domain.media.SourceFileSnapshot;
 import com.streamarr.server.repositories.media.LearnedStreamEndRepository;
 import com.streamarr.server.repositories.media.MediaFileContainerInfoRepository;
@@ -38,7 +38,7 @@ public class FakeLearnedStreamEndRepository implements LearnedStreamEndRepositor
   @Override
   public synchronized boolean store(LearnedStreamEnd end) {
     var storedSnapshot =
-        probeOutcomes.findByMediaFileId(end.mediaFileId()).map(MediaFileContainerInfo::getSnapshot);
+        probeOutcomes.findByMediaFileId(end.mediaFileId()).map(PersistedProbeOutcome::snapshot);
     if (!storedSnapshot.equals(Optional.of(end.snapshot()))) {
       return false;
     }

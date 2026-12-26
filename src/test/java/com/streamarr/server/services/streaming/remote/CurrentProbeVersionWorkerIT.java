@@ -24,14 +24,12 @@ import com.streamarr.server.domain.media.ProbeVersion;
 import com.streamarr.server.domain.media.SourceFileSnapshot;
 import com.streamarr.server.domain.streaming.AudioDecision;
 import com.streamarr.server.domain.streaming.AudioStreamProperties;
-import com.streamarr.server.domain.streaming.ChapterKnowledge;
 import com.streamarr.server.domain.streaming.ColorPrimaries;
 import com.streamarr.server.domain.streaming.ColorRange;
 import com.streamarr.server.domain.streaming.CompatibleBase;
 import com.streamarr.server.domain.streaming.DolbyVision;
 import com.streamarr.server.domain.streaming.EncoderPreset;
 import com.streamarr.server.domain.streaming.Fraction;
-import com.streamarr.server.domain.streaming.KeyframeKnowledge;
 import com.streamarr.server.domain.streaming.MatrixCoefficients;
 import com.streamarr.server.domain.streaming.MediaProbe;
 import com.streamarr.server.domain.streaming.Presence;
@@ -283,11 +281,7 @@ class CurrentProbeVersionWorkerIT extends AbstractIntegrationTest {
     var file = createMediaFile(source);
     publish(file, probe(source));
 
-    var stored =
-        containerInfoRepository
-            .findByMediaFileId(file.getId())
-            .orElseThrow()
-            .getOutcome(KeyframeKnowledge.NotReported::new, ChapterKnowledge.NotReported::new);
+    var stored = containerInfoRepository.findByMediaFileId(file.getId()).orElseThrow().outcome();
 
     assertThat(stored)
         .isInstanceOfSatisfying(

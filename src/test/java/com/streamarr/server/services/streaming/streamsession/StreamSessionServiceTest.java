@@ -6178,7 +6178,7 @@ class StreamSessionServiceTest {
   void shouldPreservePaddedAudioRecoveryWhenOnlyAJobLearnedTheAudioEnd() {
     probeResults.setDefaultProbe(probeWithAudioEnd(Optional.empty()).build());
     var file = seedMediaFile();
-    var snapshot = probeResults.findByMediaFileId(file.getId()).orElseThrow().getSnapshot();
+    var snapshot = probeResults.findByMediaFileId(file.getId()).orElseThrow().snapshot();
     assertThat(
             learnedStreamEnds.store(
                 LearnedStreamEnd.builder()
@@ -6530,7 +6530,7 @@ class StreamSessionServiceTest {
   void shouldFinishAResumeAtTheMediaEndWhenTheSessionPadsAudioWhoseEndOnlyAJobLearned() {
     probeResults.setDefaultProbe(probeWithAudioEnd(Optional.empty()).build());
     var file = seedMediaFile();
-    var snapshot = probeResults.findByMediaFileId(file.getId()).orElseThrow().getSnapshot();
+    var snapshot = probeResults.findByMediaFileId(file.getId()).orElseThrow().snapshot();
     assertThat(
             learnedStreamEnds.store(
                 LearnedStreamEnd.builder()

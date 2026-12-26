@@ -8,11 +8,9 @@ import static org.awaitility.Awaitility.await;
 import com.streamarr.server.domain.auth.SystemActor;
 import com.streamarr.server.domain.media.ProbeVersion;
 import com.streamarr.server.domain.media.SourceFileSnapshot;
-import com.streamarr.server.domain.streaming.ChapterKnowledge;
 import com.streamarr.server.domain.streaming.ChromaticityCoordinates;
 import com.streamarr.server.domain.streaming.ContentLightLevel;
 import com.streamarr.server.domain.streaming.Fraction;
-import com.streamarr.server.domain.streaming.KeyframeKnowledge;
 import com.streamarr.server.domain.streaming.MasteringDisplayColorVolume;
 import com.streamarr.server.domain.streaming.ProbeOutcome;
 import com.streamarr.server.domain.streaming.StreamInfo;
@@ -145,9 +143,7 @@ class ProbeVersion4UpgradeIT extends AbstractProbeUpgradeIntegrationTest {
                   }));
       for (var file : fixture.files()) {
         var stored = outcomes.findByMediaFileId(file.mediaFileId()).orElseThrow();
-        assertThat(
-                stored.getOutcome(
-                    KeyframeKnowledge.NotReported::new, ChapterKnowledge.NotReported::new))
+        assertThat(stored.outcome())
             .isInstanceOfSatisfying(
                 ProbeOutcome.Success.class,
                 success -> {

@@ -1,19 +1,16 @@
 package com.streamarr.server.repositories;
 
+import static com.streamarr.server.jooq.generated.tables.MediaFileContainerInfo.MEDIA_FILE_CONTAINER_INFO;
+import static com.streamarr.server.jooq.generated.tables.MediaFileStreamInfo.MEDIA_FILE_STREAM_INFO;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.streamarr.server.AbstractIntegrationTest;
 import com.streamarr.server.domain.media.MediaFile;
-import com.streamarr.server.domain.media.MediaFileContainerInfo;
-import com.streamarr.server.domain.media.MediaFileContainerInfo.MediaFileContainerInfoBuilder;
 import com.streamarr.server.domain.media.MediaFileStatus;
-import com.streamarr.server.domain.media.MediaFileStreamId;
-import com.streamarr.server.domain.media.MediaFileStreamInfo;
 import com.streamarr.server.domain.media.PersistedProbeOutcome;
 import com.streamarr.server.domain.media.ProbeVersion;
 import com.streamarr.server.domain.media.SourceFileSnapshot;
-import com.streamarr.server.domain.streaming.ChapterKnowledge;
 import com.streamarr.server.domain.streaming.KeyframeKnowledge;
 import com.streamarr.server.domain.streaming.ProbeContainer;
 import com.streamarr.server.domain.streaming.ProbeError;
@@ -21,11 +18,10 @@ import com.streamarr.server.domain.streaming.ProbeOutcome;
 import com.streamarr.server.domain.streaming.StreamInfo;
 import com.streamarr.server.domain.task.ProbePublication;
 import com.streamarr.server.fixtures.LibraryFixtureCreator;
+import com.streamarr.server.jooq.generated.tables.records.MediaFileContainerInfoRecord;
 import com.streamarr.server.repositories.media.MediaFileContainerInfoRepository;
 import com.streamarr.server.repositories.media.MediaFileRepository;
 import com.streamarr.server.services.probe.PersistedProbeReader;
-import jakarta.persistence.EntityManager;
-import jakarta.persistence.PersistenceException;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
@@ -34,12 +30,14 @@ import java.util.OptionalDouble;
 import java.util.OptionalInt;
 import java.util.OptionalLong;
 import java.util.UUID;
+import org.jooq.DSLContext;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.transaction.annotation.Transactional;
 
 @Tag("IntegrationTest")
@@ -49,7 +47,7 @@ class MediaFileContainerInfoRepositoryIT extends AbstractIntegrationTest {
   @Autowired private MediaFileContainerInfoRepository repository;
   @Autowired private MediaFileRepository mediaFileRepository;
   @Autowired private LibraryRepository libraryRepository;
-  @Autowired private EntityManager entityManager;
+  @Autowired private DSLContext dsl;
   @Autowired private PersistedProbeReader reader;
 
   @Test
@@ -64,13 +62,15 @@ class MediaFileContainerInfoRepositoryIT extends AbstractIntegrationTest {
   void shouldRetainExactSourceSnapshotAndVersionWhenReadingProbeOutcome() {
     var file = createMediaFile();
     var snapshot = new SourceFileSnapshot(1234, Instant.parse("2026-09-10T10:00:00.999999999Z"));
-    entityManager.persist(outcomeBuilder(file.getId()).snapshot(snapshot).build());
-    flushAndClear();
+    var row = outcomeRow(file.getId());
+    row.setSourceModifiedEpochSecond(snapshot.modifiedAt().getEpochSecond());
+    row.setSourceModifiedNanos(snapshot.modifiedAt().getNano());
+    dsl.executeInsert(row);
 
     assertThat(repository.findByMediaFileId(file.getId()))
         .hasValueSatisfying(outcome -> {
-          assertThat(outcome.getSnapshot()).isEqualTo(snapshot);
-          assertThat(outcome.getProbeVersion()).isEqualTo(1);
+          assertThat(outcome.snapshot()).isEqualTo(snapshot);
+          assertThat(outcome.probeVersion()).isEqualTo(1);
         });
   }
 
@@ -97,11 +97,19 @@ class MediaFileContainerInfoRepositoryIT extends AbstractIntegrationTest {
             .duration(Optional.of(Duration.ofSeconds(123, 999999999)))
             .bitrate(OptionalLong.of(1234567))
             .build();
-    entityManager.persist(outcomeBuilder(file.getId()).container(container).build());
-    flushAndClear();
+    var row = outcomeRow(file.getId());
+    row.setFormat("matroska,webm");
+    row.setDurationSeconds(123L);
+    row.setDurationNanos(999_999_999);
+    row.setTotalBitrate(1_234_567L);
+    dsl.executeInsert(row);
 
     assertThat(repository.findByMediaFileId(file.getId()))
-        .hasValueSatisfying(outcome -> assertThat(outcome.getContainer()).isEqualTo(container));
+        .hasValueSatisfying(stored ->
+            assertThat(stored.outcome())
+                .isInstanceOfSatisfying(
+                    ProbeOutcome.Success.class,
+                    success -> assertThat(success.container()).isEqualTo(container)));
   }
 
   @Test
@@ -109,15 +117,12 @@ class MediaFileContainerInfoRepositoryIT extends AbstractIntegrationTest {
   @DisplayName("Should retain a terminal probe error independently of matching status")
   void shouldRetainTerminalProbeErrorIndependentlyOfMatchingStatus() {
     var file = createMediaFile();
-    entityManager.persist(
-        outcomeBuilder(file.getId()).probeError(ProbeError.INVALID_MEDIA).build());
-    flushAndClear();
+    dsl.executeInsert(failureRow(file.getId(), ProbeError.INVALID_MEDIA));
 
     assertThat(repository.findByMediaFileId(file.getId()))
-        .hasValueSatisfying(outcome -> {
-          assertThat(outcome.getProbeError()).contains(ProbeError.INVALID_MEDIA);
-          assertThat(outcome.getContainer()).isEqualTo(ProbeContainer.builder().build());
-        });
+        .hasValueSatisfying(stored ->
+            assertThat(stored.outcome())
+                .isEqualTo(new ProbeOutcome.Failure(ProbeError.INVALID_MEDIA)));
     assertThat(mediaFileRepository.findById(file.getId()))
         .hasValueSatisfying(
             mediaFile -> assertThat(mediaFile.getStatus()).isEqualTo(MediaFileStatus.MATCHED));
@@ -128,13 +133,11 @@ class MediaFileContainerInfoRepositoryIT extends AbstractIntegrationTest {
   @DisplayName("Should reject container properties when a terminal error is recorded")
   void shouldRejectContainerPropertiesWhenTerminalErrorIsRecorded() {
     var file = createMediaFile();
-    entityManager.persist(
-        outcomeBuilder(file.getId())
-            .probeError(ProbeError.INVALID_MEDIA)
-            .container(ProbeContainer.builder().format(Optional.of("matroska")).build())
-            .build());
+    var row = failureRow(file.getId(), ProbeError.INVALID_MEDIA);
+    row.setFormat("matroska");
 
-    assertThatThrownBy(entityManager::flush).isInstanceOf(PersistenceException.class);
+    assertThatThrownBy(() -> dsl.executeInsert(row))
+        .isInstanceOf(DataIntegrityViolationException.class);
   }
 
   @Test
@@ -159,13 +162,8 @@ class MediaFileContainerInfoRepositoryIT extends AbstractIntegrationTest {
               .build();
       assertThat(repository.publish(publication)).isTrue();
 
-      var outcome =
-          repository
-              .findByMediaFileId(file.getId())
-              .orElseThrow()
-              .getOutcome(KeyframeKnowledge.NotReported::new, ChapterKnowledge.NotReported::new);
-
-      assertThat(outcome).isEqualTo(success);
+      assertThat(repository.findByMediaFileId(file.getId()).orElseThrow().outcome())
+          .isEqualTo(success);
     } finally {
       mediaFileRepository.deleteById(file.getId());
       libraryRepository.deleteById(file.getLibraryId());
@@ -223,19 +221,17 @@ class MediaFileContainerInfoRepositoryIT extends AbstractIntegrationTest {
             .forcedDisposition(true)
             .build();
     var streams = List.of(video, audio, otherVideo, otherAudio, subtitle);
-    entityManager.persist(outcomeBuilder(file.getId()).container(container).build());
-    streams
-        .reversed()
-        .forEach(stream ->
-            entityManager.persist(
-                MediaFileStreamInfo.builder().stream(file.getId(), stream).build()));
-    flushAndClear();
+    repository.publish(
+        ProbePublication.builder()
+            .mediaFileId(file.getId())
+            .snapshot(new SourceFileSnapshot(1234, Instant.EPOCH))
+            .probeVersion(1)
+            .outcome(
+                new ProbeOutcome.Success(
+                    container, streams.reversed(), new KeyframeKnowledge.NotReported()))
+            .build());
 
-    var outcome =
-        repository
-            .findByMediaFileId(file.getId())
-            .orElseThrow()
-            .getOutcome(KeyframeKnowledge.NotReported::new, ChapterKnowledge.NotReported::new);
+    var outcome = repository.findByMediaFileId(file.getId()).orElseThrow().outcome();
     assertThat(outcome)
         .isEqualTo(
             new ProbeOutcome.Success(container, streams, new KeyframeKnowledge.NotReported()));
@@ -252,12 +248,7 @@ class MediaFileContainerInfoRepositoryIT extends AbstractIntegrationTest {
   void shouldExposeStoredTerminalFailureThroughTypedProbeReader() {
     var file = createMediaFile();
     var snapshot = new SourceFileSnapshot(1234, Instant.EPOCH);
-    entityManager.persist(
-        outcomeBuilder(file.getId())
-            .snapshot(snapshot)
-            .probeError(ProbeError.NO_VIDEO_STREAM)
-            .build());
-    flushAndClear();
+    dsl.executeInsert(failureRow(file.getId(), ProbeError.NO_VIDEO_STREAM));
 
     assertThat(reader.find(file.getId()))
         .contains(
@@ -270,12 +261,9 @@ class MediaFileContainerInfoRepositoryIT extends AbstractIntegrationTest {
   @DisplayName("Should leave a future probe version unread when its interpretation is unknown")
   void shouldLeaveFutureProbeVersionUnreadWhenItsInterpretationIsUnknown() {
     var file = createMediaFile();
-    entityManager.persist(
-        outcomeBuilder(file.getId())
-            .probeVersion(ProbeVersion.CURRENT + 1)
-            .probeError(ProbeError.NO_VIDEO_STREAM)
-            .build());
-    flushAndClear();
+    var row = failureRow(file.getId(), ProbeError.NO_VIDEO_STREAM);
+    row.setProbeVersion(ProbeVersion.CURRENT + 1);
+    dsl.executeInsert(row);
 
     assertThat(reader.find(file.getId())).isEmpty();
     assertThat(repository.findByMediaFileId(file.getId())).isPresent();
@@ -287,24 +275,23 @@ class MediaFileContainerInfoRepositoryIT extends AbstractIntegrationTest {
   @DisplayName("Should reject invalid required snapshot and version values")
   void shouldRejectInvalidRequiredSnapshotAndVersionValues(long size, int nanos, int version) {
     var file = createMediaFile();
-    entityManager.persist(
-        outcomeBuilder(file.getId())
-            .sourceSize(size)
-            .sourceModifiedEpochSecond(0)
-            .sourceModifiedNanos(nanos)
-            .probeVersion(version)
-            .build());
+    var row = outcomeRow(file.getId());
+    row.setSourceSize(size);
+    row.setSourceModifiedNanos(nanos);
+    row.setProbeVersion(version);
 
-    assertThatThrownBy(entityManager::flush).isInstanceOf(PersistenceException.class);
+    assertThatThrownBy(() -> dsl.executeInsert(row))
+        .isInstanceOf(DataIntegrityViolationException.class);
   }
 
   @Test
   @Transactional
   @DisplayName("Should reject an outcome when its media file does not exist")
   void shouldRejectOutcomeWhenMediaFileDoesNotExist() {
-    entityManager.persist(outcomeBuilder(UUID.randomUUID()).build());
+    var row = outcomeRow(UUID.randomUUID());
 
-    assertThatThrownBy(entityManager::flush).isInstanceOf(PersistenceException.class);
+    assertThatThrownBy(() -> dsl.executeInsert(row))
+        .isInstanceOf(DataIntegrityViolationException.class);
   }
 
   @Test
@@ -313,33 +300,40 @@ class MediaFileContainerInfoRepositoryIT extends AbstractIntegrationTest {
       "Should remove streams and make playback data unavailable when a migration invalidates an outcome")
   void shouldRemoveStreamsAndMakePlaybackDataUnavailableWhenMigrationInvalidatesOutcome() {
     var file = createMediaFile();
-    var stream =
-        StreamInfo.builder().index(0).codecType("video").codec(Optional.of("h264")).build();
-    entityManager.persist(outcomeBuilder(file.getId()).build());
-    entityManager.persist(MediaFileStreamInfo.builder().stream(file.getId(), stream).build());
-    flushAndClear();
+    dsl.executeInsert(outcomeRow(file.getId()));
+    var stream = dsl.newRecord(MEDIA_FILE_STREAM_INFO);
+    stream.setMediaFileId(file.getId());
+    stream.setStreamIndex(0);
+    stream.setCodecType("video");
+    stream.setCodec("h264");
+    stream.setIsDefault(false);
+    stream.setIsForced(false);
+    dsl.executeInsert(stream);
 
-    entityManager
-        .createNativeQuery("DELETE FROM media_file_container_info WHERE media_file_id = :id")
-        .setParameter("id", file.getId())
-        .executeUpdate();
-    entityManager.clear();
+    dsl.deleteFrom(MEDIA_FILE_CONTAINER_INFO)
+        .where(MEDIA_FILE_CONTAINER_INFO.MEDIA_FILE_ID.eq(file.getId()))
+        .execute();
 
     assertThat(reader.find(file.getId())).isEmpty();
     assertThat(
-            entityManager.find(MediaFileStreamInfo.class, new MediaFileStreamId(file.getId(), 0)))
-        .isNull();
+            dsl.fetchCount(
+                MEDIA_FILE_STREAM_INFO, MEDIA_FILE_STREAM_INFO.MEDIA_FILE_ID.eq(file.getId())))
+        .isZero();
   }
 
-  private MediaFileContainerInfoBuilder outcomeBuilder(UUID mediaFileId) {
-    return MediaFileContainerInfo.builder()
-        .mediaFileId(mediaFileId)
-        .snapshot(new SourceFileSnapshot(1234, Instant.EPOCH))
-        .probeVersion(1);
+  private MediaFileContainerInfoRecord outcomeRow(UUID mediaFileId) {
+    var row = dsl.newRecord(MEDIA_FILE_CONTAINER_INFO);
+    row.setMediaFileId(mediaFileId);
+    row.setSourceSize(1234L);
+    row.setSourceModifiedEpochSecond(0L);
+    row.setSourceModifiedNanos(0);
+    row.setProbeVersion(1);
+    return row;
   }
 
-  private void flushAndClear() {
-    entityManager.flush();
-    entityManager.clear();
+  private MediaFileContainerInfoRecord failureRow(UUID mediaFileId, ProbeError error) {
+    var row = outcomeRow(mediaFileId);
+    row.setProbeError(error.name());
+    return row;
   }
 }

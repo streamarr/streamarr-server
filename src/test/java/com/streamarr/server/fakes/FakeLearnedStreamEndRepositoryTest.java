@@ -1,6 +1,5 @@
 package com.streamarr.server.fakes;
 
-import com.streamarr.server.domain.media.MediaFileContainerInfo;
 import com.streamarr.server.domain.media.ProbeVersion;
 import com.streamarr.server.domain.media.SourceFileSnapshot;
 import com.streamarr.server.domain.streaming.KeyframeKnowledge;
@@ -14,6 +13,7 @@ import com.streamarr.server.domain.streaming.SourceStreamEnd;
 import com.streamarr.server.domain.streaming.StreamInfo;
 import com.streamarr.server.domain.task.KeyframePacketScanPublication;
 import com.streamarr.server.domain.task.ProbePublication;
+import com.streamarr.server.fixtures.PersistedProbeFixture;
 import com.streamarr.server.repositories.LearnedStreamEndRepositoryContract;
 import com.streamarr.server.repositories.media.LearnedStreamEndRepository;
 import java.util.List;
@@ -43,12 +43,7 @@ class FakeLearnedStreamEndRepositoryTest implements LearnedStreamEndRepositoryCo
   @Override
   public void storeProbeOutcome(UUID mediaFileId, SourceFileSnapshot snapshot) {
     probeOutcomes.store(
-        MediaFileContainerInfo.builder()
-            .mediaFileId(mediaFileId)
-            .snapshot(snapshot)
-            .probeVersion(ProbeVersion.CURRENT)
-            .container(ProbeContainer.builder().build())
-            .build());
+        mediaFileId, PersistedProbeFixture.storedOutcomeBuilder().snapshot(snapshot).build());
   }
 
   @Override

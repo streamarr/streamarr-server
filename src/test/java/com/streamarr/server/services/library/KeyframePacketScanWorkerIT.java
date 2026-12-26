@@ -14,6 +14,7 @@ import com.streamarr.server.domain.streaming.KeyframeKnowledge;
 import com.streamarr.server.domain.streaming.KeyframePacketScanReason;
 import com.streamarr.server.domain.streaming.KeyframePosition;
 import com.streamarr.server.domain.streaming.KeyframePositionSource;
+import com.streamarr.server.domain.streaming.ProbeOutcome;
 import com.streamarr.server.domain.streaming.ProbePriority;
 import com.streamarr.server.domain.task.ProbeTaskRequest;
 import com.streamarr.server.fakes.CapturingEventPublisher;
@@ -122,7 +123,10 @@ class KeyframePacketScanWorkerIT extends AbstractIntegrationTest {
           .execute(request, ProbePriority.BACKGROUND);
 
       var stored = outcomes.findByMediaFileId(mediaFile.getId()).orElseThrow();
-      assertThat(stored.getContainer().format()).contains("mpegts");
+      assertThat(stored.outcome())
+          .isInstanceOfSatisfying(
+              ProbeOutcome.Success.class,
+              success -> assertThat(success.container().format()).contains("mpegts"));
       assertThat(storedKeyframes())
           .isEqualTo(
               new KeyframeKnowledge.PacketScanRequired(

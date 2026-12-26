@@ -24,7 +24,7 @@ import com.streamarr.server.fakes.FakeFfprobeService;
 import com.streamarr.server.fixtures.ProbeFixture;
 import com.streamarr.server.properties.ProbeSchedulingProperties;
 import com.streamarr.server.repositories.media.BitrateScanRepository;
-import com.streamarr.server.repositories.media.MediaFileContainerInfoRepositoryCustomImpl;
+import com.streamarr.server.repositories.media.JooqMediaFileContainerInfoRepository;
 import com.streamarr.server.services.streaming.probe.FfprobeService;
 import com.streamarr.server.services.streaming.probe.KeyframePacketScanner;
 import com.streamarr.server.support.UnstartedSchedulerConfiguration;
@@ -212,7 +212,7 @@ class ProbeVersion9KeyframePacketScanUpgradeIT extends AbstractProbeUpgradeInteg
   private static void seedResult(
       Connection connection, ProbeUpgradeFixture.UpgradeFile file, SourceFileSnapshot snapshot) {
     var repository =
-        new MediaFileContainerInfoRepositoryCustomImpl(DSL.using(connection, SQLDialect.POSTGRES));
+        new JooqMediaFileContainerInfoRepository(DSL.using(connection, SQLDialect.POSTGRES));
     assertThat(
             repository.trySaveProbeRequest(
                 file.mediaFileId(), new ProbeInputs(snapshot, file.probeVersion())))

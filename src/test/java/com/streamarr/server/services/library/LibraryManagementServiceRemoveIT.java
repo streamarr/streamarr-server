@@ -18,19 +18,21 @@ import com.streamarr.server.domain.media.ImageType;
 import com.streamarr.server.domain.media.MediaFile;
 import com.streamarr.server.domain.media.MediaFileStatus;
 import com.streamarr.server.domain.media.Movie;
+import com.streamarr.server.domain.media.ProbeVersion;
 import com.streamarr.server.domain.media.Season;
 import com.streamarr.server.domain.media.Series;
+import com.streamarr.server.domain.media.SourceFileSnapshot;
 import com.streamarr.server.domain.metadata.Company;
 import com.streamarr.server.domain.metadata.Genre;
 import com.streamarr.server.domain.metadata.Person;
 import com.streamarr.server.domain.streaming.StreamingOptions;
 import com.streamarr.server.domain.streaming.VideoQuality;
+import com.streamarr.server.domain.task.ProbePublication;
 import com.streamarr.server.fakes.FakeFfprobeService;
 import com.streamarr.server.fakes.FakeSegmentStore;
 import com.streamarr.server.fakes.FakeTranscodeExecutor;
 import com.streamarr.server.fixtures.ArtworkStepsAttemptFixture;
 import com.streamarr.server.fixtures.LibraryFixtureCreator;
-import com.streamarr.server.fixtures.PersistedProbeFixture;
 import com.streamarr.server.fixtures.ProbeFixture;
 import com.streamarr.server.fixtures.StreamSessionFixture;
 import com.streamarr.server.repositories.CompanyRepository;
@@ -41,6 +43,7 @@ import com.streamarr.server.repositories.media.ArtworkRequestRepository;
 import com.streamarr.server.repositories.media.EpisodeRepository;
 import com.streamarr.server.repositories.media.ImageRepository;
 import com.streamarr.server.repositories.media.ItemResultRepository;
+import com.streamarr.server.repositories.media.MediaFileContainerInfoRepository;
 import com.streamarr.server.repositories.media.MediaFileRepository;
 import com.streamarr.server.repositories.media.MovieRepository;
 import com.streamarr.server.repositories.media.SeasonRepository;
@@ -55,10 +58,10 @@ import com.streamarr.server.services.streaming.PlaybackAuthorityGate;
 import com.streamarr.server.services.streaming.SegmentStore;
 import com.streamarr.server.services.streaming.StreamingService;
 import com.streamarr.server.services.streaming.probe.FfprobeService;
-import jakarta.persistence.EntityManager;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
@@ -73,7 +76,6 @@ import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.api.parallel.Isolated;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.test.context.bean.override.convention.TestBean;
-import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
 @Isolated
@@ -82,6 +84,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 class LibraryManagementServiceRemoveIT extends AbstractIntegrationTest {
 
   private static final AuthenticatedIdentity IDENTITY = defaultIdentityBuilder().build();
+  @Autowired private MediaFileContainerInfoRepository probeOutcomes;
   @Autowired private TransactionTemplate transactionTemplate;
   @Autowired private ArtworkRequestRepository artworkRequests;
   @Autowired private LibraryManagementService libraryManagementService;
@@ -111,8 +114,6 @@ class LibraryManagementServiceRemoveIT extends AbstractIntegrationTest {
   @Autowired private ItemResultRepository itemResults;
 
   @Autowired private StreamingService streamingService;
-  @Autowired private EntityManager entityManager;
-  @Autowired private PlatformTransactionManager transactionManager;
 
   @TestBean JobAttemptControl jobAttemptControl;
   @TestBean FfprobeService ffprobeService;
@@ -285,13 +286,13 @@ class LibraryManagementServiceRemoveIT extends AbstractIntegrationTest {
                 .status(MediaFileStatus.MATCHED)
                 .build());
 
-    var storedProbe =
-        PersistedProbeFixture.storedProbeBuilder(
-                mediaFile.getId(),
-                ProbeFixture.completeProbe(StreamSessionFixture.defaultProbeBuilder().build()))
-            .build();
-    new TransactionTemplate(transactionManager)
-        .executeWithoutResult(_ -> PersistedProbeFixture.storeProbe(entityManager, storedProbe));
+    probeOutcomes.publish(
+        ProbePublication.builder()
+            .mediaFileId(mediaFile.getId())
+            .snapshot(new SourceFileSnapshot(1000, Instant.EPOCH))
+            .probeVersion(ProbeVersion.CURRENT)
+            .outcome(ProbeFixture.completeProbe(StreamSessionFixture.defaultProbeBuilder().build()))
+            .build());
 
     var options = StreamingOptions.builder().quality(VideoQuality.AUTO).build();
     var session =
