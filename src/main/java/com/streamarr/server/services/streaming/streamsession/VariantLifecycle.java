@@ -519,13 +519,7 @@ abstract sealed class VariantLifecycle permits CopyVariantLifecycle, EncodeVaria
     }
 
     if (hasWaitedTooLongForRoom(media)) {
-      waitForRoom.exhausted(true);
-      log.warn(
-          "Recovery of session {} variant {} ended: no worker started a job attempt before the wait for room ended",
-          media.id(),
-          media.label());
-      return endingWithoutAReplacement(
-          media, handle.attemptId(), RecoveryResult.NO_WORKER_AVAILABLE);
+      return endingTheWaitForRoom(media, handle.attemptId());
     }
 
     var settled = settledByStopToMakeRoom(media, pending);
@@ -584,6 +578,23 @@ abstract sealed class VariantLifecycle permits CopyVariantLifecycle, EncodeVaria
             .start(start)
             .firstUnstored(firstUnstored)
             .build());
+  }
+
+  // The worker of a job attempt that never started keeps its try, whether it refused too late or
+  // has not answered. Neither one failed the variant (ADR 0019, ADR 0089).
+  private Settled endingTheWaitForRoom(VariantMedia media, UUID attemptId) {
+    waitForRoom.exhausted(true);
+    // A refusal can arrive between the two looks, and the worker then runs no job attempt anymore.
+    var asked = jobAttemptControl().runningExecutionTarget(media.registration(), media.label());
+    jobAttemptControl()
+        .takeStartRefusedAsFull(media.registration(), attemptId)
+        .or(() -> asked)
+        .ifPresent(delivery::observeUnconfirmedStart);
+    log.warn(
+        "Recovery of session {} variant {} ended: no worker started a job attempt before the wait for room ended",
+        media.id(),
+        media.label());
+    return endingWithoutAReplacement(media, attemptId, RecoveryResult.NO_WORKER_AVAILABLE);
   }
 
   // A left variant ends. Any other one keeps its worker's try and looks for a worker once more.

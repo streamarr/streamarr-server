@@ -22,6 +22,8 @@ final class SteeredTranscodeExecutor extends ForwardingTranscodeExecutor {
 
   private final AtomicReference<Runnable> afterTheNextVariantStop = new AtomicReference<>();
 
+  private final AtomicReference<Runnable> afterTheNextLookFindsNoRefusal = new AtomicReference<>();
+
   SteeredTranscodeExecutor(RemoteTranscodeExecutor delegate) {
     super(delegate);
   }
@@ -87,6 +89,22 @@ final class SteeredTranscodeExecutor extends ForwardingTranscodeExecutor {
 
   private static void runOnce(AtomicReference<Runnable> callback) {
     Optional.ofNullable(callback.getAndSet(null)).ifPresent(Runnable::run);
+  }
+
+  /** Runs once, right after the next answer that no worker refused a start as full. */
+  void afterTheNextLookFindsNoRefusal(Runnable callback) {
+    afterTheNextLookFindsNoRefusal.set(callback);
+  }
+
+  @Override
+  public Optional<ExecutionTargetId> takeStartRefusedAsFull(
+      StreamSessionRegistration registration, UUID jobAttemptId) {
+    var refusing = super.takeStartRefusedAsFull(registration, jobAttemptId);
+    if (refusing.isEmpty()) {
+      runOnce(afterTheNextLookFindsNoRefusal);
+    }
+
+    return refusing;
   }
 
   @Override

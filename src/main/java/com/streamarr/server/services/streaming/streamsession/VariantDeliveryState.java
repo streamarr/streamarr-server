@@ -164,6 +164,15 @@ final class VariantDeliveryState {
   }
 
   /**
+   * The wait for room ended before the worker started the job attempt. So the worker keeps its try,
+   * as after a refusal, and the next request may ask it again (ADR 0089).
+   */
+  void observeUnconfirmedStart(ExecutionTargetId worker) {
+    attemptedSinceProgress.remove(worker);
+    nextStartCounts = trackedStartCounts;
+  }
+
+  /**
    * The worker stopped the job attempt to make room, which failed nothing: the worker keeps its try
    * and the job attempt that follows uses none, as the variant's first one does (ADR 0089).
    */
