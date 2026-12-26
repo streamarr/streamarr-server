@@ -683,6 +683,69 @@ class ProfileManagerAdministrationServiceTest {
   }
 
   @Test
+  @DisplayName(
+      "Should return Profile not found before authorization when a manager of a missing Profile"
+          + " leaves or is removed")
+  void
+      shouldReturnProfileNotFoundBeforeAuthorizationWhenManagerOfMissingProfileLeavesOrIsRemoved() {
+    authorization.failWith(Decision.FailureCause.ENGINE_FAILURE);
+    var missing = UUID.randomUUID();
+
+    assertThat(rejectionOf(service.relinquishProfileManagement(identity(), missing)))
+        .isInstanceOf(ManagerRejections.ProfileNotFound.class);
+    assertThat(rejectionOf(service.removeProfileManager(identity(), missing, recipient.getId())))
+        .isInstanceOf(ManagerRejections.ProfileNotFound.class);
+    assertThat(authorization.recordedIntents()).isEmpty();
+  }
+
+  @Test
+  @DisplayName(
+      "Should return Profile not found when an administrative change to a missing Profile is"
+          + " refused")
+  void shouldReturnProfileNotFoundWhenAdministrativeChangeToMissingProfileIsRefused() {
+    authorization.decideUnitWith(intent ->
+        intent instanceof Intent.ViewProfileAdministration
+            ? new Decision.Failed<>(Decision.FailureCause.ENGINE_FAILURE)
+            : new Decision.Denied<>(Decision.DenialReason.POLICY));
+    var missing = UUID.randomUUID();
+
+    assertThat(
+            rejectionOf(
+                service.administrativelyGrantProfileManager(
+                    identity(), missing, recipient.getId(), "support")))
+        .isInstanceOf(ManagerRejections.ProfileNotFound.class);
+    assertThat(
+            rejectionOf(
+                service.administrativelyRemoveProfileManager(
+                    identity(), missing, recipient.getId(), "support")))
+        .isInstanceOf(ManagerRejections.ProfileNotFound.class);
+    assertThat(authorization.recordedIntents())
+        .containsExactly(
+            new Intent.AdministrativelyGrantProfileManager(missing),
+            new Intent.AdministrativelyRemoveProfileManager(missing));
+  }
+
+  @Test
+  @DisplayName(
+      "Should require reauthentication first when an administrative change names a missing Profile")
+  void shouldRequireReauthenticationFirstWhenAdministrativeChangeNamesMissingProfile() {
+    authorization.decideUnitWith(
+        _ -> new Decision.Denied<>(Decision.DenialReason.REAUTHENTICATION_REQUIRED));
+    var missing = UUID.randomUUID();
+
+    assertThat(
+            rejectionOf(
+                service.administrativelyGrantProfileManager(
+                    identity(), missing, recipient.getId(), "support")))
+        .isInstanceOf(ManagerRejections.ReauthenticationRequired.class);
+    assertThat(
+            rejectionOf(
+                service.administrativelyRemoveProfileManager(
+                    identity(), missing, recipient.getId(), "support")))
+        .isInstanceOf(ManagerRejections.ReauthenticationRequired.class);
+  }
+
+  @Test
   @DisplayName("Should filter by visibility and expiry when invitation queries run")
   void shouldFilterByVisibilityAndExpiryWhenInvitationQueriesRun() {
     invitations.save(pendingInvitation(orphan.getId(), recipient.getId(), inviter.getId()));

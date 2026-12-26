@@ -52,6 +52,8 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
@@ -874,6 +876,77 @@ class ProfileManagerEndpointsIT extends AbstractIntegrationTest {
             .profileId(orphan.getId())
             .accountId(recipient.account().getId())
             .build());
+  }
+
+  @ParameterizedTest(name = "Should hide whether the Profile exists when {0} is refused")
+  @EnumSource(ManagementMutation.class)
+  @DisplayName("Should hide whether a Profile exists when a stranger changes its management")
+  void shouldHideWhetherProfileExistsWhenStrangerChangesItsManagement(ManagementMutation mutation)
+      throws Exception {
+    var stranger = authTestSupport.accountBearer(recipient);
+
+    var forHidden = answer(stranger, mutation, owner.profile().getId());
+    var forMissing = answer(stranger, mutation, UUID.randomUUID());
+
+    assertThat(forHidden.at(mutation.refusal()).asString()).isEqualTo("ProfileNotFoundError");
+    assertThat(forMissing).isEqualTo(forHidden);
+  }
+
+  @ParameterizedTest(name = "Should say that the Profile does not exist when {0} is requested")
+  @EnumSource(ManagementMutation.class)
+  @DisplayName("Should say that a Profile does not exist when a ServerAdmin changes its management")
+  void shouldSayProfileDoesNotExistWhenServerAdminChangesItsManagement(ManagementMutation mutation)
+      throws Exception {
+    var serverAdmin = authTestSupport.freshAccountBearer(owner);
+
+    var answer = answer(serverAdmin, mutation, UUID.randomUUID());
+
+    assertThat(answer.at(mutation.refusal()).asString()).isEqualTo("ProfileNotFoundError");
+  }
+
+  private JsonNode answer(String bearer, ManagementMutation mutation, UUID profileId)
+      throws Exception {
+    return objectMapper.readTree(
+        graphql(bearer, mutation.request(profileId, recipient.account().getId()))
+            .andExpect(status().isOk())
+            .andReturn()
+            .getResponse()
+            .getContentAsString());
+  }
+
+  private enum ManagementMutation {
+    RELINQUISH("relinquishProfileManagement", ""),
+    REMOVE("removeProfileManager", "accountId: \"%s\""),
+    ADMINISTRATIVELY_GRANT(
+        "administrativelyGrantProfileManager", "accountId: \"%s\", reason: \"support\""),
+    ADMINISTRATIVELY_REMOVE(
+        "administrativelyRemoveProfileManager", "accountId: \"%s\", reason: \"support\"");
+
+    private final String field;
+    private final String otherInput;
+
+    ManagementMutation(String field, String otherInput) {
+      this.field = field;
+      this.otherInput = otherInput;
+    }
+
+    private String request(UUID profileId, UUID accountId) {
+      return """
+      mutation { %s(input: {profileId: "%s", %s}) {
+        userErrors { __typename
+          ... on MutationError { message } ... on InputMutationError { inputPath } } } }
+      """
+          .formatted(field, profileId, otherInput.formatted(accountId));
+    }
+
+    private String refusal() {
+      return "/data/%s/userErrors/0/__typename".formatted(field);
+    }
+
+    @Override
+    public String toString() {
+      return field;
+    }
   }
 
   private String grantOverrideMutation(Profile profile, String accountId) {
