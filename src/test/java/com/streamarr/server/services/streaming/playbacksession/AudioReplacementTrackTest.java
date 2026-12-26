@@ -51,6 +51,7 @@ import com.streamarr.server.services.streaming.streamsession.AudioSessionRig;
 import java.time.Duration;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Deque;
 import java.util.List;
 import java.util.Optional;
 import java.util.OptionalInt;
@@ -59,6 +60,7 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.Supplier;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -109,6 +111,10 @@ class AudioReplacementTrackTest {
           .startRefusals(streams.startRefusals())
           .eventPublisher(events)
           .build();
+  private final Deque<Supplier<Optional<CreateStreamSessionRejection>>> startAnswers =
+      new ArrayDeque<>();
+  private final PlaybackSessionService playbackAnswering =
+      playbackServiceBuilder(streams).startRefusals((_, _) -> startAnswers.remove().get()).build();
   private StartPlaybackSessionCommand command = startPlaybackBuilder().build();
   private boolean frenchEncodes = false;
   private Runnable whileTheNextStreamSessionStarts = () -> {};
@@ -1079,31 +1085,48 @@ class AudioReplacementTrackTest {
     assertThat(liveStreamSessions()).containsExactly(streamIdOf(encoding));
   }
 
-  // Turning subtitles off changes what the workers are asked, so the switch looks up again.
   @Test
-  @DisplayName("Should ask again whether a stream session may start when the switch looks up again")
-  void shouldAskAgainWhetherStreamSessionMayStartWhenSwitchLooksUpAgain() {
+  @DisplayName(
+      "Should start the switch when a second look-up follows a refusal that no longer holds")
+  void shouldStartSwitchWhenSecondLookUpFollowsRefusalThatNoLongerHolds() {
     letFrenchEndAtTheViewer();
-    var gone = new CreateStreamSessionRejection.MediaFileNotFound(command.mediaFileId());
-    var refusals = new ArrayDeque<Runnable>();
-    var asked =
-        playbackServiceBuilder(streams)
-            .startRefusals((_, _) -> {
-              if (refusals.isEmpty()) {
-                return Optional.empty();
-              }
+    var started = acceptedPlayback(playbackAnswering.start(command));
+    answerWhileSubtitlesTurnOff(started, Optional.of(gone()));
+    startAnswers.add(Optional::empty);
 
-              refusals.remove().run();
-              return Optional.of(gone);
-            })
-            .build();
-    var started = acceptedPlayback(asked.start(command));
-    refusals.add(() -> turnSubtitlesOff(asked, started));
+    var outcome = playbackAnswering.switchAudioTrack(switchTo(started, FRENCH).build());
 
-    var outcome = asked.switchAudioTrack(switchTo(started, FRENCH).build());
-
-    assertThat(refusals).isEmpty();
+    assertThat(startAnswers).isEmpty();
     assertThat(outcome).isInstanceOf(Outcome.Accepted.class);
+  }
+
+  @Test
+  @DisplayName("Should keep what plays when the switch is refused after a second look-up")
+  void shouldKeepWhatPlaysWhenSwitchIsRefusedAfterSecondLookUp() {
+    letFrenchEndAtTheViewer();
+    var started = acceptedPlayback(playbackAnswering.start(command));
+    answerWhileSubtitlesTurnOff(started, Optional.empty());
+    startAnswers.add(() -> Optional.of(gone()));
+
+    var outcome = playbackAnswering.switchAudioTrack(switchTo(started, FRENCH).build());
+
+    assertThat(startAnswers).isEmpty();
+    assertThat(outcome)
+        .isEqualTo(Outcome.rejected(new AudioTrackSwitchRejection.StreamSessionRefused(gone())));
+    assertThat(liveStreamSessions()).containsExactly(streamIdOf(started));
+  }
+
+  private CreateStreamSessionRejection gone() {
+    return new CreateStreamSessionRejection.MediaFileNotFound(command.mediaFileId());
+  }
+
+  // Turning subtitles off changes what the workers are asked, so the switch looks up again.
+  private void answerWhileSubtitlesTurnOff(
+      PlaybackSessionSnapshot playing, Optional<CreateStreamSessionRejection> refusal) {
+    startAnswers.add(() -> {
+      turnSubtitlesOff(playbackAnswering, playing);
+      return refusal;
+    });
   }
 
   private void turnSubtitlesOff(PlaybackSessionService service, PlaybackSessionSnapshot playing) {
