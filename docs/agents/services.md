@@ -62,7 +62,8 @@ takes a lock in any other order. A thread may always take a lock again that it h
 - Send a job attempt's description with none of the four held, because a slow connection
   can delay the send. `WorkerCommands` has one send lock per worker session, which every
   command to that worker takes. Under it, the monitor of `DescribedStreamSession`, one per
-  stream session, covers only memory.
+  stream session, covers only memory. Read the facts of a description under that monitor, so
+  the last description that a worker gets holds the latest facts.
 - A new viewer's start can wait for a full worker to make room. `FirstStart` holds none of
   the four, no transaction and no connection while it waits.
 - No single lock guards `KnownFailures`. Replace the record in one `compute` of its map.

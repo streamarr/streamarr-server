@@ -12,13 +12,15 @@ import java.util.HashMap;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.function.Supplier;
 import lombok.Builder;
 import lombok.NonNull;
 import lombok.RequiredArgsConstructor;
 
 /**
  * What one start of a stream session has told the workers about its job attempts, and the facts
- * that the next descriptions need. Its monitor covers only the reads and writes of this state.
+ * that the next descriptions need. Its monitor covers only memory. A description reads the variant
+ * under it, so of two descriptions the one with the higher revision holds the later facts.
  */
 @RequiredArgsConstructor
 final class DescribedStreamSession {
@@ -81,17 +83,18 @@ final class DescribedStreamSession {
     pendingSeeks.values().removeIf(arrival -> arrival == ended.arrival());
   }
 
-  synchronized boolean hasNewsOf(DescribedVariant variant, UUID jobAttemptId) {
-    return news(variant, jobAttemptId).isPresent();
+  synchronized boolean hasNewsOf(Supplier<DescribedVariant> variant, UUID jobAttemptId) {
+    return news(variant.get(), jobAttemptId).isPresent();
   }
 
   /** Counts what it returns as told. Empty when the job attempt's last description still holds. */
   synchronized Optional<JobAttemptDescription> describe(
-      DescribedVariant variant, UUID jobAttemptId) {
-    var next = news(variant, jobAttemptId);
+      Supplier<DescribedVariant> variant, UUID jobAttemptId) {
+    var current = variant.get();
+    var next = news(current, jobAttemptId);
     next.ifPresent(description -> {
       revision = description.revision();
-      told.put(variant.label(), new Told(jobAttemptId, description, clock.instant()));
+      told.put(current.label(), new Told(jobAttemptId, description, clock.instant()));
     });
     return next;
   }

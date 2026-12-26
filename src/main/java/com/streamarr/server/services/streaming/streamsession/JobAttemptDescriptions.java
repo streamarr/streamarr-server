@@ -44,8 +44,8 @@ final class JobAttemptDescriptions {
       @NonNull StreamSessionRegistration registration, @NonNull String variantLabel) {
     return jobAttemptId ->
         described(registration)
-            .flatMap(
-                session -> session.describe(variant(registration, variantLabel), jobAttemptId));
+            .flatMap(session ->
+                session.describe(() -> variant(registration, variantLabel), jobAttemptId));
   }
 
   /** The player requested media up to the end. */
@@ -86,8 +86,8 @@ final class JobAttemptDescriptions {
     var registration = session.getRegistration();
     if (handle.status() != TranscodeStatus.ACTIVE
         || described(registration)
-            .filter(
-                known -> known.hasNewsOf(variant(registration, variantLabel), handle.attemptId()))
+            .filter(known ->
+                known.hasNewsOf(() -> variant(registration, variantLabel), handle.attemptId()))
             .isEmpty()) {
       return;
     }
@@ -117,6 +117,8 @@ final class JobAttemptDescriptions {
                     .orElse(null)));
   }
 
+  // Read under the monitor of the described stream session, so it takes no lock that covers more
+  // than memory.
   private DescribedVariant variant(StreamSessionRegistration registration, String variantLabel) {
     var requested =
         selection
