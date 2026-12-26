@@ -4,6 +4,7 @@ import static com.streamarr.server.services.streaming.remote.FakeWorkerPlayback.
 import static com.streamarr.server.services.streaming.remote.FakeWorkerPlayback.startedJobs;
 import static com.streamarr.server.services.streaming.remote.FakeWorkerPlayback.stoppedJobAttempts;
 import static com.streamarr.server.services.streaming.remote.FakeWorkerPlayback.store;
+import static com.streamarr.server.services.streaming.remote.SteeredWakes.steering;
 import static com.streamarr.server.support.OutcomeTestSupport.accepted;
 import static com.streamarr.server.support.OutcomeTestSupport.rejectionOf;
 import static com.streamarr.transcode.v1.JobAttemptFailure.JOB_ATTEMPT_FAILURE_OUTPUT_MISMATCH;
@@ -11,17 +12,15 @@ import static com.streamarr.transcode.v1.JobAttemptFailure.JOB_ATTEMPT_FAILURE_T
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-import com.streamarr.server.domain.streaming.StreamSessionRegistration;
 import com.streamarr.server.exceptions.PlaybackSessionClosedException;
 import com.streamarr.server.exceptions.TranscodeException;
 import com.streamarr.server.properties.StreamingProperties;
 import com.streamarr.server.services.mutation.Outcome;
 import com.streamarr.server.services.streaming.CreateStreamSessionRejection.TranscodeCapacityUnavailable;
-import com.streamarr.server.services.streaming.VariantWakes;
 import com.streamarr.server.services.streaming.delivery.SegmentDelivery;
+import com.streamarr.server.services.streaming.remote.StartedJobAttempts.Started;
 import java.time.Duration;
 import java.util.ArrayList;
-import java.util.List;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
@@ -167,11 +166,7 @@ class NewViewerOnFullWorkersTest {
       throws Exception {
     var worker = playback.connectDescribedWorker(1);
     playback.watching480p();
-    VariantWakes disconnecting =
-        (registration, variantLabel) -> {
-          worker.disconnect();
-          return playback.wakes().nextWake(registration, variantLabel);
-        };
+    var disconnecting = steering(playback.wakes()).beforeEachTake(worker::disconnect).build();
 
     try (var start = new NewViewers(playback, disconnecting).start()) {
       assertThat(rejectionOf(start.await(BOUND))).isInstanceOf(TranscodeCapacityUnavailable.class);
@@ -238,10 +233,17 @@ class NewViewerOnFullWorkersTest {
     var starts = new StartedJobAttempts(playback.connectDescribedWorker(1));
     playback.watching480p();
     starts.next();
+    Runnable answer = () -> starts.nextIfPresent().ifPresent(Started::reportStarted);
     var answeredEarly =
-        new NewViewers(playback, new AnswerBeforeEachStep(playback.wakes(), starts));
+        steering(playback.wakes())
+            .beforeEachTake(answer)
+            .waiting((wake, _, timeout) -> {
+              answer.run();
+              return wake.await(timeout);
+            })
+            .build();
 
-    try (var start = answeredEarly.start()) {
+    try (var start = new NewViewers(playback, answeredEarly).start()) {
       assertThat(start.await(BOUND)).isInstanceOf(Outcome.Accepted.class);
     }
   }
@@ -259,11 +261,19 @@ class NewViewerOnFullWorkersTest {
     shortTimeout.watching480p();
     // The real clock gives a new stream session its first access, which must not be the latest one.
     shortTimeout.clock().advance(Duration.ofDays(36_500));
-    var sweeps = new SweepAfterEachWait(shortTimeout, new ArrayList<>());
+    var foundIdle = new ArrayList<Boolean>();
+    var sweptAfterEachWait =
+        steering(shortTimeout.wakes())
+            .waiting((_, registration, timeout) -> {
+              shortTimeout.clock().advance(timeout);
+              foundIdle.add(shortTimeout.suspendIfIdle(registration));
+              return false;
+            })
+            .build();
 
-    try (var start = new NewViewers(shortTimeout, sweeps).start()) {
+    try (var start = new NewViewers(shortTimeout, sweptAfterEachWait).start()) {
       assertThat(rejectionOf(start.await(BOUND))).isInstanceOf(TranscodeCapacityUnavailable.class);
-      assertThat(sweeps.foundIdle()).isNotEmpty().containsOnly(false);
+      assertThat(foundIdle).isNotEmpty().containsOnly(false);
     }
   }
 
@@ -392,55 +402,6 @@ class NewViewerOnFullWorkersTest {
       assertThat(rejectionOf(start.await(BOUND))).isInstanceOf(TranscodeCapacityUnavailable.class);
       assertThat(starts.stopped()).containsExactly(other.jobAttemptId());
       assertThat(viewers.capacityRefusals()).isEqualTo(1);
-    }
-  }
-
-  /** The worker answers a start command before the start takes a wake, or else before it waits. */
-  private record AnswerBeforeEachStep(VariantWakes wakes, StartedJobAttempts starts)
-      implements VariantWakes {
-
-    @Override
-    public Wake nextWake(StreamSessionRegistration registration, String variantLabel) {
-      answer();
-      var wake = wakes.nextWake(registration, variantLabel);
-      return new Wake() {
-        @Override
-        public boolean await(Duration timeout) throws InterruptedException {
-          answer();
-          return wake.await(timeout);
-        }
-
-        @Override
-        public void close() {
-          wake.close();
-        }
-      };
-    }
-
-    private void answer() {
-      starts.nextIfPresent().ifPresent(StartedJobAttempts.Started::reportStarted);
-    }
-  }
-
-  /** Each wait passes on the test's clock, without a wake, and the regular sweep follows it. */
-  private record SweepAfterEachWait(FakeWorkerPlayback playback, List<Boolean> foundIdle)
-      implements VariantWakes {
-
-    @Override
-    public Wake nextWake(StreamSessionRegistration registration, String variantLabel) {
-      return new Wake() {
-        @Override
-        public boolean await(Duration timeout) {
-          playback.clock().advance(timeout);
-          foundIdle.add(playback.suspendIfIdle(registration));
-          return false;
-        }
-
-        @Override
-        public void close() {
-          // It holds nothing.
-        }
-      };
     }
   }
 }
