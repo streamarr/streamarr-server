@@ -45,7 +45,7 @@ class LivePlaybackAccessIT extends AbstractIntegrationTest {
     identity = authTestSupport.createIdentity();
     authenticateAsIdentity();
     streamSession = defaultSessionBuilder().authority(authority()).build();
-    runtimeRegistry.save(streamSession);
+    runtimeRegistry.register(streamSession);
   }
 
   @AfterEach

@@ -911,7 +911,7 @@ class PlaybackSessionIdIT extends AbstractIntegrationTest {
 
   // The caller's stream session of the playback session, held here under a fixed ID.
   private void holdStreamSessionOf(String playbackSessionId) {
-    runtimeRegistry.save(
+    runtimeRegistry.register(
         StreamSessionFixture.defaultSessionBuilder()
             .registration(reg(HELD_STREAM_SESSION_ID))
             .playbackSessionId(UUID.fromString(playbackSessionId))

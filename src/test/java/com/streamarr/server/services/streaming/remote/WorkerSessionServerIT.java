@@ -1504,7 +1504,7 @@ class WorkerSessionServerIT {
                 .transcodeDecision(decision)
                 .variantEncoders(Map.of(StreamSession.defaultVariant(), chosen))
                 .build();
-        runtimeRegistry.save(session);
+        runtimeRegistry.register(session);
         var lifecycle =
             StreamingRigFixture.streamingRigBuilder()
                 .transcodeExecutor(executor)
@@ -1633,7 +1633,7 @@ class WorkerSessionServerIT {
               .transcodeDecision(decision)
               .variantEncoders(Map.of(VARIANT, chosen))
               .build();
-      runtimeRegistry.save(session);
+      runtimeRegistry.register(session);
       lifecycle =
           StreamingRigFixture.streamingRigBuilder()
               .transcodeExecutor(executor)

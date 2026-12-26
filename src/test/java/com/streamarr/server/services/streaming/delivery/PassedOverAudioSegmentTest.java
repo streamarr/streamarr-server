@@ -532,7 +532,7 @@ class PassedOverAudioSegmentTest {
     var registered = registered(sessionId);
     uploadFromTheRunningAttempt(sessionId, OTHER_TRACK, 5);
     end(sessionId);
-    runtimeRegistry.save(registered);
+    runtimeRegistry.register(registered);
 
     var delivery = heldAudio(sessionId, OTHER_TRACK, 3);
     uploadFromTheRunningAttempt(sessionId, OTHER_TRACK, 3);
@@ -557,7 +557,7 @@ class PassedOverAudioSegmentTest {
     passedOverAudioSegments.onAudioRenditionSegmentStored(
         storedBy(attempt, sessionId, SegmentNames.mediaSegmentName(5)));
     passedOverAudioSegments.onJobAttemptCompleted(completionOf(attempt, sessionId));
-    runtimeRegistry.save(registered);
+    runtimeRegistry.register(registered);
 
     var delivery = heldAudio(sessionId, OTHER_TRACK, 3);
     uploadFromTheRunningAttempt(sessionId, OTHER_TRACK, 3);
@@ -652,7 +652,7 @@ class PassedOverAudioSegmentTest {
   }
 
   private StreamSession started(StreamSession session) {
-    runtimeRegistry.save(session);
+    runtimeRegistry.register(session);
     sessionIds.add(session.getStreamSessionId());
     rig.lifecycle().startFirstListedVariant(session);
     return session;

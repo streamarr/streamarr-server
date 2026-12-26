@@ -446,7 +446,7 @@ class RemoteRecoveryIT {
             .variantEncoders(variantEncoders)
             .build();
     var registry = new FakeRuntimeStreamSessionRegistry();
-    registry.save(session);
+    registry.register(session);
     configuration.segmentStore().acceptSegmentsOf(session.getRegistration());
     var properties =
         StreamingProperties.builder()

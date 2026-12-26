@@ -112,7 +112,7 @@ class HardwareEncoderFailureListenerTest {
 
   private StreamSession startedLadderSession() {
     var session = defaultLadderSessionBuilder().build();
-    runtimeRegistry.save(session);
+    runtimeRegistry.register(session);
     lifecycle.startFirstListedVariant(session);
     return session;
   }

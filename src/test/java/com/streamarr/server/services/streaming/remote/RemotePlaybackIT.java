@@ -711,7 +711,7 @@ class RemotePlaybackIT {
             .transcodeDecision(transcodeDecision())
             .build();
     var registry = new FakeRuntimeStreamSessionRegistry();
-    registry.save(session);
+    registry.register(session);
     var streamingService = new FakeStreamingService(registry);
     var properties =
         StreamingProperties.builder()

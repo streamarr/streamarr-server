@@ -459,7 +459,7 @@ class RequestsDuringAnotherDispatchTest {
 
   private StreamSession registeredLadderSession() {
     var session = defaultLadderSessionBuilder().build();
-    streamSessions.save(session);
+    streamSessions.register(session);
     return session;
   }
 

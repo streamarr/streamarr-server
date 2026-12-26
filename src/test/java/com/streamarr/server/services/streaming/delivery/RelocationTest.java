@@ -72,7 +72,7 @@ class RelocationTest {
     publications = rig.mediaSegmentPublications();
     coordinator = rig.coordinator();
     session = defaultLadderSessionBuilder().build();
-    runtimeRegistry.save(session);
+    runtimeRegistry.register(session);
     lifecycle.startFirstListedVariant(session);
   }
 

@@ -500,7 +500,7 @@ class HeldSegmentRequestIdleTimeTest {
   private void register(StreamSession started) {
     session = started;
     session.setLastAccessedAt(clock.instant());
-    registry.save(session);
+    registry.register(session);
     lifecycle.startFirstListedVariant(session);
   }
 }

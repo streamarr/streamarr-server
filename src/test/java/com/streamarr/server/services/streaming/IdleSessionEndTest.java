@@ -137,7 +137,7 @@ class IdleSessionEndTest {
       Implementation implementation, Cause cause) {
     var service = holdingTheEndedSession(implementation);
     var other = defaultSessionBuilder().build();
-    registry.save(other);
+    registry.register(other);
 
     cause.end(
         service,
@@ -192,7 +192,7 @@ class IdleSessionEndTest {
   }
 
   private StreamingService holdingTheEndedSession(Implementation implementation) {
-    registry.save(ended);
+    registry.register(ended);
     return implementation.on.apply(registry, mutexes);
   }
 

@@ -376,7 +376,7 @@ class ShortCopyListenerTest {
   }
 
   private StreamSession started(StreamSession session) {
-    runtimeRegistry.save(session);
+    runtimeRegistry.register(session);
     return lifecycle.startFirstListedVariant(session);
   }
 

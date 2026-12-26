@@ -668,7 +668,7 @@ class RemoteFormatFailureIT {
               .build();
       sessions.start();
       executor = new RemoteTranscodeExecutor(sessions, SOURCE_NAMESPACE_ID, Path.of("/media"));
-      registry.save(session);
+      registry.register(session);
       streaming =
           StreamingRigFixture.streamingRigBuilder()
               .transcodeExecutor(executor)

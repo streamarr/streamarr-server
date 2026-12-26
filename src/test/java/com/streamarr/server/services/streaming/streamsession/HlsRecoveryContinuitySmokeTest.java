@@ -231,7 +231,7 @@ class HlsRecoveryContinuitySmokeTest {
             .transcodeDecision(
                 remuxDecisionBuilder().videoSource(mediaProbe.videoPlaybackFacts()).build())
             .build();
-    runtimeRegistry.save(session);
+    runtimeRegistry.register(session);
     segmentStore.acceptSegmentsOf(session.getRegistration());
     lifecycle.startFirstListedVariant(session);
     return session;

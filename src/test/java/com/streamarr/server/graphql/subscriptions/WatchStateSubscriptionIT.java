@@ -579,7 +579,7 @@ class WatchStateSubscriptionIT extends AbstractIntegrationTest {
             .mediaFileId(episode.getFiles().iterator().next().getId())
             .authority(playbackAuthorityFor(identity.profile().getId()))
             .build();
-    runtimeRegistry.save(session);
+    runtimeRegistry.register(session);
     streamSessions.add(session.getRegistration());
     return session;
   }

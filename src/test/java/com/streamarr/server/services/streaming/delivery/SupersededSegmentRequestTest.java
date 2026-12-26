@@ -95,7 +95,7 @@ class SupersededSegmentRequestTest {
   // A ladder session whose first-listed variant, 480p, runs from segment 0.
   private StreamSession startedLadderSession() {
     var session = defaultLadderSessionBuilder().build();
-    runtimeRegistry.save(session);
+    runtimeRegistry.register(session);
     sessionIds.add(session.getStreamSessionId());
     lifecycle.startFirstListedVariant(session);
     return session;

@@ -36,7 +36,7 @@ public final class FakeStreamingService implements StreamingService {
   }
 
   public void addSession(StreamSession session) {
-    registry.save(session);
+    registry.register(session);
   }
 
   public void setSession(StreamSession session) {

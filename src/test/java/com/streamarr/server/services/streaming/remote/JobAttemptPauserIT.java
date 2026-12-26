@@ -323,7 +323,7 @@ class JobAttemptPauserIT {
         registry.registrationOf(steady.sessionId()), 0, PlaybackState.PLAYING);
     // As the streaming service builds it: no job attempt, so no transcode decision.
     var directPlay = directPlaySessionBuilder().transcodeDecision(null).build();
-    registry.save(directPlay);
+    registry.register(directPlay);
     registry.updatePlaybackState(directPlay.getRegistration(), 30, PlaybackState.PLAYING);
     var seeking = startPlaying(worker);
 

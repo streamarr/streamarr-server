@@ -102,7 +102,7 @@ class AudioRenditionDeliveryTest {
             .transcodeDecision(
                 fullTranscodeDecision("h264").toBuilder().audioDelivery(renditions()).build())
             .build();
-    runtimeRegistry.save(session);
+    runtimeRegistry.register(session);
     sessionIds.add(session.getStreamSessionId());
     lifecycle.startFirstListedVariant(session);
     return session.getStreamSessionId();

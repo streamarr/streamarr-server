@@ -396,7 +396,7 @@ class WatchStateChangedEventIT extends AbstractIntegrationTest {
             .mediaFileId(mediaFileId)
             .authority(playbackAuthorityFor(ownerProfileId))
             .build();
-    runtimeRegistry.save(session);
+    runtimeRegistry.register(session);
     return session;
   }
 

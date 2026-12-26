@@ -618,7 +618,7 @@ class AudioRenditionProducerDemandTest {
   }
 
   private UUID started(StreamSession session) {
-    runtimeRegistry.save(session);
+    runtimeRegistry.register(session);
     sessionIds.add(session.getStreamSessionId());
     lifecycle.startFirstListedVariant(session);
     return session.getStreamSessionId();

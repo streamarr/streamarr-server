@@ -120,7 +120,7 @@ class UploadDuringAHeldSessionMutexTest {
 
   private StreamSession watching480p() {
     var session = defaultLadderSessionBuilder().build();
-    streamSessions.save(session);
+    streamSessions.register(session);
     rig.lifecycle().startFirstListedVariant(session);
     return session;
   }

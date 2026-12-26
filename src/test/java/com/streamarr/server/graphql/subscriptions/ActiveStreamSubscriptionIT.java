@@ -191,7 +191,7 @@ class ActiveStreamSubscriptionIT extends AbstractIntegrationTest {
               .authority(command.identity().playbackAuthority())
               .options(command.options())
               .build();
-      registry.save(session);
+      registry.register(session);
       return Outcome.accepted(session);
     }
 

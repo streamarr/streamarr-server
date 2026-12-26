@@ -6119,7 +6119,7 @@ class StreamSessionServiceTest {
   @DisplayName("Should end a direct-play session when it has no producer")
   void shouldEndDirectPlaySessionWhenItHasNoProducer() {
     var session = directPlaySessionBuilder().build();
-    runtimeRegistry.save(session);
+    runtimeRegistry.register(session);
 
     service.endStreamSession(session.getRegistration());
 
@@ -6366,7 +6366,7 @@ class StreamSessionServiceTest {
   void shouldRegisterNothingWhenAStreamSessionStartsAgainWhileItsStreamSessionIdIsStillInUse(
       StreamDelivery delivery) {
     var first = defaultSessionBuilder().delivery(delivery).build();
-    runtimeRegistry.save(first);
+    runtimeRegistry.register(first);
 
     assertThat(service.startAgain(restartOf(first))).isFalse();
 
@@ -6381,7 +6381,7 @@ class StreamSessionServiceTest {
   void shouldStartAStreamSessionAgainAtOnceWhenTheCleanupOfItsEarlierStartHasYetToRun(
       StreamDelivery delivery) {
     var first = defaultSessionBuilder().delivery(delivery).build();
-    runtimeRegistry.save(first);
+    runtimeRegistry.register(first);
     assertThat(producerLifecycle.removeSession(first.getRegistration())).containsSame(first);
     var restarted = restartOf(first);
 
@@ -7543,7 +7543,7 @@ class StreamSessionServiceTest {
             .lifecycle();
     var session = defaultLadderSessionBuilder().build();
     var id = session.getStreamSessionId();
-    registry.save(session);
+    registry.register(session);
     lifecycle.startFirstListedVariant(session);
     var older = lifecycle.prepareRequestedVariant(reg(id), "1080p", "1080p/segment1.m4s");
     var seek = lifecycle.prepareRequestedVariant(reg(id), "1080p", "1080p/segment40.m4s");

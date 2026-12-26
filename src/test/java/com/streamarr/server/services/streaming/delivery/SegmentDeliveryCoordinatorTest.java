@@ -325,7 +325,7 @@ class SegmentDeliveryCoordinatorTest {
             .heldRequests(new HeldSegmentRequests(meterRegistry))
             .build();
     var session = defaultSessionBuilder().build();
-    runtimeRegistry.save(session);
+    runtimeRegistry.register(session);
     rig.lifecycle().startFirstListedVariant(session);
     runtimeRegistry.remove(session.getRegistration());
     rig.coordinator().forgetSession(session.getRegistration());
@@ -364,7 +364,7 @@ class SegmentDeliveryCoordinatorTest {
     var rig = rigWith(transcodeExecutor, segmentStore);
     var session = defaultSessionBuilder().build();
     var sessionId = session.getStreamSessionId();
-    runtimeRegistry.save(session);
+    runtimeRegistry.register(session);
     rig.lifecycle().startFirstListedVariant(session);
     endRaceRegistry.endAfterNextLookup(() -> {
       runtimeRegistry.remove(session.getRegistration());
@@ -400,7 +400,7 @@ class SegmentDeliveryCoordinatorTest {
     var rig = rigWith(transcodeExecutor, trapStore);
     var session = defaultSessionBuilder().build();
     var sessionId = session.getStreamSessionId();
-    runtimeRegistry.save(session);
+    runtimeRegistry.register(session);
     rig.lifecycle().startFirstListedVariant(session);
     transcodeExecutor.setExecutionTargets(List.of(TARGET_A, TARGET_B));
     transcodeExecutor.refuseTarget(TARGET_A);
@@ -466,7 +466,7 @@ class SegmentDeliveryCoordinatorTest {
       String segmentName) throws Exception {
     var finished = defaultSessionBuilder().startPosition(Duration.ofDays(1)).build();
     assertThat(finished.getNormalEnd()).isPresent();
-    runtimeRegistry.save(finished);
+    runtimeRegistry.register(finished);
     var sessionId = finished.getStreamSessionId();
 
     try (var held = deliveryHeldWithoutDeadline(sessionId, segmentName)) {
@@ -485,7 +485,7 @@ class SegmentDeliveryCoordinatorTest {
   void shouldEndARequestHeldPastTheNormalEndWhenAStepAfterItsStreamSessionsEndHangs(
       HangingStep step) throws Exception {
     var finished = defaultSessionBuilder().startPosition(Duration.ofDays(1)).build();
-    runtimeRegistry.save(finished);
+    runtimeRegistry.register(finished);
     var reached = new CountDownLatch(1);
     var mayGoOn = new CountDownLatch(1);
     Runnable hang =
@@ -691,7 +691,7 @@ class SegmentDeliveryCoordinatorTest {
                         .build()))
             .build();
     var copy = defaultSessionBuilder().mediaProbe(probe).build();
-    runtimeRegistry.save(copy);
+    runtimeRegistry.register(copy);
     lifecycle.startFirstListedVariant(copy);
     upload(copy.getStreamSessionId(), "segment0.m4s", new byte[] {1});
     completeShortCopy(copy);
@@ -729,7 +729,7 @@ class SegmentDeliveryCoordinatorTest {
       shouldRejectMediaSegmentPastTheAdvertisedTimelineWithoutDisturbingTheProducerWhenDeliveringSegment()
           throws Exception {
     var sixtySecondSession = sessionWithDurationBuilder(60).build();
-    runtimeRegistry.save(sixtySecondSession);
+    runtimeRegistry.register(sixtySecondSession);
     lifecycle.startFirstListedVariant(sixtySecondSession);
     var startedBefore = transcodeExecutor.getStartedRequests().size();
 
@@ -750,7 +750,7 @@ class SegmentDeliveryCoordinatorTest {
   void shouldAnswerStoredMediaSegmentPastTheAdvertisedTimelineAsNotFoundWhenDeliveringSegment()
       throws Exception {
     var sixtySecondSession = sessionWithDurationBuilder(60).build();
-    runtimeRegistry.save(sixtySecondSession);
+    runtimeRegistry.register(sixtySecondSession);
     lifecycle.startFirstListedVariant(sixtySecondSession);
     segmentStore.addSegment(sixtySecondSession.getRegistration(), "segment10.m4s", new byte[] {10});
 
@@ -842,7 +842,7 @@ class SegmentDeliveryCoordinatorTest {
             .build();
     var session = defaultSessionBuilder().build();
     var sessionId = session.getStreamSessionId();
-    runtimeRegistry.save(session);
+    runtimeRegistry.register(session);
     rig.lifecycle().startFirstListedVariant(session);
     var startsBefore = transcodeExecutor.getStartedRequests().size();
     // A stored segment 0 takes the producer out of startup, so its 200 ms stall deadline runs on
@@ -970,7 +970,7 @@ class SegmentDeliveryCoordinatorTest {
   void shouldObserveRunsOwnOutputAsProgressForRequestAtItsStartIndexWhenDeliveringSegment()
       throws Exception {
     var session = defaultSessionBuilder().build();
-    runtimeRegistry.save(session);
+    runtimeRegistry.register(session);
     session.setCurrentSegment(900);
     lifecycle.startFirstListedVariant(session);
     var startsBefore = transcodeExecutor.getStartedRequests().size();
@@ -1509,7 +1509,7 @@ class SegmentDeliveryCoordinatorTest {
   void shouldMapInitSegmentRequestToTheCurrentRunsStartSequenceNumberWhenDeliveringSegment()
       throws Exception {
     var session = defaultSessionBuilder().build();
-    runtimeRegistry.save(session);
+    runtimeRegistry.register(session);
     session.setCurrentSegment(2);
     lifecycle.startFirstListedVariant(session);
     transcodeExecutor.markDead(session.getStreamSessionId());
@@ -1566,7 +1566,7 @@ class SegmentDeliveryCoordinatorTest {
     var rig = rigWith(transcodeExecutor, trapStore);
     var session = defaultSessionBuilder().build();
     var sessionId = session.getStreamSessionId();
-    runtimeRegistry.save(session);
+    runtimeRegistry.register(session);
     rig.lifecycle().startFirstListedVariant(session);
 
     transcodeExecutor.setExecutionTargets(List.of(TARGET_A, TARGET_B));
@@ -1638,7 +1638,7 @@ class SegmentDeliveryCoordinatorTest {
         rigBuilder(gatingExecutor, segmentStore).sessionMutex(sessionMutex.mutexFactory()).build();
     var session = defaultSessionBuilder().build();
     var sessionId = session.getStreamSessionId();
-    runtimeRegistry.save(session);
+    runtimeRegistry.register(session);
     rig.lifecycle().startFirstListedVariant(session);
     gatingExecutor.markDead(sessionId);
     var streamingService =
@@ -1694,7 +1694,7 @@ class SegmentDeliveryCoordinatorTest {
   }
 
   private StreamSession started(StreamSession session) {
-    runtimeRegistry.save(session);
+    runtimeRegistry.register(session);
     lifecycle.startFirstListedVariant(session);
     return session;
   }
@@ -2118,7 +2118,7 @@ class SegmentDeliveryCoordinatorTest {
             .heldRequests(heldRequests())
             .sessionMutex(gate.mutexFactory())
             .build();
-    runtimeRegistry.save(session);
+    runtimeRegistry.register(session);
     rig.lifecycle().startFirstListedVariant(session);
 
     try (var executor = Executors.newVirtualThreadPerTaskExecutor()) {
@@ -3446,7 +3446,7 @@ class SegmentDeliveryCoordinatorTest {
   }
 
   private StreamSession suspended(StreamSession session) {
-    runtimeRegistry.save(session);
+    runtimeRegistry.register(session);
     lifecycle.startFirstListedVariant(session);
     lifecycle.suspendIfLastAccessedBefore(session.getRegistration(), Instant.MAX);
     return session;
