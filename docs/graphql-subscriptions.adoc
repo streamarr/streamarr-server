@@ -485,7 +485,7 @@ After every reconnect, the client subscribes and queries again.
 == Notifications
 
 `notificationsChanged` delivers each committed change to the signed-in Account's Notifications.
-A change arrives when a Notification is made or updated in place, when a request resolves because its share request or its invitation to manage a Profile was accepted, declined, canceled, replaced or withdrawn by the server, or expired, when the Account marks Notifications read, and when Notifications are dismissed.
+A change arrives when a Notification is made or updated in place, when a Notification request resolves because its share request or its invitation to manage a Profile was accepted, declined, canceled, replaced or withdrawn by the server, or expired, when the Account marks Notifications read, and when Notifications are dismissed.
 A change that rolls back never arrives.
 Each change carries `notifications`, one placement for each Notification that the change touched, and `unreadNotificationCount`, the Account's unread count after the change.
 A placement is the `NotificationEdge` that the `notifications` query returns, read when the server delivers the change.
@@ -506,12 +506,12 @@ An Account that is disabled after subscribing keeps receiving changes until its 
 
 === What does not arrive
 
-Two deletions do not arrive: a deletion by retention, which deletes only read news and resolved requests and changes no unread count, and a deletion with the recipient Account, whose sessions end with it.
+Two deletions do not arrive: a deletion by retention, which deletes only read news and resolved Notification requests and changes no unread count, and a deletion with the recipient Account, whose sessions end with it.
 The client reads `notifications` and `unreadNotificationCount` again after a reconnect.
 
 === Expiry
 
-A request reads as `EXPIRED` in the queries as soon as the time of its share request or its invitation runs out.
+A Notification request reads as `EXPIRED` in the queries as soon as the time of its share request or its invitation runs out.
 Its change arrives when the server stores the expiry: every `AUTH_SHARING_EXPIRY_SWEEP_INTERVAL` for a share request and every `AUTH_MANAGERS_EXPIRY_SWEEP_INTERVAL` for an invitation, each `1m` by default.
 A decision or a withdrawal made before the expiry that the server stores after it still replaces `EXPIRED`, and its change arrives like any other resolution.
 

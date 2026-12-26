@@ -63,8 +63,8 @@ CREATE TRIGGER delete_account_invitation_share_households_when_share_ends
     FOR EACH ROW
 EXECUTE FUNCTION delete_account_invitation_share_households_when_share_ends();
 
--- The server reads a page of Notifications in one step, so one row that keeps an old value would
--- fail its recipient's whole list.
+-- An old kind would hide its Notification from the recipient. The server reads a page of
+-- Notifications in one step, so one old answer or side would fail the recipient's whole list.
 UPDATE notification
 SET kind = 'PROFILE_SHARE_REQUESTED'
 WHERE kind = 'PROFILE_SHARE_OFFERED';
