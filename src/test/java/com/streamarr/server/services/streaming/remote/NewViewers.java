@@ -30,7 +30,7 @@ final class NewViewers {
 
   private final SimpleMeterRegistry meters = new SimpleMeterRegistry();
   private final FakeMediaFileRepository mediaFiles = new FakeMediaFileRepository();
-  private final SignaledWakes wakes;
+  private final BegunWaits begunWaits = new BegunWaits();
   private final PlaybackSessionService playbackSessions;
   private StartPlaybackSessionCommand lastStarted;
 
@@ -40,7 +40,6 @@ final class NewViewers {
 
   /** As {@link #NewViewers(FakeWorkerPlayback)}, with starts that wait on these wakes. */
   NewViewers(FakeWorkerPlayback playback, VariantWakes wakes) {
-    this.wakes = new SignaledWakes(wakes);
     var probeResults = new FakeMediaFileContainerInfoRepository();
     probeResults.setDefaultProbe(defaultProbeBuilder().framerate(OptionalDouble.of(24)).build());
     playbackSessions =
@@ -49,7 +48,7 @@ final class NewViewers {
                     .streamSessionServiceBuilder(meters)
                     .mediaFileRepository(mediaFiles)
                     .playbackProbeService(playbackProbeServiceBuilder(probeResults).build())
-                    .variantWakes(this.wakes)
+                    .variantWakes(new SignaledWakes(wakes, begunWaits))
                     .build())
             .build();
   }
@@ -82,7 +81,7 @@ final class NewViewers {
   /** A start that waits for a worker's answer when this returns. */
   BoundedTask<Outcome<PlaybackSessionSnapshot, StartPlaybackSessionRejection>> waitingStart() {
     var start = start();
-    wakes.awaitBegunWait();
+    begunWaits.awaitNext();
     return start;
   }
 

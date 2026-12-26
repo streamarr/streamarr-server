@@ -71,6 +71,7 @@ final class FakeWorkerPlayback {
   private final RemoteTranscodeExecutor transcodeExecutor =
       new RemoteTranscodeExecutor(listener.sessions(), SOURCE_NAMESPACE_ID, Path.of("/media"));
   private final StreamingProperties properties;
+  private final BegunWaits begunWaits = new BegunWaits();
   private final StreamingRigFixture.StreamingRig rig;
 
   FakeWorkerPlayback() {
@@ -88,7 +89,14 @@ final class FakeWorkerPlayback {
             .heldRequests(listener.sessions().heldSegmentRequests())
             .clock(clock)
             .jobAttemptPauserClock(clock)
+            .nanoClock(this::readAsAWaitBegins)
             .build();
+  }
+
+  // A segment request reads this clock once each time it begins to wait.
+  private long readAsAWaitBegins() {
+    begunWaits.add();
+    return System.nanoTime();
   }
 
   // As the server's listeners do.
@@ -226,6 +234,14 @@ final class FakeWorkerPlayback {
   /** Lets every waiting request look at its variant again, as one does when its time is up. */
   void wake(StreamSession session) {
     rig.coordinator().wakeHeldRequests(session.getRegistration());
+  }
+
+  /** Wakes the stream session's only request, and returns once it has looked and waits again. */
+  void lookAgain(StreamSession session, BoundedTask<SegmentDelivery> request) {
+    waiting(request);
+    begunWaits.forgetEarlier();
+    wake(session);
+    begunWaits.awaitNext();
   }
 
   /** As {@link #wake(StreamSession)}, for the stream session that the worker was asked to run. */
