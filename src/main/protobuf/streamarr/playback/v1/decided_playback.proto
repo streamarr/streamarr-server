@@ -1,0 +1,16 @@
+syntax = "proto3";
+
+package streamarr.playback.v1;
+
+import "streamarr/playback/v1/playback_decision.proto";
+import "streamarr/playback/v1/playback_session.proto";
+
+option java_multiple_files = false;
+option java_outer_classname = "DecidedPlaybackProto";
+option java_package = "com.streamarr.playback.v1";
+message DecidedPlayback {
+  VideoQuality requested_choice = 1;
+  VideoQuality playback_choice = 2;
+  PlaybackFormatChange format_change = 3;
+  repeated PlaybackDecision decisions = 4;
+}

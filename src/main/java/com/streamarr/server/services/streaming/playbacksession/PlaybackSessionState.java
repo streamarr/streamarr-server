@@ -48,6 +48,8 @@ record PlaybackSessionState(
     @NonNull ChosenMedia chosenMedia,
     @NonNull SourceOffer offer,
     @NonNull FormatAttemptDecisions decisions,
+    // What each started format attempt played, by its stream session, for a playback report.
+    @NonNull Map<UUID, PlayingChoice> playedChoices,
     @NonNull OpenTrackSwitches trackSwitches,
     // A retired format attempt can still take a timeline report until its stream session ends.
     @NonNull List<StreamSessionFacts> readyAttempts,
@@ -68,6 +70,7 @@ record PlaybackSessionState(
   }
 
   PlaybackSessionState {
+    playedChoices = Map.copyOf(playedChoices);
     readyAttempts = List.copyOf(readyAttempts);
     streamSessions = Set.copyOf(streamSessions);
     retired = Map.copyOf(retired);
@@ -135,7 +138,8 @@ record PlaybackSessionState(
         .offer(
             SourceOffer.of(List.of(VideoQuality.ORIGINAL, VideoQuality.AUTO), playing.mediaProbe()))
         .build()
-        .withReadyAttempt(playing, Optional.empty());
+        .withReadyAttempt(playing, Optional.empty())
+        .rememberingWhatPlays();
   }
 
   // What no event changed yet. The factories add what the playback session starts on.
@@ -146,6 +150,7 @@ record PlaybackSessionState(
         .formatRecovery(FormatRecovery.beforeAnyFailure(recoveryPolicy))
         .offer(SourceOffer.unknown())
         .decisions(FormatAttemptDecisions.ofTheFirstFormatAttempt())
+        .playedChoices(Map.of())
         .trackSwitches(OpenTrackSwitches.none())
         .readyAttempts(List.of())
         .streamSessions(Set.of(origin.firstStreamSession()))
@@ -524,7 +529,16 @@ record PlaybackSessionState(
       StreamSessionFacts started, CurrentFormatAttempt.Pending start) {
     var adopted = withReadyAttempt(started, start.cause());
     var ready = CurrentFormatAttempt.Ready.playing(started, start.planned());
-    return adopted.replacingCurrentWith(adopted.namedByItsRange(ready, start));
+    return adopted
+        .replacingCurrentWith(adopted.namedByItsRange(ready, start))
+        .rememberingWhatPlays();
+  }
+
+  // A viewer can share a report about it after another format attempt took its place (ADR 0088).
+  private PlaybackSessionState rememberingWhatPlays() {
+    var played = new HashMap<>(playedChoices);
+    played.put(current.registration().streamSessionId(), current.choice());
+    return withPlayedChoices(played);
   }
 
   // A switch remembers the delivery that its stream session actually started, for a return to the
@@ -988,6 +1002,21 @@ record PlaybackSessionState(
         .decisions(decisions.inOrder())
         .trackSwitchFailure(trackSwitches.trackSwitchFailure(current))
         .build();
+  }
+
+  /**
+   * What the server decided, for a report about the format attempt that plays or played {@code
+   * streamSessionId}. Empty when no format attempt started that stream session.
+   */
+  Optional<DecidedPlayback> decidedPlaybackOf(@NonNull UUID streamSessionId) {
+    return Optional.ofNullable(playedChoices.get(streamSessionId))
+        .map(played ->
+            DecidedPlayback.builder()
+                .requestedChoice(origin.requestedChoice())
+                .playbackChoice(played.playbackChoice())
+                .formatChange(played.formatChange())
+                .decisions(decisions.inOrder())
+                .build());
   }
 
   /** The audio track that the viewer chose while a format attempt is ready to play it. */

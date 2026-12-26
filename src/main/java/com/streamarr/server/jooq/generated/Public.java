@@ -46,6 +46,7 @@ import com.streamarr.server.jooq.generated.tables.MoviePerson;
 import com.streamarr.server.jooq.generated.tables.Notification;
 import com.streamarr.server.jooq.generated.tables.PasswordResetCode;
 import com.streamarr.server.jooq.generated.tables.Person;
+import com.streamarr.server.jooq.generated.tables.PlaybackReport;
 import com.streamarr.server.jooq.generated.tables.Profile;
 import com.streamarr.server.jooq.generated.tables.ProfileHouseholdShare;
 import com.streamarr.server.jooq.generated.tables.ProfileManager;
@@ -161,6 +162,7 @@ public class Public extends SchemaImpl {
             Notification.NOTIFICATION,
             PasswordResetCode.PASSWORD_RESET_CODE,
             Person.PERSON,
+            PlaybackReport.PLAYBACK_REPORT,
             Profile.PROFILE,
             ProfileHouseholdShare.PROFILE_HOUSEHOLD_SHARE,
             ProfileManager.PROFILE_MANAGER,

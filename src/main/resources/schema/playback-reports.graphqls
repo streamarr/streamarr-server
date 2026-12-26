@@ -1,0 +1,147 @@
+# Shared playback reports (ADR 0088). A viewer shares a report about their own playback session from the
+# playback-data panel. Only a ServerAdmin reads reports. The server deletes a report 30 days after it was
+# shared, and together with the Profile that shared it.
+
+"The dynamic range that a player or display reports for what it shows."
+enum PlayerHdrMode {
+    SDR
+    "High dynamic range in a format that the player or display does not name."
+    HDR
+    HDR10
+    HDR10_PLUS
+    HLG
+    DOLBY_VISION
+}
+
+input SharePlaybackReportInput {
+    """
+    A playback session of the selected Profile. Another viewer's playback session reads as closed. The request
+    sends the ID as its ps query parameter too, as every playback GraphQL request over HTTP does.
+    """
+    playbackSessionId: ID!
+    """
+    The stream session of the format attempt that the playback-data panel showed when the viewer pressed Share.
+    A stream session that is not one of the playback session's started format attempts reads as closed.
+    """
+    streamSessionId: ID!
+    """
+    A new UUID that the client makes for each press of Share and sends again when it resends after a lost answer.
+    A playback session keeps one report for each submission ID, so a resend returns the stored report. A resend
+    after the playback session closed reads as closed, as any report does.
+    """
+    submissionId: ID!
+    "At most 280 characters. A blank note counts as none."
+    note: String
+    "The figures that the playback-data panel showed when the viewer pressed Share."
+    player: PlayerFiguresInput!
+}
+
+"""
+The figures that the playback-data panel showed. Leave out a figure that the player did not know. Text holds at
+most 64 characters. A count is zero or more, and a size, a channel count, a refresh rate and a pixel ratio are
+above zero.
+"""
+input PlayerFiguresInput {
+    qualityStep: PlayerQualityStepInput
+    "In bits per second."
+    observedBitrate: Float
+    bufferSeconds: Float
+    droppedFrames: Int
+    stalls: Int
+    resolution: PictureSizeInput
+    videoCodec: String
+    hdrMode: PlayerHdrMode
+    audio: PlayerAudioInput
+    "The TV's display mode. A TV client sends it."
+    display: PlayerDisplayInput
+    "The TV's audio output. A TV client sends it."
+    audioOutput: PlayerAudioOutputInput
+    "The browser's screen. A web client sends it."
+    screen: PlayerScreenInput
+    "The browser. A web client sends it."
+    browser: PlayerBrowserInput
+}
+
+"Step number of count, from 1. bitrate is in bits per second. Leave out height when the player does not know it."
+input PlayerQualityStepInput {
+    number: Int!
+    count: Int!
+    height: Int
+    bitrate: Int!
+}
+
+input PictureSizeInput {
+    width: Int!
+    height: Int!
+}
+
+"Leave out channels, channelLayout or dolbyAtmos when the player does not know it."
+input PlayerAudioInput {
+    codec: String!
+    channels: Int
+    channelLayout: PlayerChannelLayoutInput
+    dolbyAtmos: Boolean
+}
+
+"""
+Each number is zero or more, and one of them is above zero. When the client sends the channel count too, the
+three numbers add up to it.
+"""
+input PlayerChannelLayoutInput {
+    floorChannels: Int!
+    lowFrequencyChannels: Int!
+    heightChannels: Int!
+}
+
+"""
+Leave out a figure that the TV did not report, as while it switches modes. Send width and height together. A TV
+that shows HDR without naming its format sends hdrMode HDR.
+"""
+input PlayerDisplayInput {
+    width: Int
+    height: Int
+    hdrMode: PlayerHdrMode
+    "In hertz."
+    refreshRate: Float
+    dynamicRangeMatched: Boolean
+    frameRateMatched: Boolean
+    matchContentEnabled: Boolean
+}
+
+"Leave out channels when the TV did not report it."
+input PlayerAudioOutputInput {
+    route: String!
+    channels: Int
+}
+
+input PlayerScreenInput {
+    width: Int!
+    height: Int!
+    pixelRatio: Float!
+    hdr: Boolean!
+}
+
+input PlayerBrowserInput {
+    name: String!
+    version: String!
+}
+
+type SharePlaybackReportPayload {
+    playbackReportId: ID
+    userErrors: [SharePlaybackReportError!]!
+}
+
+union SharePlaybackReportError = InvalidIdError | PlaybackSessionClosedError | PlaybackReportNoteTooLongError | PlayerFigureInvalidError
+
+"The note holds more characters than maximumLength."
+type PlaybackReportNoteTooLongError implements InputMutationError & MutationError {
+    message: String!
+    inputPath: [String!]!
+    maximumLength: Int!
+}
+
+"A player figure is out of range. inputPath names the figure."
+type PlayerFigureInvalidError implements InputMutationError & MutationError {
+    message: String!
+    inputPath: [String!]!
+}

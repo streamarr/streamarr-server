@@ -1,0 +1,94 @@
+package com.streamarr.server.repositories.playbackreport;
+
+import static com.streamarr.server.jooq.generated.tables.MediaFile.MEDIA_FILE;
+import static com.streamarr.server.jooq.generated.tables.PlaybackReport.PLAYBACK_REPORT;
+import static com.streamarr.server.jooq.generated.tables.Profile.PROFILE;
+
+import com.streamarr.server.domain.playbackreport.DecidedPlaybackMessage;
+import com.streamarr.server.domain.playbackreport.NewPlaybackReport;
+import com.streamarr.server.domain.playbackreport.PlaybackReportSubmission;
+import com.streamarr.server.domain.playbackreport.StoredPlaybackReport;
+import java.time.OffsetDateTime;
+import java.time.ZoneOffset;
+import java.util.Optional;
+import java.util.UUID;
+import lombok.RequiredArgsConstructor;
+import org.jooq.DSLContext;
+import org.jooq.Field;
+import org.jooq.Record;
+import org.jooq.SelectOnConditionStep;
+import org.springframework.stereotype.Repository;
+
+@Repository
+@RequiredArgsConstructor
+public class JooqPlaybackReportRepository implements PlaybackReportRepository {
+
+  // Null once the media file is removed.
+  private static final Field<UUID> STORED_MEDIA_FILE_ID = MEDIA_FILE.ID.as("stored_media_file_id");
+
+  private final DSLContext dsl;
+
+  @Override
+  public UUID save(NewPlaybackReport report) {
+    var row = dsl.newRecord(PLAYBACK_REPORT);
+    row.setSharedAt(report.sharedAt().atOffset(ZoneOffset.UTC));
+    row.setProfileId(report.profileId());
+    row.setPlaybackSessionId(report.playbackSessionId());
+    row.setStreamSessionId(report.streamSessionId());
+    row.setSubmissionId(report.submissionId());
+    row.setMediaFileId(report.mediaFileId());
+    row.setNote(report.note().orElse(null));
+    row.setDecidedPlayback(report.decidedPlayback().encoded());
+    row.setCapabilityDeclaration(
+        report.capabilityDeclaration().map(CapabilityDeclarationJson::write).orElse(null));
+    PlaybackReportColumns.write(row, report.player());
+    return dsl.insertInto(PLAYBACK_REPORT)
+        .set(row)
+        .returning(PLAYBACK_REPORT.ID)
+        .fetchSingle(PLAYBACK_REPORT.ID);
+  }
+
+  @Override
+  public Optional<UUID> findIdOfSubmission(PlaybackReportSubmission submission) {
+    return dsl.select(PLAYBACK_REPORT.ID)
+        .from(PLAYBACK_REPORT)
+        .where(PLAYBACK_REPORT.PROFILE_ID.eq(submission.profileId()))
+        .and(PLAYBACK_REPORT.PLAYBACK_SESSION_ID.eq(submission.playbackSessionId()))
+        .and(PLAYBACK_REPORT.SUBMISSION_ID.eq(submission.submissionId()))
+        .fetchOptional(PLAYBACK_REPORT.ID);
+  }
+
+  @Override
+  public Optional<StoredPlaybackReport> findById(UUID id) {
+    return selectReports().where(PLAYBACK_REPORT.ID.eq(id)).fetchOptional(this::reportOf);
+  }
+
+  private SelectOnConditionStep<Record> selectReports() {
+    return dsl.select(PLAYBACK_REPORT.asterisk(), PROFILE.NAME, STORED_MEDIA_FILE_ID)
+        .from(PLAYBACK_REPORT)
+        .join(PROFILE)
+        .on(PROFILE.ID.eq(PLAYBACK_REPORT.PROFILE_ID))
+        .leftJoin(MEDIA_FILE)
+        .on(MEDIA_FILE.ID.eq(PLAYBACK_REPORT.MEDIA_FILE_ID));
+  }
+
+  private StoredPlaybackReport reportOf(Record fetched) {
+    var row = fetched.into(PLAYBACK_REPORT);
+    return StoredPlaybackReport.builder()
+        .id(row.getId())
+        .sharedAt(row.getSharedAt().toInstant())
+        .readAt(Optional.ofNullable(row.getReadAt()).map(OffsetDateTime::toInstant))
+        .profileId(row.getProfileId())
+        .profileName(fetched.get(PROFILE.NAME))
+        .playbackSessionId(row.getPlaybackSessionId())
+        .streamSessionId(row.getStreamSessionId())
+        .mediaFileId(Optional.ofNullable(fetched.get(STORED_MEDIA_FILE_ID)))
+        .note(Optional.ofNullable(row.getNote()))
+        .decidedPlayback(new DecidedPlaybackMessage(row.getDecidedPlayback()))
+        .player(PlaybackReportColumns.read(row))
+        .capabilityDeclaration(
+            Optional.ofNullable(row.getCapabilityDeclaration())
+                .map(CapabilityDeclarationJson::read))
+        .build();
+  }
+}

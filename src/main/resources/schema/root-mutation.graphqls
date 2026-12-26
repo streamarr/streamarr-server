@@ -85,6 +85,14 @@ type Mutation {
     """
     switchPlaybackSubtitleTrack(input: SwitchPlaybackSubtitleTrackInput!): SwitchPlaybackSubtitleTrackPayload
     destroyPlaybackSession(input: DestroyPlaybackSessionInput!): DestroyPlaybackSessionPayload
+    """
+    Shares a report about the selected Profile's own playback session with the ServerAdmins: the figures and the
+    note that the client sends, with the server's decisions and the playback session's capability declaration. A
+    caller that may not play, or whose right to play the server cannot decide, gets the same answer as for every
+    other operation on a playback session. The server deletes the report 30 days later, and together with the
+    Profile.
+    """
+    sharePlaybackReport(input: SharePlaybackReportInput!): SharePlaybackReportPayload
     reportStreamSessionTimeline(sessionId: ID!, positionSeconds: Int!, state: PlaybackState!): Boolean!
     "Marks an item watched for the selected Profile. A season or a series marks only its episodes with files."
     markWatched(input: MarkWatchedInput!): MarkWatchedPayload
