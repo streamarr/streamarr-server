@@ -502,34 +502,6 @@ class SessionReaperTest {
     assertThat(directPlay.waitsForItsPlayer()).isFalse();
   }
 
-  private StreamSession idleDirectPlay() {
-    var directPlay = StreamSessionFixture.directPlaySessionBuilder().build();
-    directPlay.setLastAccessedAt(clock.instant().minusSeconds(120));
-    return directPlay;
-  }
-
-  private ProducerLifecycleService lifecycleOver(
-      FakeRuntimeStreamSessionRegistry registry,
-      MutexFactory<StreamSessionRegistration> sessionMutex) {
-    return StreamingRigFixture.streamingRigBuilder()
-        .transcodeExecutor(executor)
-        .segmentStore(segments)
-        .properties(properties)
-        .runtimeRegistry(registry)
-        .sessionMutex(sessionMutex)
-        .build()
-        .lifecycle();
-  }
-
-  private static void reportThatItPlays(
-      SessionProgressService timelineReports, StreamSession session) {
-    timelineReports.reportStreamSessionTimeline(
-        identityFor(session.getAuthority()),
-        session.getStreamSessionId(),
-        30,
-        PlaybackState.PLAYING);
-  }
-
   @Test
   @DisplayName("Should keep a failed variant failed when its stream session gets no request")
   void shouldKeepAFailedVariantFailedWhenItsStreamSessionGetsNoRequest() {
@@ -787,6 +759,34 @@ class SessionReaperTest {
         .meterRegistry(meters)
         .containedFailures(new ContainedFailureMetrics(meters))
         .clock(clock);
+  }
+
+  private StreamSession idleDirectPlay() {
+    var directPlay = StreamSessionFixture.directPlaySessionBuilder().build();
+    directPlay.setLastAccessedAt(clock.instant().minusSeconds(120));
+    return directPlay;
+  }
+
+  private ProducerLifecycleService lifecycleOver(
+      FakeRuntimeStreamSessionRegistry registry,
+      MutexFactory<StreamSessionRegistration> sessionMutex) {
+    return StreamingRigFixture.streamingRigBuilder()
+        .transcodeExecutor(executor)
+        .segmentStore(segments)
+        .properties(properties)
+        .runtimeRegistry(registry)
+        .sessionMutex(sessionMutex)
+        .build()
+        .lifecycle();
+  }
+
+  private static void reportThatItPlays(
+      SessionProgressService timelineReports, StreamSession session) {
+    timelineReports.reportStreamSessionTimeline(
+        identityFor(session.getAuthority()),
+        session.getStreamSessionId(),
+        30,
+        PlaybackState.PLAYING);
   }
 
   private StreamSession buildSession(Instant lastAccessedAt) {
