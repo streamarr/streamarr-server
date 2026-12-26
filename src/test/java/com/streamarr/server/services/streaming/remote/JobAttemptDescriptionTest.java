@@ -93,7 +93,7 @@ class JobAttemptDescriptionTest {
   @DisplayName(
       "Should say that the requested variant runs only once its worker has confirmed the start when"
           + " the player switches")
-  void shouldSayThatTheRequestedVariantRunsOnlyOnceItsWorkerHasConfirmedTheStart()
+  void shouldSayThatTheRequestedVariantRunsOnlyOnceItsWorkerHasConfirmedWhenThePlayerSwitches()
       throws Exception {
     var worker = playback.connectDescribedWorker(1);
     var session = playback.playing480p(worker);
