@@ -441,14 +441,25 @@ public class ProducerLifecycleService {
   /** Asks full workers one after the other to make room for the first start (ADR 0089). */
   RoomForFirstStart lookForRoom(SegmentRequest firstStart) {
     var looked = recoverResolved(firstStart).result();
+    return askVariantOf(
+        firstStart, (lifecycle, variant) -> lifecycle.roomForFirstStart(variant, looked));
+  }
+
+  /**
+   * Whether a worker has confirmed the first start. Asks no worker, unlike {@link #lookForRoom}.
+   */
+  boolean hasFoundRoom(SegmentRequest firstStart) {
+    return askVariantOf(firstStart, VariantLifecycle::hasFoundRoom);
+  }
+
+  private <T> T askVariantOf(
+      SegmentRequest firstStart, BiFunction<VariantLifecycle, VariantMedia, T> question) {
     return withSessionVariants(
         firstStart.registration(),
         lookup ->
             offered(firstStart)
                 .flatMap(variant ->
-                    lookup
-                        .find()
-                        .map(owner -> owner.lifecycle(variant).roomForFirstStart(variant, looked)))
+                    lookup.find().map(owner -> question.apply(owner.lifecycle(variant), variant)))
                 .orElseThrow(() ->
                     new SessionNotFoundException(firstStart.registration().streamSessionId())));
   }

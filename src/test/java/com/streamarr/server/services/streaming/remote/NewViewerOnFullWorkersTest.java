@@ -105,6 +105,55 @@ class NewViewerOnFullWorkersTest {
 
   @Test
   @DisplayName(
+      "Should answer with the capacity error 16 s after the first refusal when the start command"
+          + " takes 10 s to send")
+  void shouldAnswerWithTheCapacityErrorAfterTheLongestWaitWhenTheStartCommandTakesTenSeconds()
+      throws Exception {
+    var worker = playback.connectDescribedWorker(1);
+    playback.watching480p();
+    worker.onCommand(command -> {
+      if (command.getStartVariant().getMayStopLeftVariant()) {
+        playback.clock().advance(Duration.ofSeconds(10));
+      }
+    });
+    var refused = playback.clock().instant();
+    var unanswered =
+        steering(playback.wakes())
+            .waiting((_, _, timeout) -> {
+              playback.clock().advance(timeout);
+              return false;
+            })
+            .build();
+
+    try (var start = new NewViewers(playback, unanswered).start()) {
+      assertThat(rejectionOf(start.await(BOUND))).isInstanceOf(TranscodeCapacityUnavailable.class);
+      assertThat(Duration.between(refused, playback.clock().instant())).isEqualTo(LONGEST_WAIT);
+    }
+  }
+
+  @Test
+  @DisplayName("Should start playback when the worker confirms the start 1 ms before the deadline")
+  void shouldStartPlaybackWhenTheWorkerConfirmsTheStartJustBeforeTheDeadline() throws Exception {
+    var starts = new StartedJobAttempts(playback.connectDescribedWorker(1));
+    playback.watching480p();
+    starts.next();
+    var answeredAtTheLastMoment =
+        steering(playback.wakes())
+            .waiting((_, _, timeout) -> {
+              playback.clock().advance(timeout.minusMillis(1));
+              starts.next().reportStarted();
+              playback.clock().advance(Duration.ofMillis(1));
+              return false;
+            })
+            .build();
+
+    try (var start = new NewViewers(playback, answeredAtTheLastMoment).start()) {
+      accepted(start.await(BOUND));
+    }
+  }
+
+  @Test
+  @DisplayName(
       "Should answer with the capacity error when the only worker fails the job attempt during the"
           + " wait")
   void shouldAnswerWithTheCapacityErrorWhenTheOnlyWorkerFailsTheJobAttemptDuringTheWait()

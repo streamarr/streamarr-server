@@ -689,6 +689,11 @@ abstract sealed class VariantLifecycle permits CopyVariantLifecycle, EncodeVaria
     };
   }
 
+  /** Whether the variant has a job attempt that waits for no worker to make room. */
+  final boolean hasFoundRoom(VariantMedia media) {
+    return media.handle().isPresent() && !isMakingRoom(media);
+  }
+
   private boolean isMakingRoom(VariantMedia media) {
     return media
         .handle()

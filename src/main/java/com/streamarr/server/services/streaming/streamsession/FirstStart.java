@@ -52,22 +52,31 @@ final class FirstStart {
 
   private RoomForFirstStart lookOnce(SegmentRequest firstStart) {
     try (var wake = wakes.nextWake(firstStart.registration(), firstStart.variantLabel())) {
-      var remaining = Duration.between(clock.instant(), deadline.orElseThrow());
-      if (!remaining.isPositive()) {
-        return RoomForFirstStart.NONE;
+      if (!remaining().isPositive()) {
+        // No further worker is asked, but a worker can have confirmed the start since the last
+        // look.
+        return producerLifecycle.hasFoundRoom(firstStart)
+            ? RoomForFirstStart.FOUND
+            : RoomForFirstStart.NONE;
       }
 
       var room = producerLifecycle.lookForRoom(firstStart);
       if (room == RoomForFirstStart.AWAITED) {
-        await(wake, remaining);
+        await(wake);
       }
 
       return room;
     }
   }
 
-  // Each look counts as access, so a long wait looks again before the stream session is idle.
-  private void await(VariantWakes.Wake wake, Duration remaining) {
+  private Duration remaining() {
+    return Duration.between(clock.instant(), deadline.orElseThrow());
+  }
+
+  // Each look counts as access, so a long wait looks again before the stream session is idle. The
+  // look can have sent a start command, which takes time, so the time that is left is read here.
+  private void await(VariantWakes.Wake wake) {
+    var remaining = remaining();
     var untilAccess = producerLifecycle.timeBetweenAccesses();
     try {
       wake.await(remaining.compareTo(untilAccess) < 0 ? remaining : untilAccess);
