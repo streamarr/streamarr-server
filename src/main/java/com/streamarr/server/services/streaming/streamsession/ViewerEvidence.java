@@ -34,9 +34,13 @@ final class ViewerEvidence {
 
   private record Requested(Duration end, long newestArrival) {}
 
+  // A player that changes its audio track fetches earlier audio again, so only video shows that the
+  // viewer has sought back.
   void requested(SegmentRequest request, Duration end, Instant now) {
     var furthest = furthestRequested.get(request.audioRenditionStreamIndex());
-    if (furthest != null && furthest.end().minus(end).compareTo(BEHIND_LIMIT) > 0) {
+    if (furthest != null
+        && !request.isAudioRendition()
+        && furthest.end().minus(end).compareTo(BEHIND_LIMIT) > 0) {
       moveBack(request, end, now);
       return;
     }

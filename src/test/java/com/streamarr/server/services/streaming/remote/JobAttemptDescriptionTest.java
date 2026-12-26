@@ -371,6 +371,55 @@ class JobAttemptDescriptionTest {
   }
 
   @Test
+  @DisplayName(
+      "Should keep the position of the furthest audio when the player requests earlier audio again")
+  void shouldKeepThePositionOfTheFurthestAudioWhenThePlayerRequestsEarlierAudioAgain()
+      throws Exception {
+    var worker = playback.connectDescribedWorker(1);
+    var session = playback.playing480p(worker);
+    var job = startedJobs(worker).getLast();
+    storeThrough(worker, job, 9);
+
+    try (var _ = playback.requestingAudio(session, 1, "segment8.m4s");
+        var _ = playback.requestingAudio(session, 1, "segment3.m4s")) {
+      assertThat(positionsOf(worker, job)).endsWith("advancing 54s");
+    }
+  }
+
+  @Test
+  @DisplayName("Should keep the reported position when the player requests earlier audio again")
+  void shouldKeepTheReportedPositionWhenThePlayerRequestsEarlierAudioAgain() throws Exception {
+    var worker = playback.connectDescribedWorker(1);
+    var session = playback.playing480p(worker);
+    var job = startedJobs(worker).getLast();
+    storeThrough(worker, job, 9);
+
+    try (var _ = playback.requestingAudio(session, 1, "segment8.m4s")) {
+      playback.report(session, 70, PlaybackState.PAUSED);
+      playback.clock().advance(Duration.ofSeconds(1));
+
+      try (var _ = playback.requestingAudio(session, 1, "segment3.m4s")) {
+        assertThat(positionsOf(worker, job)).endsWith("standing 70s");
+      }
+    }
+  }
+
+  @Test
+  @DisplayName(
+      "Should give the position of the seek when an audio request moves the job attempt back")
+  void shouldGiveThePositionOfTheSeekWhenAnAudioRequestMovesTheJobAttemptBack() throws Exception {
+    var worker = playback.connectDescribedWorker(1);
+    var session = playback.playing480p(worker);
+
+    try (var _ = playback.requestingAudio(session, 1, "segment100.m4s");
+        var _ = playback.requestingAudio(session, 1, "segment50.m4s")) {
+      assertThat(startedJobs(worker)).hasSize(3);
+      assertThat(positionsOf(worker, startedJobs(worker).getLast()))
+          .containsExactly("advancing 306s");
+    }
+  }
+
+  @Test
   @DisplayName("Should give a standing position when the viewer pauses and an advancing one after")
   void shouldGiveAStandingPositionWhenTheViewerPausesAndAnAdvancingOneAfter() throws Exception {
     var worker = playback.connectDescribedWorker(1);
