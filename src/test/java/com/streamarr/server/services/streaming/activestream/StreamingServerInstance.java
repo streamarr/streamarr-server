@@ -9,6 +9,7 @@ import static com.streamarr.server.fixtures.ProbeFixture.directPlayableProbeBuil
 import static com.streamarr.server.fixtures.SegmentRequestFixture.earliestArrivingSegmentRequestBuilder;
 import static com.streamarr.server.fixtures.SessionProgressServiceFixture.timelineReportsFor;
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultProbeBuilder;
+import static com.streamarr.server.fixtures.StreamSessionFixture.directPlaySessionBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.identityFor;
 import static com.streamarr.server.fixtures.StreamSessionFixture.playbackRequest;
 import static com.streamarr.server.fixtures.StreamSessionServiceFixture.streamSessionServiceBuilder;
@@ -22,6 +23,7 @@ import com.streamarr.server.domain.streaming.ExecutionTargetId;
 import com.streamarr.server.domain.streaming.PlaybackState;
 import com.streamarr.server.domain.streaming.StreamDelivery;
 import com.streamarr.server.domain.streaming.StreamSession;
+import com.streamarr.server.domain.streaming.StreamSessionRegistration;
 import com.streamarr.server.domain.streaming.StreamingOptions;
 import com.streamarr.server.domain.streaming.TranscodeStatus;
 import com.streamarr.server.domain.streaming.UploadBudgetUse;
@@ -52,6 +54,7 @@ import com.streamarr.server.services.streaming.events.StreamSessionSuspensionCha
 import com.streamarr.server.services.streaming.playbacksession.PlaybackFormatAttempt;
 import com.streamarr.server.services.streaming.playbacksession.PlaybackSessionService;
 import com.streamarr.server.services.streaming.playbacksession.SessionReaper;
+import com.streamarr.server.services.streaming.playbacksession.StartPlaybackSessionAgainCommand;
 import com.streamarr.server.services.streaming.playbacksession.StartPlaybackSessionCommand.StartPlaybackSessionCommandBuilder;
 import com.streamarr.server.services.streaming.playbacksession.UploadBudgetUseAnnouncer;
 import com.streamarr.server.services.streaming.playlist.HlsPlaylistService;
@@ -238,6 +241,28 @@ final class StreamingServerInstance {
                 .capabilityDeclaration(directPlayDeclarationBuilder().build()),
             source);
     assertThat(session.getDelivery()).isEqualTo(StreamDelivery.DIRECT_PLAY);
+    return session;
+  }
+
+  /** The gateway moved the direct play here, so a stream request starts it again (ADR 0119). */
+  StreamSession startAgain(StreamSession leftElsewhere) {
+    var session =
+        directPlaySessionBuilder()
+            .registration(StreamSessionRegistration.forStartOf(leftElsewhere.getStreamSessionId()))
+            .playbackSessionId(leftElsewhere.getPlaybackSessionId())
+            .mediaFileId(leftElsewhere.getMediaFileId())
+            .authority(leftElsewhere.getAuthority())
+            .sourcePath(leftElsewhere.getSourcePath())
+            .sourceContainer(leftElsewhere.getSourceContainer().orElseThrow())
+            .mediaProbe(leftElsewhere.getMediaProbe())
+            .networkRoute(leftElsewhere.getNetworkRoute())
+            .build();
+    playback.startAgain(
+        StartPlaybackSessionAgainCommand.builder()
+            .playbackSessionId(session.getPlaybackSessionId())
+            .identity(identityFor(session.getAuthority()))
+            .streamSession(session)
+            .build());
     return session;
   }
 
