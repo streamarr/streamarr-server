@@ -35,14 +35,14 @@ class AccountInvitationShareHouseholdRepositoryIT extends AbstractIntegrationTes
     var invitation =
         invitationRepository.saveAndFlush(
             AccountInvitationFixture.pendingInvitationBuilder()
-                .recipientEmail("share request-constraint@example.com")
+                .recipientEmail("share-household-constraint@example.com")
                 .householdId(household.getId())
                 .householdName(household.getName())
                 .householdRole(HouseholdRole.MEMBER)
                 .profileName("Joe")
                 .profileKind(ProfileKind.ADULT)
                 .expiresAt(Instant.now().plusSeconds(3600))
-                .publicId("share request-constraint")
+                .publicId("share-household-constraint")
                 .build());
     shareHouseholdRepository.saveAndFlush(shareHousehold(invitation, household));
     var duplicate = shareHousehold(invitation, household);

@@ -7,7 +7,10 @@ enum ProfileShareStatus {
     ACTIVE
     "Declined by the target Household."
     DECLINED
-    "The Account that sent the share request, the Account whose own Personal Profile it would share, or a ServerAdmin canceled it, or a newer share request replaced it."
+    """
+    The Account that sent the share request, the Account whose own unrestricted Personal Profile it
+    would share, or a ServerAdmin canceled it, or a newer share request replaced it.
+    """
     CANCELED
     "Timed out before a decision."
     EXPIRED

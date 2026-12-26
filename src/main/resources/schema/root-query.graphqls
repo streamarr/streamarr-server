@@ -55,8 +55,9 @@ type Query {
     every Profile available there, both those that belong there and the visiting Profiles shared in,
     and also the Profiles they manage that belong there but are not available there. Any other
     Account gets the Profiles it manages that belong there; an Account whose own Personal Profile is
-    supervised manages none, so its list is empty. A visiting Profile's row never says where it
-    comes from. A device-bound session and a disabled Account get an empty list.
+    supervised manages none, so its list is empty. A visiting Profile's row says where it comes from
+    only to the Profile's managers and to ServerAdmins. A device-bound session and a disabled
+    Account get an empty list.
     """
     householdProfiles(
         householdId: ID!

@@ -8,8 +8,8 @@ import lombok.Builder;
 import lombok.NonNull;
 
 /**
- * A write changed one share, or is about to delete it ({@code removal}). {@code liveBefore} says
- * the share was pending or active until then. {@code changedAt} is the instant the write records on
+ * A write changed one share, or is about to delete it ({@code removal}). {@code liveBefore}: it was
+ * pending or active until then, or is new. {@code changedAt} is the instant the write records on
  * the share and checks the share request's expiry against; a move or deletion has none.
  */
 @Builder
@@ -30,7 +30,10 @@ public record ProfileShareChangedEvent(
     this(share, liveBefore, removal, new ShareAction.Other(), Optional.empty());
   }
 
-  /** Whether this change ended the share: it was pending or active until this change. */
+  /**
+   * Whether the share was pending or active until this change and is over now. The deletion of a
+   * live share is a {@code removal} instead.
+   */
   public boolean stoppedBeingLive() {
     return liveBefore && !share.status().isLive();
   }

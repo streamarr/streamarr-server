@@ -117,8 +117,9 @@ class ShareRequestDemotionRaceIT extends AbstractIntegrationTest {
    * waits behind the changed row, so it reads the role the demotion commits.
    */
   @Test
-  @DisplayName("Should leave no waiting request when the demotion commits first")
-  void shouldLeaveNoWaitingRequestWhenTheDemotionCommitsFirst() throws Exception {
+  @DisplayName(
+      "Should leave the demoted Account no waiting request when the demotion commits first")
+  void shouldLeaveTheDemotedAccountNoWaitingRequestWhenTheDemotionCommitsFirst() throws Exception {
     var kai = steps.profileManagedBy("Kai", sam, sam);
     authTestSupport.shareCodeFor(riversideAdmin);
     var codesOfTheDemoted =
@@ -155,8 +156,11 @@ class ShareRequestDemotionRaceIT extends AbstractIntegrationTest {
    * commits; the demotion's dismissal then finds the new Notification request.
    */
   @Test
-  @DisplayName("Should leave no waiting Notification request when the share request commits first")
-  void shouldLeaveNoWaitingNotificationRequestWhenTheShareRequestCommitsFirst() throws Exception {
+  @DisplayName(
+      "Should leave the demoted Account no waiting Notification request when the share request"
+          + " commits first")
+  void shouldLeaveTheDemotedAccountNoWaitingNotificationRequestWhenTheShareRequestCommitsFirst()
+      throws Exception {
     var kai = steps.profileManagedBy("Kai", sam, sam);
     var rowOfTheDemoted =
         RowLockTarget.builder()
@@ -190,9 +194,9 @@ class ShareRequestDemotionRaceIT extends AbstractIntegrationTest {
    */
   @Test
   @DisplayName(
-      "Should leave no waiting Notification request when the share request spent the demoted"
-          + " Account's own code")
-  void shouldLeaveNoWaitingNotificationRequestWhenTheShareRequestSpentTheDemotedAccountsOwnCode()
+      "Should leave the demoted Account no waiting Notification request when the share request spent"
+          + " its own code")
+  void shouldLeaveTheDemotedAccountNoWaitingNotificationRequestWhenTheShareRequestSpentItsOwnCode()
       throws Exception {
     var kai = steps.profileManagedBy("Kai", sam, sam);
     var code = authTestSupport.shareCodeFor(riversideAdmin);

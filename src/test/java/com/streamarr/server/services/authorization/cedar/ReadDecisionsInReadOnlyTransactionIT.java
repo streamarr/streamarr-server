@@ -96,7 +96,7 @@ class ReadDecisionsInReadOnlyTransactionIT extends AbstractIntegrationTest {
       case VIEW_RECEIVED_MANAGER_INVITATIONS -> new Intent.ViewReceivedManagerInvitations();
       case VIEW_RECEIVED_MANAGER_INVITATION ->
           new Intent.ViewReceivedManagerInvitation(invitationToTheServerAdmin());
-      case VIEW_PROFILE_SHARE_HOUSEHOLDS -> new Intent.ViewProfileShares(profileId);
+      case VIEW_PROFILE_SHARES -> new Intent.ViewProfileShares(profileId);
       case VIEW_HOUSEHOLD_SHARE_HISTORY -> new Intent.ViewHouseholdShareHistory(householdId);
       case VIEW_PROFILE_SHARE_CHANGES -> new Intent.ViewProfileShareChanges();
       case VIEW_ACCOUNT_INVITATIONS -> new Intent.ViewAccountInvitations();

@@ -393,7 +393,7 @@ public class ProfileHouseholdShareRepositoryCustomImpl
   }
 
   @Override
-  public List<ChangedShare> convertMembershipShareToVisitingProfileShare(
+  public List<ChangedShare> convertMembershipShareToOrdinaryShare(
       UUID profileId, UUID householdId) {
     return changed(
         dsl.update(PROFILE_HOUSEHOLD_SHARE)

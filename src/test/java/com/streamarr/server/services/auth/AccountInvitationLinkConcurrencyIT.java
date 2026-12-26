@@ -234,8 +234,8 @@ class AccountInvitationLinkConcurrencyIT extends AbstractIntegrationTest {
 
   @Test
   @DisplayName(
-      "Should keep an earlier share request invalid when the Profile is shared there again")
-  void shouldKeepEarlierShareRequestInvalidWhenProfileIsSharedThereAgain() {
+      "Should not ask a Household again when its share ended and the Profile was shared there again")
+  void shouldNotAskHouseholdAgainWhenItsShareEndedAndProfileWasSharedThereAgain() {
     targetAdmin = authTestSupport.createIdentity();
     var orphan = orphanAtHome();
     var targetHouseholdId = targetAdmin.household().getId();
@@ -672,7 +672,7 @@ class AccountInvitationLinkConcurrencyIT extends AbstractIntegrationTest {
           profileRepository.saveAndFlush(
               ProfileFixture.defaultProfileBuilder()
                   .householdId(sourceAdmin.household().getId())
-                  .name("Expired Share request")
+                  .name("Expired Share Request")
                   .build());
       managerRepository.saveAndFlush(
           ProfileManager.builder()
@@ -870,7 +870,7 @@ class AccountInvitationLinkConcurrencyIT extends AbstractIntegrationTest {
           AS $$
           BEGIN
               PERFORM pg_advisory_xact_lock(
-                  hashtextextended('test-link-share-share request-insert', 0));
+                  hashtextextended('test-link-share-request-insert', 0));
               RETURN NEW;
           END;
           $$
@@ -895,7 +895,7 @@ class AccountInvitationLinkConcurrencyIT extends AbstractIntegrationTest {
           .executeQuery(
               """
               SELECT pg_advisory_xact_lock(
-                  hashtextextended('test-link-share-share request-insert', 0))
+                  hashtextextended('test-link-share-request-insert', 0))
               """)
           .close();
     } catch (Exception failure) {

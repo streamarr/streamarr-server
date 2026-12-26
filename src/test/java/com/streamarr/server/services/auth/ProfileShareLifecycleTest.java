@@ -182,7 +182,7 @@ class ProfileShareLifecycleTest {
         singleShareWrites(),
         Stream.of(
             write(
-                "share request",
+                "send",
                 ProfileShareStatus.PENDING,
                 (lifecycle, share) -> {
                   var shareRequest =
@@ -297,7 +297,7 @@ class ProfileShareLifecycleTest {
   void shouldAnnounceTheShareWhenItStopsBeingRequiredByAccountMembership() {
     var membership = shares.share(UUID.randomUUID(), UUID.randomUUID(), true);
 
-    lifecycle.convertMembershipShareToVisitingProfileShare(
+    lifecycle.convertMembershipShareToOrdinaryShare(
         membership.getProfileId(), membership.getHouseholdId());
 
     assertThat(announced()).containsExactly(ChangedShare.of(membership));

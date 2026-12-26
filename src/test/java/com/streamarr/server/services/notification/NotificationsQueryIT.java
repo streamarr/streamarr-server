@@ -700,8 +700,8 @@ class NotificationsQueryIT extends AbstractIntegrationTest {
   void shouldKeepTheResolvedRequestsAndNewsWhenAHouseholdAdminIsDemoted() throws Exception {
     var ended = steps.accept(riverside, steps.requestShare(sam, sam.profile(), riverside));
     sharing.endProfileShare(authTestSupport.identityOf(sam), ended.getId());
-    var rejected = steps.requestShare(sam, steps.profileManagedBy("Ollie", sam, sam), riverside);
-    sharing.declineProfileShare(authTestSupport.identityOf(riverside), rejected.getId());
+    var declined = steps.requestShare(sam, steps.profileManagedBy("Ollie", sam, sam), riverside);
+    sharing.declineProfileShare(authTestSupport.identityOf(riverside), declined.getId());
     steps.requestShare(sam, steps.profileManagedBy("Kai", sam, sam), riverside);
 
     demote(riversideAdmin);
@@ -725,7 +725,7 @@ class NotificationsQueryIT extends AbstractIntegrationTest {
             jsonPath(
                 "$.data.notifications.edges[*].node.shareId",
                 contains(
-                    rejected.getId().toString(),
+                    declined.getId().toString(),
                     ended.getId().toString(),
                     ended.getId().toString())));
   }

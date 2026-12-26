@@ -257,39 +257,38 @@ type Mutation {
     requestProfileShare(input: RequestProfileShareInput!): RequestProfileSharePayload
     """
     Accepts a pending share request, which makes the Profile available in the target Household. A
-    HouseholdAdmin of the target Household, or a ServerAdmin. A caller who may read the Profile's or
-    the target Household's administration but may not accept gets FORBIDDEN; everyone else, a
-    device-bound session included, gets ShareNotFoundError.
+    HouseholdAdmin of the target Household, or a ServerAdmin. A caller who may read the share but
+    may not accept it gets FORBIDDEN; everyone else, a device-bound session included, gets
+    ShareNotFoundError.
     """
     acceptProfileShare(input: AcceptProfileShareInput!): AcceptProfileSharePayload
     """
     Declines a pending share request. A HouseholdAdmin of the target Household, or a ServerAdmin. A
-    caller who may read the Profile's or the target Household's administration but may not decline
-    it gets FORBIDDEN; everyone else, a device-bound session included, gets ShareNotFoundError.
+    caller who may read the share but may not decline it gets FORBIDDEN; everyone else, a
+    device-bound session included, gets ShareNotFoundError.
     """
     declineProfileShare(input: DeclineProfileShareInput!): DeclineProfileSharePayload
     """
     Cancels a pending share request. The Account that sent it, the Account whose own unrestricted
-    Adult Personal Profile it would share, or a ServerAdmin. A caller who may read the Profile's or
-    the target Household's administration but may not cancel it gets FORBIDDEN; everyone else, a
-    device-bound session included, gets ShareNotFoundError.
+    Adult Personal Profile it would share, or a ServerAdmin. A caller who may read the share but may
+    not cancel it gets FORBIDDEN; everyone else, a device-bound session included, gets
+    ShareNotFoundError.
     """
     cancelProfileShare(input: CancelProfileShareInput!): CancelProfileSharePayload
     """
     Ends an active share, so the Profile is no longer available in that Household. A HouseholdAdmin
     of that Household, a direct manager of the Profile who is a member of that Household, or the
     Account whose own unrestricted Adult Personal Profile it is. A share that an Account's
-    membership requires cannot end (MembershipShareCannotEndError). A caller who may read the
-    Profile's or the Household's administration but may not end it gets FORBIDDEN; everyone else, a
-    device-bound session included, gets ShareNotFoundError.
+    membership requires cannot end (MembershipShareCannotEndError). A caller who may read the share
+    but may not end it gets FORBIDDEN; everyone else, a device-bound session included, gets
+    ShareNotFoundError.
     """
     endProfileShare(input: EndProfileShareInput!): EndProfileSharePayload
     """
     Ends an active share as a ServerAdmin override, with a recent password
     (ReauthenticationRequiredError). A share that an Account's membership requires cannot end
-    (MembershipShareCannotEndError). A caller who may read the Profile's or the Household's
-    administration but may not end it gets FORBIDDEN; everyone else, a device-bound session
-    included, gets ShareNotFoundError.
+    (MembershipShareCannotEndError). A caller who may read the share but may not end it gets
+    FORBIDDEN; everyone else, a device-bound session included, gets ShareNotFoundError.
     """
     administrativelyEndProfileShare(input: AdministrativelyEndProfileShareInput!): AdministrativelyEndProfileSharePayload
     """

@@ -73,7 +73,7 @@ final class IntentPlanner {
               AuthorizationCheck.onManagerInvitation(
                   Action.VIEW_RECEIVED_MANAGER_INVITATION, invitationId));
       case Intent.ViewProfileShares(var profileId) ->
-          unitPlan(AuthorizationCheck.onProfile(Action.VIEW_PROFILE_SHARE_HOUSEHOLDS, profileId));
+          unitPlan(AuthorizationCheck.onProfile(Action.VIEW_PROFILE_SHARES, profileId));
       case Intent.ViewHouseholdShareHistory(var householdId) ->
           unitPlan(
               AuthorizationCheck.onHousehold(Action.VIEW_HOUSEHOLD_SHARE_HISTORY, householdId));

@@ -106,7 +106,10 @@ public interface ProfileHouseholdShareRepositoryCustom {
   /** Stores EXPIRED on every PENDING share whose time has run out. */
   List<ChangedShare> expirePending(Instant now);
 
-  /** Every PENDING share of the Profile becomes INVALIDATED (linked, transferred, or deleted). */
+  /**
+   * Every PENDING share of the Profile becomes INVALIDATED (linked, transferred, or deleted), or
+   * EXPIRED when its time has already run out.
+   */
   List<ChangedShare> invalidatePendingByProfileId(UUID profileId, String reason, Instant now);
 
   /**
@@ -116,12 +119,15 @@ public interface ProfileHouseholdShareRepositoryCustom {
   List<ChangedShare> invalidatePendingByHouseholdId(UUID householdId, String reason, Instant now);
 
   /**
-   * KEEP_AS_VISITOR and PRESERVE_PROFILE cleanup turn the old structural availability into the
-   * ordinary share of a visiting Profile instead of ending it.
+   * KEEP_AS_VISITOR and PRESERVE_PROFILE cleanup turn the old structural share into an ordinary one
+   * instead of ending it.
    */
-  List<ChangedShare> convertMembershipShareToVisitingProfileShare(UUID profileId, UUID householdId);
+  List<ChangedShare> convertMembershipShareToOrdinaryShare(UUID profileId, UUID householdId);
 
-  /** The leaving manager's own PENDING shares of the Profile become INVALIDATED. */
+  /**
+   * The leaving manager's own PENDING shares of the Profile become INVALIDATED. Every PENDING share
+   * of the Profile whose time has already run out becomes EXPIRED, whoever requested it.
+   */
   List<ChangedShare> invalidatePendingByProfileIdAndRequesterAccountId(
       UUID profileId, UUID requesterAccountId, String reason, Instant now);
 }

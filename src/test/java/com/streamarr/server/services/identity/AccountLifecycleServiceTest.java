@@ -293,10 +293,9 @@ class AccountLifecycleServiceTest {
     var invitation =
         managerInvitations.save(
             managerInvitation().profileId(mover.getPersonalProfileId()).build());
-    var shareRequest =
-        shares.save(shareShareRequest().profileId(mover.getPersonalProfileId()).build());
+    var shareRequest = shares.save(shareRequest().profileId(mover.getPersonalProfileId()).build());
     var unrelatedInvitation = managerInvitations.save(managerInvitation().build());
-    var unrelatedShareRequest = shares.save(shareShareRequest().build());
+    var unrelatedShareRequest = shares.save(shareRequest().build());
 
     assertThat(
             service.transferAccount(
@@ -577,7 +576,7 @@ class AccountLifecycleServiceTest {
   @DisplayName("Should invalidate a share request when deletion removes its requester or Profile")
   void shouldInvalidateShareRequestWhenDeletionRemovesRequesterOrProfile(
       DeletionCaller caller, ArtifactBinding binding) {
-    var fixture = shareShareRequest();
+    var fixture = shareRequest();
     if (binding == ArtifactBinding.ISSUER) {
       fixture.requestedByAccountId(mover.getId());
     }
@@ -587,7 +586,7 @@ class AccountLifecycleServiceTest {
     }
 
     var target = shares.save(fixture.build());
-    var unrelated = shares.save(shareShareRequest().build());
+    var unrelated = shares.save(shareRequest().build());
 
     deleteAccount(caller);
 
@@ -929,7 +928,7 @@ class AccountLifecycleServiceTest {
         .secretDigest(new byte[] {1});
   }
 
-  private ProfileHouseholdShare.ProfileHouseholdShareBuilder<?, ?> shareShareRequest() {
+  private ProfileHouseholdShare.ProfileHouseholdShareBuilder<?, ?> shareRequest() {
     return ProfileHouseholdShare.builder()
         .profileId(UUID.randomUUID())
         .householdId(UUID.randomUUID())

@@ -325,7 +325,7 @@ public class FakeProfileHouseholdShareRepository extends FakeJpaRepository<Profi
   }
 
   @Override
-  public List<ChangedShare> convertMembershipShareToVisitingProfileShare(
+  public List<ChangedShare> convertMembershipShareToOrdinaryShare(
       UUID profileId, UUID householdId) {
     var membership =
         database.values().stream()

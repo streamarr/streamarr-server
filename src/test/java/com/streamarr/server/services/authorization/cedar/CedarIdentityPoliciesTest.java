@@ -975,9 +975,8 @@ class CedarIdentityPoliciesTest {
     }
 
     @Test
-    @DisplayName(
-        "Should show a Profile's share Households when the caller manages it or is ServerAdmin")
-    void shouldShowProfileShareHouseholdsWhenCallerManagesItOrIsServerAdmin() {
+    @DisplayName("Should show a Profile's shares when the caller manages it or is ServerAdmin")
+    void shouldShowProfileSharesWhenCallerManagesItOrIsServerAdmin() {
       assertThat(decide(atHome(), new Intent.ViewProfileShares(personal.getId())))
           .isEqualTo(ALLOWED);
 
@@ -1004,9 +1003,9 @@ class CedarIdentityPoliciesTest {
 
     @Test
     @DisplayName(
-        "Should not show a Profile's share Households when the caller's own Personal Profile is"
+        "Should not show a Profile's shares when the caller's own Personal Profile is"
             + " supervised")
-    void shouldNotShowProfileShareHouseholdsWhenCallersOwnPersonalProfileIsSupervised() {
+    void shouldNotShowProfileSharesWhenCallersOwnPersonalProfileIsSupervised() {
       var view = new Intent.ViewProfileShares(personal.getId());
       assertThat(decide(member(), view)).isEqualTo(ALLOWED);
 

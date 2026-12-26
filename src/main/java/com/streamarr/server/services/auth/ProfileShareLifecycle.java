@@ -135,12 +135,11 @@ public class ProfileShareLifecycle {
   }
 
   /**
-   * Turns the Profile's structural share into the Household into the ordinary share of a visiting
-   * Profile.
+   * Turns the Profile's structural share into the Household into an ordinary one, which can end.
    */
-  public void convertMembershipShareToVisitingProfileShare(UUID profileId, UUID householdId) {
+  public void convertMembershipShareToOrdinaryShare(UUID profileId, UUID householdId) {
     shareRepository
-        .convertMembershipShareToVisitingProfileShare(profileId, householdId)
+        .convertMembershipShareToOrdinaryShare(profileId, householdId)
         .forEach(this::announce);
   }
 

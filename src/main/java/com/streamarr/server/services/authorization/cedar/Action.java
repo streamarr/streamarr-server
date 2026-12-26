@@ -127,7 +127,7 @@ enum Action {
       Authorizes.READ,
       FactRequirement.LIVE_PRINCIPAL_AUTHORITY,
       FactRequirement.MANAGER_INVITATION_FACTS),
-  VIEW_PROFILE_SHARE_HOUSEHOLDS(
+  VIEW_PROFILE_SHARES(
       "viewProfileShares",
       ResourceKind.PROFILE,
       Authorizes.READ,

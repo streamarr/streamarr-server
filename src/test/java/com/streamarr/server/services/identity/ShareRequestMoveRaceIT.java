@@ -103,8 +103,11 @@ class ShareRequestMoveRaceIT extends AbstractIntegrationTest {
    * the move's dismissal then finds the new Notification request.
    */
   @Test
-  @DisplayName("Should leave no waiting Notification request when the share request commits first")
-  void shouldLeaveNoWaitingNotificationRequestWhenTheShareRequestCommitsFirst() throws Exception {
+  @DisplayName(
+      "Should leave the moved Account no waiting Notification request when the share request"
+          + " commits first")
+  void shouldLeaveTheMovedAccountNoWaitingNotificationRequestWhenTheShareRequestCommitsFirst()
+      throws Exception {
     var kai = steps.profileManagedBy("Kai", sam, sam);
     var rowOfTheMoved =
         RowLockTarget.builder()
@@ -137,8 +140,8 @@ class ShareRequestMoveRaceIT extends AbstractIntegrationTest {
    * reads the Household the move commits.
    */
   @Test
-  @DisplayName("Should leave no waiting request when the move commits first")
-  void shouldLeaveNoWaitingRequestWhenTheMoveCommitsFirst() throws Exception {
+  @DisplayName("Should leave the moved Account no waiting request when the move commits first")
+  void shouldLeaveTheMovedAccountNoWaitingRequestWhenTheMoveCommitsFirst() throws Exception {
     var kai = steps.profileManagedBy("Kai", sam, sam);
     var membership =
         shareRepository

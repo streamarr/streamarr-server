@@ -206,8 +206,8 @@ public sealed interface Intent {
   record DeclineProfileShare(UUID shareId) implements UnitIntent {}
 
   /**
-   * The Account that sent the share request, the Account whose own Personal Profile it would share,
-   * or a ServerAdmin cancels a pending share request.
+   * The Account that sent the share request, the Account whose own unrestricted Personal Profile it
+   * would share, or a ServerAdmin cancels a pending share request.
    */
   record CancelProfileShare(UUID shareId) implements UnitIntent {}
 
