@@ -471,21 +471,30 @@ class SessionReaperTest {
       "Should end a direct play's suspension when its player reports while the sweep suspends it")
   void shouldEndADirectPlaysSuspensionWhenItsPlayerReportsWhileTheSweepSuspendsIt()
       throws Exception {
-    var registry = new FakeRuntimeStreamSessionRegistry();
+    var sweepSuspends = new CountDownLatch(1);
+    var sessionMutex = new ContendedMutexFactory();
+    // It holds the sweep before the mark. The sweep reads the last access from before the report.
+    var registry =
+        new FakeRuntimeStreamSessionRegistry() {
+          @Override
+          public Optional<StreamSession> find(StreamSessionRegistration registration) {
+            if (sessionMutex.getMutex(registration).isHeldByCurrentThread()) {
+              sweepSuspends.countDown();
+              awaitWithinBound(sessionMutex.contended);
+            }
+
+            return super.find(registration);
+          }
+
+          @Override
+          public void updatePlaybackState(
+              StreamSessionRegistration registration, int positionSeconds, PlaybackState state) {
+            // The sweep has already read the last access.
+          }
+        };
     streamingService = new FakeCreatingStreamingService(registry);
     var directPlay = idleDirectPlay();
     streamingService.addSession(directPlay);
-    var sweepSuspends = new CountDownLatch(1);
-    var sessionMutex = new ContendedMutexFactory();
-    executor =
-        new FakeTranscodeExecutor() {
-          @Override
-          public void stop(StreamSessionRegistration registration) {
-            sweepSuspends.countDown();
-            awaitWithinBound(sessionMutex.contended);
-            super.stop(registration);
-          }
-        };
     producerLifecycle = lifecycleOver(registry, sessionMutex);
     var timelineReports = timelineReportsFor(registry, producerLifecycle);
 
