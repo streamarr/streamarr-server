@@ -57,6 +57,7 @@ import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.concurrent.locks.ReentrantLock;
 import org.junit.jupiter.api.BeforeEach;
@@ -518,14 +519,19 @@ class SessionReaperTest {
 
   @Test
   @DisplayName(
-      "Should suspend an idle direct play and the next stream session when the stored progress"
-          + " cannot be read")
-  void shouldSuspendAnIdleDirectPlayAndTheNextSessionWhenTheStoredProgressCannotBeRead() {
+      "Should leave every idle direct play to the next sweep when the stored progress cannot be"
+          + " read")
+  void shouldLeaveEveryIdleDirectPlayToTheNextSweepWhenTheStoredProgressCannotBeRead() {
+    var databaseIsAway = new AtomicBoolean(true);
     storedProgress =
         new FakeSessionProgressRepository() {
           @Override
           public Optional<SessionProgress> findBySessionId(UUID sessionId) {
-            throw new DataAccessResourceFailureException("The database is away");
+            if (databaseIsAway.get()) {
+              throw new DataAccessResourceFailureException("The database is away");
+            }
+
+            return super.findBySessionId(sessionId);
           }
         };
     var directPlay = idleDirectPlay();
@@ -535,14 +541,20 @@ class SessionReaperTest {
 
     reaperBuilder().build().reapSessions();
 
-    assertThat(directPlay.waitsForItsPlayer()).isTrue();
-    assertThat(another.waitsForItsPlayer()).isTrue();
+    assertThat(directPlay.waitsForItsPlayer()).isFalse();
+    assertThat(another.waitsForItsPlayer()).isFalse();
     assertThat(
             meters
                 .counter(
                     "streamarr.streaming.contained_failures", "operation", "stored_progress_read")
                 .count())
         .isEqualTo(2);
+
+    databaseIsAway.set(false);
+    reaperBuilder().build().reapSessions();
+
+    assertThat(directPlay.waitsForItsPlayer()).isTrue();
+    assertThat(another.waitsForItsPlayer()).isTrue();
   }
 
   @Test

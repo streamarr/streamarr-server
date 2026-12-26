@@ -77,7 +77,7 @@ public class SessionReaper {
     }
 
     var lastAccessCutoff = now.minus(properties.sessionTimeout());
-    if (!reportsToAnotherInstance(session, lastAccessCutoff)) {
+    if (!mayReportToAnotherInstance(session, lastAccessCutoff)) {
       suspend(session.getRegistration(), lastAccessCutoff);
     }
   }
@@ -85,7 +85,7 @@ public class SessionReaper {
   // One response of a direct play can outlast the session timeout, so only timeline reports show
   // that it plays (ADR 0104). The gateway can send them to an instance that only stores them. One
   // that holds the playback session counts it itself.
-  private boolean reportsToAnotherInstance(StreamSession session, Instant since) {
+  private boolean mayReportToAnotherInstance(StreamSession session, Instant since) {
     if (session.getDelivery() != StreamDelivery.DIRECT_PLAY
         || otherHolders.hold(session.getPlaybackSessionId())) {
       return false;
@@ -98,8 +98,8 @@ public class SessionReaper {
           .isPresent();
     } catch (RuntimeException failure) {
       containedFailures.countStoredProgressReadFailure();
-      log.warn("Failed to read the stored progress of an idle direct play", failure);
-      return false;
+      log.warn("Failed to read a direct play's stored progress; the next sweep decides", failure);
+      return true;
     }
   }
 
