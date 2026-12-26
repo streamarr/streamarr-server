@@ -471,6 +471,29 @@ class StreamSessionDirectPlayTest {
 
   @Test
   @DisplayName(
+      "Should play the audio track the viewer switched to when the session prefers another"
+          + " language")
+  void shouldPlayTheAudioTrackTheViewerSwitchedToWhenTheSessionPrefersAnotherLanguage() {
+    probeResults.setDefaultProbe(directPlayableProbeWithAudioIn("eng", "fra"));
+    var file = seedMediaFile();
+
+    var session =
+        accepted(
+            service.createSession(
+                directPlayCommand(file.getId())
+                    .options(
+                        StreamingOptions.builder()
+                            .quality(VideoQuality.ORIGINAL)
+                            .audioLanguage(Language.EN)
+                            .build())
+                    .audioTrackPosition(OptionalInt.of(1))
+                    .build()));
+
+    assertThat(session.getMediaProbe().sessionAudioTrackPosition()).hasValue(1);
+  }
+
+  @Test
+  @DisplayName(
       "Should direct-play and name the audio track that the request names when the player selects"
           + " an audio track")
   void shouldDirectPlayAndNameTheAudioTrackThatTheRequestNamesWhenThePlayerSelectsAnAudioTrack() {
