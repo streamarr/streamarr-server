@@ -38,6 +38,7 @@ import com.streamarr.server.fixtures.ProfileFixture;
 import com.streamarr.server.services.auth.AuthenticatedIdentity;
 import com.streamarr.server.services.auth.DeviceRegistrationLifecycle;
 import com.streamarr.server.services.auth.ProfileManagerInvitationLifecycle;
+import com.streamarr.server.services.auth.ProfileManagerLifecycle;
 import com.streamarr.server.services.auth.ProfileShareLifecycle;
 import com.streamarr.server.services.authorization.AuthorizationUnit;
 import com.streamarr.server.services.authorization.Decision;
@@ -84,6 +85,7 @@ class HouseholdDeletionServiceTest {
   private final FakeUserAccountRepository accounts = new FakeUserAccountRepository(shares);
   private final FakeHouseholdRepository households = new FakeHouseholdRepository();
   private final FakeProfileManagerRepository managers = new FakeProfileManagerRepository();
+  private final CapturingEventPublisher managerEvents = new CapturingEventPublisher();
   private final FakeProfileManagerInvitationRepository managerInvitations =
       new FakeProfileManagerInvitationRepository();
   private final FakeAccountInvitationRepository accountInvitations =
@@ -685,7 +687,7 @@ class HouseholdDeletionServiceTest {
             shares,
             new ProfileShareLifecycle(shares, shareEvents),
             new NotificationDismissals(shares, managerInvitations, shareEvents),
-            managers,
+            new ProfileManagerLifecycle(managers, managerEvents),
             new ProfileManagerInvitationLifecycle(
                 managerInvitations, new CapturingEventPublisher()),
             accountInvitations,

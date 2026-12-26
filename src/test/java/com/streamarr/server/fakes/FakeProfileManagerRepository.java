@@ -60,6 +60,13 @@ public class FakeProfileManagerRepository extends FakeJpaRepository<ProfileManag
   }
 
   @Override
+  public List<ProfileManager> findByAccountId(UUID accountId) {
+    return database.values().stream()
+        .filter(manager -> manager.getAccountId().equals(accountId))
+        .toList();
+  }
+
+  @Override
   public List<ProfileManager> findByProfileId(UUID profileId) {
     return database.values().stream()
         .filter(manager -> manager.getProfileId().equals(profileId))

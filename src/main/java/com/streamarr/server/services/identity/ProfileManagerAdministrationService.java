@@ -20,6 +20,7 @@ import com.streamarr.server.services.auth.EmailAddressValidator;
 import com.streamarr.server.services.auth.InvitationLifetime;
 import com.streamarr.server.services.auth.OpaqueOneTimeCodes;
 import com.streamarr.server.services.auth.ProfileManagerInvitationLifecycle;
+import com.streamarr.server.services.auth.ProfileManagerLifecycle;
 import com.streamarr.server.services.authorization.AuthorizationService;
 import com.streamarr.server.services.authorization.Intent;
 import com.streamarr.server.services.mutation.MutationRejection;
@@ -62,6 +63,7 @@ public class ProfileManagerAdministrationService {
   private final ProfileManagerInvitationRepository invitationRepository;
   private final ProfileManagerInvitationLifecycle invitationLifecycle;
   private final ProfileManagerRepository profileManagerRepository;
+  private final ProfileManagerLifecycle managerLifecycle;
   private final ProfileRepository profileRepository;
   private final UserAccountRepository userAccountRepository;
   private final LeavingManagerProposals leavingManagerProposals;
@@ -251,7 +253,7 @@ public class ProfileManagerAdministrationService {
                 throw new MutationRejection(new ManagerRejections.InvitationNotPending());
               }
 
-              if (!profileManagerRepository.tryGrantDirectManagement(
+              if (!managerLifecycle.tryGrantDirectManagement(
                   identity.accountId(), invitation.getProfileId())) {
                 throw new MutationRejection(new ManagerRejections.AlreadyManager());
               }
@@ -344,8 +346,7 @@ public class ProfileManagerAdministrationService {
     return mutationTransactions.write(
         () -> {
           lockProfile(profileId, ManagerRejections.ProfileNotFound::new);
-          if (!profileManagerRepository.tryRevokeDirectManagement(
-              identity.accountId(), profileId)) {
+          if (!managerLifecycle.tryRevokeDirectManagement(identity.accountId(), profileId)) {
             throw new MutationRejection(new ManagerRejections.ManagementAlreadyRemoved());
           }
 
@@ -425,7 +426,7 @@ public class ProfileManagerAdministrationService {
     return mutationTransactions.write(
         () -> {
           lockProfile(profileId, ManagerRejections.ProfileNotFound::new);
-          if (!profileManagerRepository.tryGrantDirectManagement(accountId, profileId)) {
+          if (!managerLifecycle.tryGrantDirectManagement(accountId, profileId)) {
             throw new MutationRejection(new ManagerRejections.AlreadyManager());
           }
 
@@ -570,7 +571,7 @@ public class ProfileManagerAdministrationService {
       UUID managerAccountId,
       String operation,
       String reason) {
-    if (!profileManagerRepository.tryRevokeDirectManagement(managerAccountId, profileId)) {
+    if (!managerLifecycle.tryRevokeDirectManagement(managerAccountId, profileId)) {
       throw new MutationRejection(new ManagerRejections.NotAManager());
     }
 
