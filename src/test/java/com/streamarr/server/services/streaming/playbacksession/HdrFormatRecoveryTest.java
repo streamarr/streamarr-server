@@ -123,13 +123,7 @@ class HdrFormatRecoveryTest {
 
   @BeforeEach
   void setUp() {
-    workers.setEncodableVideoCodecFamilies(ENCODED_CODEC_FAMILIES);
-    workers.setVerifiedVideoCodecFamiliesByWorker(
-        List.of(
-            WorkerVerifiedCodecFamilies.builder()
-                .workerId(UUID.randomUUID())
-                .codecFamilies(ENCODED_CODEC_FAMILIES)
-                .build()));
+    letTheWorkerEncode(ENCODED_CODEC_FAMILIES);
     workers.setVideoCopySupportByWorker(List.of(workerWithRewrites(BitstreamRewrite.values())));
     playback =
         PlaybackSessionService.builder()
@@ -139,6 +133,16 @@ class HdrFormatRecoveryTest {
             .executor(Runnable::run)
             .maximumFormatAttempts(4)
             .build();
+  }
+
+  private void letTheWorkerEncode(Set<String> codecFamilies) {
+    workers.setEncodableVideoCodecFamilies(codecFamilies);
+    workers.setVerifiedVideoCodecFamiliesByWorker(
+        List.of(
+            WorkerVerifiedCodecFamilies.builder()
+                .workerId(UUID.randomUUID())
+                .codecFamilies(codecFamilies)
+                .build()));
   }
 
   // ADR 0052: the stripped copy plays the source's own video on its PQ or HLG base, so Original and
@@ -703,6 +707,31 @@ class HdrFormatRecoveryTest {
             .attempt(fixedEncode(hd).build())
             .end(fixedFailed)
             .build());
+  }
+
+  // A failed lower variant beside a copy keeps only its own codec family's encode out (ADR 0086).
+  @Test
+  @DisplayName(
+      "Should give up HDR for SDR when Auto's PQ encode fails and another codec family also writes"
+          + " PQ")
+  void shouldGiveUpHdrForSdrWhenAutosPqEncodeFailsAndAnotherCodecFamilyAlsoWritesPq() {
+    letTheWorkerEncode(Set.of("h264", "av1", "hevc"));
+    workers.setTargetEncoders(
+        ExecutionTargetId.LOCAL,
+        Stream.concat(
+                HDR_ENCODERS.stream(),
+                Stream.of(encoder("hevc", "libx265", Set.of(VideoEncodeFeature.values()))))
+            .toList());
+    probes.setDefaultProbe(hdr10());
+    var command = start(VideoQuality.AUTO);
+    var copy = accepted(playback.start(command));
+    var pqEncode = rejectCurrentFormatAttempt(copy, command);
+    assertThat(deliveredAttempt(pqEncode)).isEqualTo(autoHdrEncode(VideoRange.PQ).build());
+
+    var next = rejectCurrentFormatAttempt(pqEncode, command);
+
+    assertThat(deliveredAttempt(next))
+        .isEqualTo(autoEncode().changed(PlaybackFormatChange.HDR_NOT_KEPT).build());
   }
 
   // #397: switching from Auto to a fixed quality starts a new playback session (ADR 0052) whose HDR
