@@ -1703,6 +1703,24 @@ class StreamControllerTest {
         .isEqualTo(1);
   }
 
+  @ParameterizedTest
+  @ValueSource(strings = {"GET", "HEAD"})
+  @DisplayName("Should keep a direct play suspended when a request names another file extension")
+  void shouldKeepADirectPlaySuspendedWhenARequestNamesAnotherFileExtension(String method)
+      throws Exception {
+    startDirectPlay();
+    var directPlay = runtimeRegistry.findById(SESSION_ID).orElseThrow();
+    directPlay.suspend();
+
+    mockMvc
+        .perform(
+            request(HttpMethod.valueOf(method), STREAM_SESSION + "/source.mov", SESSION_ID)
+                .param("t", "unit-token"))
+        .andExpect(status().isNotFound());
+
+    assertThat(directPlay.waitsForItsPlayer()).isTrue();
+  }
+
   @Test
   @DisplayName("Should count the served bytes and close the source when the answer ends")
   void shouldCountTheServedBytesAndCloseTheSourceWhenTheAnswerEnds() throws Exception {
