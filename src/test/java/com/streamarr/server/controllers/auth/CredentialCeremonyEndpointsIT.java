@@ -448,6 +448,24 @@ class CredentialCeremonyEndpointsIT extends AbstractIntegrationTest {
   }
 
   @Test
+  @DisplayName("Should keep the invitation when the display name is longer than 100 characters")
+  void shouldKeepTheInvitationWhenTheDisplayNameIsLongerThan100Characters() throws Exception {
+    var oneCharacterInTwoCodeUnits = "\uD83E\uDD8A";
+    var longestName = oneCharacterInTwoCodeUnits.repeat(100);
+    var code = issueInvitation("invitee@example.com");
+
+    mockMvc
+        .perform(acceptWithBodyTokensRequest(code, longestName + "N"))
+        .andExpect(status().isBadRequest());
+    acceptInvitation(code, longestName);
+
+    assertThat(userAccountRepository.findByEmailIgnoreCase("invitee@example.com"))
+        .get()
+        .extracting(UserAccount::getDisplayName)
+        .isEqualTo(longestName);
+  }
+
+  @Test
   @DisplayName("Should leave no Account when an invitation is declined")
   void shouldLeaveNoAccountWhenInvitationIsDeclined() throws Exception {
     var code = issueInvitation("invitee@example.com");

@@ -33,7 +33,8 @@ class AdministrationErrorsTest {
       new LastHouseholdAdminError(
           "A Household with Accounts must keep at least one HouseholdAdmin.");
   private static final DisplayNameRequiredError DISPLAY_NAME_REQUIRED =
-      new DisplayNameRequiredError("Enter a display name.", List.of("displayName"));
+      new DisplayNameRequiredError(
+          "Enter a display name of at most 100 characters.", List.of("displayName"));
   private static final HouseholdNameRequiredError HOUSEHOLD_NAME_REQUIRED =
       new HouseholdNameRequiredError("Enter a household name.", List.of("name"));
   private static final HouseholdNotFoundError HOUSEHOLD_NOT_FOUND =

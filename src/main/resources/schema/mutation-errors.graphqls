@@ -194,6 +194,7 @@ type LastHouseholdAdminError implements MutationError {
     message: String!
 }
 
+"The name is blank or longer than 100 characters."
 type DisplayNameRequiredError implements InputMutationError & MutationError {
     message: String!
     inputPath: [String!]!

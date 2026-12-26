@@ -514,6 +514,20 @@ class AccountAdministrationServiceTest {
         .isEqualTo(target.getDisplayName());
   }
 
+  @Test
+  @DisplayName("Should keep the display name when the rename value is longer than 100 characters")
+  void shouldKeepTheDisplayNameWhenTheRenameValueIsLongerThan100Characters() {
+    var longestName = "N".repeat(100);
+    service.renameAccount(identity(), target.getId(), longestName);
+
+    var outcome = service.renameAccount(identity(), target.getId(), longestName + "N");
+
+    assertThat(rejectionOf(outcome))
+        .isInstanceOf(AdministrationRejections.DisplayNameRequired.class);
+    assertThat(accounts.findById(target.getId()).orElseThrow().getDisplayName())
+        .isEqualTo(longestName);
+  }
+
   private AuthenticatedIdentity identity() {
     return authorization.currentIdentity();
   }

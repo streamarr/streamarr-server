@@ -50,6 +50,7 @@ import java.util.Locale;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.function.Consumer;
+import java.util.stream.Stream;
 import org.hamcrest.CustomTypeSafeMatcher;
 import org.hamcrest.Matcher;
 import org.jooq.DSLContext;
@@ -59,7 +60,9 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.HttpHeaders;
@@ -76,6 +79,7 @@ import org.springframework.security.oauth2.jwt.JwtEncoder;
 import org.springframework.security.oauth2.jwt.JwtEncoderParameters;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
+import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import org.springframework.transaction.support.TransactionTemplate;
 import tools.jackson.databind.ObjectMapper;
 
@@ -346,6 +350,60 @@ class AuthEndpointsIT extends AbstractIntegrationTest {
         .andExpect(jsonPath("$.code").value("INVALID_EMAIL_ADDRESS"));
 
     assertThat(serverBootstrapRepository.isClaimed()).isFalse();
+  }
+
+  @ParameterizedTest(name = "{0}")
+  @MethodSource("setupsWithANameOfMoreThan100Characters")
+  @DisplayName("Should reject setup when a name is longer than 100 characters")
+  void shouldRejectSetupWhenANameIsLongerThan100Characters(
+      String tooLong, String displayName, String householdName, String profileName)
+      throws Exception {
+    setupEmail = "setup-" + UUID.randomUUID() + "@example.com";
+
+    mockMvc
+        .perform(setupRequest(displayName, householdName, profileName))
+        .andExpect(status().isBadRequest());
+
+    assertThat(serverBootstrapRepository.isClaimed()).isFalse();
+  }
+
+  private static Stream<Arguments> setupsWithANameOfMoreThan100Characters() {
+    var tooLong = "N".repeat(101);
+    return Stream.of(
+        Arguments.of("display name", tooLong, "Home", "Andrew"),
+        Arguments.of("household name", "Admin", tooLong, "Andrew"),
+        Arguments.of("profile name", "Admin", "Home", tooLong));
+  }
+
+  @Test
+  @DisplayName("Should keep every name when each has 100 characters at setup")
+  void shouldKeepEveryNameWhenEachHas100CharactersAtSetup() throws Exception {
+    var oneCharacterInTwoCodeUnits = "\uD83E\uDD8A";
+    var longestName = oneCharacterInTwoCodeUnits.repeat(100);
+    setupEmail = "setup-" + UUID.randomUUID() + "@example.com";
+
+    mockMvc
+        .perform(setupRequest(longestName, longestName, longestName))
+        .andExpect(status().isCreated());
+
+    var admin = userAccountRepository.findByEmailIgnoreCase(setupEmail).orElseThrow();
+    assertThat(admin.getDisplayName()).isEqualTo(longestName);
+    assertThat(householdRepository.findById(admin.getHouseholdId()).orElseThrow().getName())
+        .isEqualTo(longestName);
+    assertThat(profileRepository.findById(admin.getPersonalProfileId()).orElseThrow().getName())
+        .isEqualTo(longestName);
+  }
+
+  private MockHttpServletRequestBuilder setupRequest(
+      String displayName, String householdName, String profileName) {
+    return post("/api/auth/setup")
+        .contentType(MediaType.APPLICATION_JSON)
+        .content(
+            """
+            {"email": "%s", "displayName": "%s", "password": "%s", \
+            "householdName": "%s", "profileName": "%s"}
+            """
+                .formatted(setupEmail, displayName, SETUP_PASSWORD, householdName, profileName));
   }
 
   @Test
