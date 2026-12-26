@@ -7,7 +7,12 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import com.streamarr.server.domain.streaming.SourceContainer;
 import com.streamarr.server.domain.streaming.StreamSession;
 import com.streamarr.server.exceptions.FileShrankException;
+import com.streamarr.server.fakes.FakeRuntimeStreamSessionRegistry;
+import com.streamarr.server.fakes.FakeSegmentStore;
+import com.streamarr.server.fakes.FakeTranscodeExecutor;
+import com.streamarr.server.fixtures.StreamingRigFixture;
 import com.streamarr.server.properties.RemoteTranscodeProperties;
+import com.streamarr.server.properties.StreamingProperties;
 import com.sun.management.UnixOperatingSystemMXBean;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.io.IOException;
@@ -29,6 +34,8 @@ class DirectPlaySourceServiceTest {
 
   @TempDir private Path temporaryDirectory;
 
+  private final FakeRuntimeStreamSessionRegistry runtimeRegistry =
+      new FakeRuntimeStreamSessionRegistry();
   private SimpleMeterRegistry meterRegistry;
   private DirectPlaySourceService sources;
   private Path directory;
@@ -43,7 +50,14 @@ class DirectPlaySourceServiceTest {
     sources =
         new DirectPlaySourceService(
             new RemoteTranscodeProperties(UUID.randomUUID(), directory.toString()),
-            new DirectPlayMetrics(meterRegistry));
+            new DirectPlayMetrics(meterRegistry),
+            StreamingRigFixture.streamingRigBuilder()
+                .transcodeExecutor(new FakeTranscodeExecutor())
+                .segmentStore(new FakeSegmentStore())
+                .properties(StreamingProperties.builder().build())
+                .runtimeRegistry(runtimeRegistry)
+                .build()
+                .lifecycle());
     sourceFile = Files.write(directory.resolve("movie.mov"), new byte[] {1, 2, 3});
   }
 
@@ -61,6 +75,20 @@ class DirectPlaySourceServiceTest {
       assertThat(source.length()).isEqualTo(3);
       assertThat(source.newInputStream().readAllBytes()).containsExactly(1, 2, 3);
     }
+  }
+
+  @Test
+  @DisplayName("Should keep a direct play suspended when its source file is gone")
+  void shouldKeepADirectPlaySuspendedWhenItsSourceFileIsGone() throws IOException {
+    var session = directPlaySessionBuilder().sourcePath(sourceFile).build();
+    runtimeRegistry.register(session);
+    session.suspend();
+    Files.delete(sourceFile);
+
+    var source = open(session);
+
+    assertThat(source).isEmpty();
+    assertThat(session.waitsForItsPlayer()).isTrue();
   }
 
   @Test

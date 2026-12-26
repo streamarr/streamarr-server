@@ -742,7 +742,9 @@ class RemotePlaybackIT {
             rig.coordinator(),
             authorizationService,
             new DirectPlaySourceService(
-                new RemoteTranscodeProperties(UUID.randomUUID(), "/media"), directPlayMetrics),
+                new RemoteTranscodeProperties(UUID.randomUUID(), "/media"),
+                directPlayMetrics,
+                rig.lifecycle()),
             directPlayMetrics,
             new SubtitleSegments(subtitleDocuments, properties),
             new SubtitleLayerFiles(subtitleDocuments),

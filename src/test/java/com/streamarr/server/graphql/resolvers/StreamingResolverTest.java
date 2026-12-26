@@ -6270,7 +6270,7 @@ class StreamingResolverTest {
   private static class NoopSessionProgressService extends SessionProgressService {
 
     NoopSessionProgressService() {
-      super(null, null, null, null, null, null);
+      super(null, null, null, null, null, null, null);
     }
 
     @Override

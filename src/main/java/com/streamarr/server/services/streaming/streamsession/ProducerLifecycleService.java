@@ -899,6 +899,19 @@ public class ProducerLifecycleService {
   }
 
   /**
+   * Ends the suspension of a direct play whose player requested the source or reported that it
+   * plays. It waits for the session mutex, so it also ends a suspension that has just begun. An HLS
+   * stream session needs a segment request instead.
+   */
+  public void resumeDirectPlay(@NonNull StreamSessionRegistration registration) {
+    runtimeRegistry
+        .find(registration)
+        .filter(session -> session.getDelivery() == StreamDelivery.DIRECT_PLAY)
+        .ifPresent(
+            directPlay -> withSessionLock(registration, directPlay::stopWaitingForItsPlayer));
+  }
+
+  /**
    * Removes the start from the registry under the session mutex and returns it, so an in-flight
    * replace either completes before the removal or observes it. Nothing puts an ended start back. A
    * later start stays.

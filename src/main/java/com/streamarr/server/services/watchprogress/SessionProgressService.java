@@ -3,6 +3,7 @@ package com.streamarr.server.services.watchprogress;
 import com.streamarr.server.domain.streaming.PlaybackState;
 import com.streamarr.server.domain.streaming.SessionProgress;
 import com.streamarr.server.domain.streaming.StreamSession;
+import com.streamarr.server.domain.streaming.StreamSessionRegistration;
 import com.streamarr.server.exceptions.SessionNotFoundException;
 import com.streamarr.server.properties.WatchProgressProperties;
 import com.streamarr.server.repositories.media.MediaFileRepository;
@@ -14,6 +15,7 @@ import com.streamarr.server.services.auth.AuthenticatedIdentity;
 import com.streamarr.server.services.events.watchprogress.StreamSessionTimelineReportedEvent;
 import com.streamarr.server.services.events.watchprogress.WatchStateChangedEvent;
 import com.streamarr.server.services.streaming.RuntimeStreamSessionRegistry;
+import com.streamarr.server.services.streaming.streamsession.ProducerLifecycleService;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
@@ -29,6 +31,7 @@ import org.springframework.transaction.annotation.Transactional;
 public class SessionProgressService {
 
   private final RuntimeStreamSessionRegistry runtimeRegistry;
+  private final ProducerLifecycleService producerLifecycle;
   private final SessionProgressRepository sessionProgressRepository;
   private final WatchHistoryRepository watchHistoryRepository;
   private final MediaFileRepository mediaFileRepository;
@@ -61,11 +64,8 @@ public class SessionProgressService {
       throw new SessionNotFoundException(sessionId);
     }
 
-    if (held.isPresent()) {
-      var registration = held.get().getRegistration();
-      runtimeRegistry.updatePlaybackState(registration, positionSeconds, state);
-      eventPublisher.publishEvent(new StreamSessionTimelineReportedEvent(registration));
-    }
+    held.map(StreamSession::getRegistration)
+        .ifPresent(registration -> updateHeldSession(registration, positionSeconds, state));
 
     var durationSeconds = reported.durationSeconds();
     if (durationSeconds <= 0) {
@@ -83,6 +83,16 @@ public class SessionProgressService {
     }
 
     persistProgress(identity, context);
+  }
+
+  private void updateHeldSession(
+      StreamSessionRegistration registration, int positionSeconds, PlaybackState state) {
+    runtimeRegistry.updatePlaybackState(registration, positionSeconds, state);
+    if (state == PlaybackState.PLAYING) {
+      producerLifecycle.resumeDirectPlay(registration);
+    }
+
+    eventPublisher.publishEvent(new StreamSessionTimelineReportedEvent(registration));
   }
 
   /**

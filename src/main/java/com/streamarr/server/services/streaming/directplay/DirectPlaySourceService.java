@@ -4,6 +4,7 @@ import com.streamarr.server.domain.streaming.SourceContainer;
 import com.streamarr.server.domain.streaming.StreamSession;
 import com.streamarr.server.properties.RemoteTranscodeProperties;
 import com.streamarr.server.services.filepath.FilepathNameNormalizer;
+import com.streamarr.server.services.streaming.streamsession.ProducerLifecycleService;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
@@ -24,10 +25,12 @@ public class DirectPlaySourceService {
 
   private final RemoteTranscodeProperties remoteSource;
   private final DirectPlayMetrics metrics;
+  private final ProducerLifecycleService producerLifecycle;
 
   /**
-   * Opens the source file of a direct-play session that a player's request accessed. The file opens
-   * below the media root one name at a time, never through a soft link; empty when that fails.
+   * Opens the source file of a direct-play session that a player's request accessed, which ends its
+   * suspension. The file opens below the media root one name at a time, never through a soft link;
+   * empty when that fails.
    */
   public Optional<DirectPlaySource> open(@NonNull StreamSession session) {
     var container = session.getSourceContainer();
@@ -36,7 +39,9 @@ public class DirectPlaySourceService {
     }
 
     try {
-      return openBelowMediaRoot(session.getSourcePath(), container.get());
+      var source = openBelowMediaRoot(session.getSourcePath(), container.get());
+      source.ifPresent(_ -> producerLifecycle.resumeDirectPlay(session.getRegistration()));
+      return source;
     } catch (IOException _) {
       return Optional.empty();
     }

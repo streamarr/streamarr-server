@@ -1,11 +1,16 @@
 package com.streamarr.server.services.streaming.activestream;
 
+import static com.streamarr.server.fixtures.ClientCapabilityDeclarationFixture.directPlayDeclarationBuilder;
 import static com.streamarr.server.fixtures.PlaybackProbeServiceFixture.playbackProbeServiceBuilder;
 import static com.streamarr.server.fixtures.PlaybackSessionFixture.acceptedPlayback;
 import static com.streamarr.server.fixtures.PlaybackSessionFixture.playbackServiceBuilder;
 import static com.streamarr.server.fixtures.PlaybackSessionFixture.startPlaybackBuilder;
+import static com.streamarr.server.fixtures.ProbeFixture.directPlayableProbeBuilder;
 import static com.streamarr.server.fixtures.SegmentRequestFixture.earliestArrivingSegmentRequestBuilder;
+import static com.streamarr.server.fixtures.SessionProgressServiceFixture.timelineReportsFor;
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultProbeBuilder;
+import static com.streamarr.server.fixtures.StreamSessionFixture.identityFor;
+import static com.streamarr.server.fixtures.StreamSessionFixture.playbackRequest;
 import static com.streamarr.server.fixtures.StreamSessionServiceFixture.streamSessionServiceBuilder;
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -14,6 +19,8 @@ import com.streamarr.instances.v1.ActiveStreamsSnapshotProto.ActiveStreamsSnapsh
 import com.streamarr.server.domain.media.MediaFile;
 import com.streamarr.server.domain.media.MediaFileStatus;
 import com.streamarr.server.domain.streaming.ExecutionTargetId;
+import com.streamarr.server.domain.streaming.PlaybackState;
+import com.streamarr.server.domain.streaming.StreamDelivery;
 import com.streamarr.server.domain.streaming.StreamSession;
 import com.streamarr.server.domain.streaming.StreamingOptions;
 import com.streamarr.server.domain.streaming.TranscodeStatus;
@@ -28,23 +35,31 @@ import com.streamarr.server.fakes.FakeSegmentStore;
 import com.streamarr.server.fakes.FakeTranscodeExecutor;
 import com.streamarr.server.fixtures.StreamingRigFixture;
 import com.streamarr.server.fixtures.StreamingRigFixture.StreamingRig;
+import com.streamarr.server.properties.RemoteTranscodeProperties;
 import com.streamarr.server.properties.StreamingProperties;
+import com.streamarr.server.services.filepath.FilepathCodec;
 import com.streamarr.server.services.nats.ServerInstance;
 import com.streamarr.server.services.serversettings.ServerSettingsService;
 import com.streamarr.server.services.streaming.ContainedFailureMetrics;
+import com.streamarr.server.services.streaming.StreamingService;
 import com.streamarr.server.services.streaming.decision.QualityLadderService;
 import com.streamarr.server.services.streaming.decision.TranscodeDecisionService;
 import com.streamarr.server.services.streaming.delivery.SegmentDelivery;
+import com.streamarr.server.services.streaming.directplay.DirectPlayMetrics;
+import com.streamarr.server.services.streaming.directplay.DirectPlaySourceService;
 import com.streamarr.server.services.streaming.events.StreamSessionSuspensionChangedEvent;
 import com.streamarr.server.services.streaming.playbacksession.PlaybackFormatAttempt;
 import com.streamarr.server.services.streaming.playbacksession.PlaybackSessionService;
+import com.streamarr.server.services.streaming.playbacksession.SessionReaper;
 import com.streamarr.server.services.streaming.playbacksession.StartPlaybackSessionCommand.StartPlaybackSessionCommandBuilder;
 import com.streamarr.server.services.streaming.playbacksession.UploadBudgetUseAnnouncer;
 import com.streamarr.server.services.streaming.playlist.HlsPlaylistService;
 import com.streamarr.server.services.streaming.segment.SegmentNames;
 import com.streamarr.server.services.streaming.streamsession.RecoveryResult;
 import com.streamarr.server.services.streaming.streamsession.ServerUploadBudget;
+import com.streamarr.server.services.watchprogress.SessionProgressService;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
+import java.nio.file.Path;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
@@ -81,7 +96,10 @@ final class StreamingServerInstance {
           .build();
   private final ActiveStreamSnapshots snapshots;
   private final ServerUploadBudget uploadBudget;
+  private final StreamingService streamSessions;
   private final PlaybackSessionService playback;
+  private final SessionReaper reaper;
+  private final SessionProgressService timelineReports;
   private final ActiveStreamService activeStreams;
   private final CapturingEventPublisher playbackChanges = new CapturingEventPublisher();
   private final UploadBudgetUseAnnouncer announcer;
@@ -97,25 +115,37 @@ final class StreamingServerInstance {
             .properties(properties)
             .meterRegistry(meters)
             .build();
-    playback =
-        playbackServiceBuilder(
-                streamSessionServiceBuilder()
-                    .uploadBudget(uploadBudget)
-                    .mediaFileRepository(mediaFiles)
-                    .connectedWorkers(workers)
-                    .segmentStore(segments)
-                    .playbackProbeService(playbackProbeServiceBuilder(probes).build())
-                    .transcodeDecisionService(new TranscodeDecisionService(properties, meters))
-                    .qualityLadderService(new QualityLadderService())
-                    .properties(properties)
-                    .authorityGate(new FakePlaybackAuthorityGate())
-                    .runtimeRegistry(registry)
-                    .producerLifecycle(rig.lifecycle())
-                    .deliveryCoordinator(rig.coordinator())
-                    .unservedSegments(rig.unservedSegments())
-                    .meterRegistry(meters)
-                    .build())
+    streamSessions =
+        streamSessionServiceBuilder()
+            .uploadBudget(uploadBudget)
+            .mediaFileRepository(mediaFiles)
+            .connectedWorkers(workers)
+            .segmentStore(segments)
+            .playbackProbeService(playbackProbeServiceBuilder(probes).build())
+            .transcodeDecisionService(new TranscodeDecisionService(properties, meters))
+            .qualityLadderService(new QualityLadderService())
+            .properties(properties)
+            .authorityGate(new FakePlaybackAuthorityGate())
+            .runtimeRegistry(registry)
+            .producerLifecycle(rig.lifecycle())
+            .deliveryCoordinator(rig.coordinator())
+            .unservedSegments(rig.unservedSegments())
+            .meterRegistry(meters)
             .build();
+    playback = playbackServiceBuilder(streamSessions).build();
+    reaper =
+        SessionReaper.builder()
+            .streamingService(streamSessions)
+            .properties(properties)
+            .producerLifecycle(rig.lifecycle())
+            .playbackSessionService(playback)
+            .serverSettings(settings)
+            .segmentFolderSpace(() -> 1.0)
+            .meterRegistry(meters)
+            .containedFailures(new ContainedFailureMetrics(meters))
+            .clock(clock)
+            .build();
+    timelineReports = timelineReportsFor(registry, rig.lifecycle());
     activeStreams =
         ActiveStreamService.builder()
             .playbackSessions(playback)
@@ -190,11 +220,28 @@ final class StreamingServerInstance {
     return playEncode(startPlaybackBuilder());
   }
 
+  /** A direct play in Original of a 5 Mb/s source. */
+  StreamSession play5MegabitDirectPlay(StartPlaybackSessionCommandBuilder viewer, Path source) {
+    probes.setDefaultProbe(directPlayableProbeBuilder().build());
+    var session =
+        play(
+            viewer
+                .options(StreamingOptions.builder().quality(VideoQuality.ORIGINAL).build())
+                .capabilityDeclaration(directPlayDeclarationBuilder().build()),
+            source);
+    assertThat(session.getDelivery()).isEqualTo(StreamDelivery.DIRECT_PLAY);
+    return session;
+  }
+
   private StreamSession play(StartPlaybackSessionCommandBuilder viewer) {
+    return play(viewer, Path.of("/media/movies/test.mkv"));
+  }
+
+  private StreamSession play(StartPlaybackSessionCommandBuilder viewer, Path source) {
     var file =
         mediaFiles.save(
             MediaFile.builder()
-                .filepathUri("file:///media/movies/test.mkv")
+                .filepathUri(FilepathCodec.encode(source))
                 .filename("test.mkv")
                 .status(MediaFileStatus.MATCHED)
                 .size(1_000_000L)
@@ -212,6 +259,31 @@ final class StreamingServerInstance {
   void suspend(StreamSession session) {
     assertThat(rig.lifecycle().suspendIfLastAccessedBefore(session.getRegistration(), Instant.MAX))
         .isTrue();
+  }
+
+  /** The sweep that finds idle stream sessions. */
+  void reapSessions() {
+    reaper.reapSessions();
+  }
+
+  /** The player reports its timeline 30 seconds into the media. */
+  void report(StreamSession session, PlaybackState state) {
+    timelineReports.reportStreamSessionTimeline(
+        identityFor(session.getAuthority()), session.getStreamSessionId(), 30, state);
+  }
+
+  /** The player of a direct play requests a part of the source file. */
+  void requestSource(StreamSession session) {
+    var mediaRoot = session.getSourcePath().getParent().toString();
+    var sources =
+        new DirectPlaySourceService(
+            new RemoteTranscodeProperties(UUID.randomUUID(), mediaRoot),
+            new DirectPlayMetrics(meters),
+            rig.lifecycle());
+    assertThat(streamSessions.accessSession(playbackRequest(session)).granted()).contains(session);
+    try (var source = sources.open(session).orElseThrow()) {
+      assertThat(source.length()).isPositive();
+    }
   }
 
   /** The variant's job attempt ends, and no worker takes a replacement attempt. */

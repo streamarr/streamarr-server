@@ -1,0 +1,228 @@
+package com.streamarr.server.services.streaming.activestream;
+
+import static com.streamarr.server.fixtures.AuthenticatedIdentityFixture.accountScopedBuilder;
+import static com.streamarr.server.fixtures.PlaybackSessionFixture.startPlaybackBuilder;
+import static com.streamarr.server.fixtures.ServerSettingsFixture.defaultServerSettings;
+import static org.assertj.core.api.Assertions.assertThat;
+
+import com.streamarr.server.domain.streaming.PlaybackState;
+import com.streamarr.server.domain.streaming.StreamSession;
+import com.streamarr.server.domain.streaming.UploadBudgetUse;
+import com.streamarr.server.fakes.MutableClock;
+import com.streamarr.server.services.serversettings.ServerSettingsService;
+import com.streamarr.server.services.streaming.events.PlaybackSessionChangedEvent;
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.time.Duration;
+import java.time.Instant;
+import java.util.List;
+import java.util.Optional;
+import java.util.UUID;
+import java.util.concurrent.atomic.AtomicReference;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Tag;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
+
+/**
+ * A direct play is idle by the rule of every other stream session: no request and no timeline
+ * report for longer than the session timeout. An idle one counts nothing (ADR 0104).
+ */
+@Tag("UnitTest")
+@DisplayName("Idle Direct Play Upload Budget Use Tests")
+class IdleDirectPlayUploadBudgetUseTest {
+
+  private static final Duration LONGER_THAN_THE_SESSION_TIMEOUT = Duration.ofMinutes(2);
+  private static final List<String> EVERY_VARIANT = List.of("480p", "1080p", "720p", "360p");
+
+  @TempDir private Path mediaRoot;
+
+  // Starts at the wall clock, which every request and report stamps as the last access.
+  private final MutableClock clock = new MutableClock(new AtomicReference<>(Instant.now()));
+  private final ServerSettingsService settings = defaultServerSettings();
+  private final StreamingServerInstance server = new StreamingServerInstance(settings, clock);
+  private final StreamingServerInstance elsewhere = new StreamingServerInstance(settings, clock);
+  private Path source;
+
+  @BeforeEach
+  void setUp() throws IOException {
+    source = Files.write(mediaRoot.resolve("movie.mkv"), new byte[] {1, 2, 3});
+    // 80% of 10 Mb/s leaves 3 Mb/s beside a 5 Mb/s stream, room for 480p and 360p.
+    settings.changeUploadBudget(accountScopedBuilder().build(), Optional.of(10));
+  }
+
+  @Test
+  @DisplayName(
+      "Should count nothing and announce the playback session once when its direct play gets no"
+          + " request and no report for the session timeout")
+  void shouldCountNothingAndAnnounceOnceWhenADirectPlayGetsNoRequestAndNoReport() {
+    var directPlay = playDirectPlay(server);
+    leaveIdle(directPlay);
+
+    server.reapSessions();
+    server.reapSessions();
+
+    assertThat(server.uploadBudgetUseOf(directPlay)).isEqualTo(UploadBudgetUse.SUSPENDED);
+    assertThat(server.internetStreamsBitrate()).isZero();
+    assertThat(server.activeInternetStreams()).isZero();
+    assertThat(announcedBy(server)).containsExactly(directPlay.getPlaybackSessionId());
+  }
+
+  @Test
+  @DisplayName("Should give another viewer's stream the freed share when a direct play is idle")
+  void shouldGiveAnotherViewersStreamTheFreedShareWhenADirectPlayIsIdle() {
+    var otherViewer = server.playEncode();
+    var directPlay = playDirectPlay(server);
+    assertThat(server.listedVariants(otherViewer)).containsExactly("480p", "360p");
+    leaveIdle(directPlay);
+
+    server.reapSessions();
+
+    assertThat(server.listedVariants(otherViewer)).containsExactlyElementsOf(EVERY_VARIANT);
+  }
+
+  @Test
+  @DisplayName(
+      "Should count an idle direct play again and announce its playback session once when its"
+          + " player requests the source")
+  void shouldCountAnIdleDirectPlayAgainWhenItsPlayerRequestsTheSource() {
+    var directPlay = playDirectPlay(server);
+    suspendAsIdle(directPlay);
+
+    server.requestSource(directPlay);
+    server.requestSource(directPlay);
+
+    assertThat(server.uploadBudgetUseOf(directPlay)).isEqualTo(UploadBudgetUse.COUNTED);
+    assertThat(server.internetStreamsBitrate()).isEqualTo(5_000_000);
+    assertThat(announcedBy(server)).containsExactly(directPlay.getPlaybackSessionId());
+  }
+
+  @Test
+  @DisplayName(
+      "Should count an idle direct play again and announce its playback session once when its"
+          + " player reports that it plays")
+  void shouldCountAnIdleDirectPlayAgainWhenItsPlayerReportsThatItPlays() {
+    var directPlay = playDirectPlay(server);
+    suspendAsIdle(directPlay);
+
+    server.report(directPlay, PlaybackState.PLAYING);
+    server.report(directPlay, PlaybackState.PLAYING);
+
+    assertThat(server.uploadBudgetUseOf(directPlay)).isEqualTo(UploadBudgetUse.COUNTED);
+    assertThat(server.internetStreamsBitrate()).isEqualTo(5_000_000);
+    assertThat(announcedBy(server)).containsExactly(directPlay.getPlaybackSessionId());
+  }
+
+  @ParameterizedTest
+  @EnumSource(value = PlaybackState.class, names = "PLAYING", mode = EnumSource.Mode.EXCLUDE)
+  @DisplayName(
+      "Should still count nothing for an idle direct play when its player reports that it does not"
+          + " play")
+  void shouldStillCountNothingWhenThePlayerOfAnIdleDirectPlayReportsThatItDoesNotPlay(
+      PlaybackState state) {
+    var directPlay = playDirectPlay(server);
+    suspendAsIdle(directPlay);
+
+    server.report(directPlay, state);
+
+    assertThat(server.uploadBudgetUseOf(directPlay)).isEqualTo(UploadBudgetUse.SUSPENDED);
+    assertThat(announcedBy(server)).isEmpty();
+  }
+
+  @Test
+  @DisplayName(
+      "Should keep counting a direct play that requested its source long ago when its player still"
+          + " reports that it plays")
+  void shouldKeepCountingADirectPlayWithoutANewRequestWhenItsPlayerStillReports() {
+    var directPlay = playDirectPlay(server);
+    leaveIdle(directPlay);
+    server.report(directPlay, PlaybackState.PLAYING);
+
+    server.reapSessions();
+
+    assertThat(server.uploadBudgetUseOf(directPlay)).isEqualTo(UploadBudgetUse.COUNTED);
+    assertThat(announcedBy(server)).isEmpty();
+  }
+
+  @Test
+  @DisplayName(
+      "Should give a viewer at another server instance the freed share when a direct play is idle")
+  void shouldGiveAViewerAtAnotherServerInstanceTheFreedShareWhenADirectPlayIsIdle() {
+    var otherViewer = elsewhere.playEncode();
+    var directPlay = playDirectPlay(server);
+    elsewhere.receive(server.snapshot());
+    assertThat(elsewhere.listedVariants(otherViewer)).containsExactly("480p", "360p");
+    leaveIdle(directPlay);
+
+    server.reapSessions();
+    elsewhere.receive(server.snapshot());
+
+    assertThat(elsewhere.listedVariants(otherViewer)).containsExactlyElementsOf(EVERY_VARIANT);
+  }
+
+  @Test
+  @DisplayName(
+      "Should count a moved playback session as another server instance plays it when the direct"
+          + " play that it left here is idle")
+  void shouldCountAMovedPlaybackSessionAsItPlaysElsewhereWhenTheDirectPlayItLeftHereIsIdle() {
+    // The 480p that it plays elsewhere leaves 6.4 Mb/s, room for every variant.
+    var moved = UUID.randomUUID();
+    var otherViewer = server.playEncode();
+    var leftHere = playDirectPlay(server, moved);
+    elsewhere.playEncode(startPlaybackBuilder().playbackSessionId(moved));
+    server.receive(elsewhere.snapshot());
+    assertThat(server.listedVariants(otherViewer)).containsExactly("480p", "360p");
+    leaveIdle(leftHere);
+
+    server.reapSessions();
+
+    assertThat(server.listedVariants(otherViewer)).containsExactlyElementsOf(EVERY_VARIANT);
+  }
+
+  @Test
+  @DisplayName(
+      "Should announce nothing for a moved playback session when the direct play that it left here"
+          + " is idle")
+  void shouldAnnounceNothingForAMovedPlaybackSessionWhenTheDirectPlayItLeftHereIsIdle() {
+    var moved = UUID.randomUUID();
+    var leftHere = playDirectPlay(server, moved);
+    playDirectPlay(elsewhere, moved);
+    server.receive(elsewhere.snapshot());
+    leaveIdle(leftHere);
+
+    server.reapSessions();
+
+    assertThat(server.uploadBudgetUseOf(leftHere)).isEqualTo(UploadBudgetUse.SUSPENDED);
+    assertThat(announcedBy(server)).isEmpty();
+  }
+
+  private StreamSession playDirectPlay(StreamingServerInstance instance) {
+    return playDirectPlay(instance, UUID.randomUUID());
+  }
+
+  private StreamSession playDirectPlay(StreamingServerInstance instance, UUID playbackSessionId) {
+    return instance.play5MegabitDirectPlay(
+        startPlaybackBuilder().playbackSessionId(playbackSessionId), source);
+  }
+
+  private void leaveIdle(StreamSession session) {
+    session.setLastAccessedAt(clock.instant().minus(LONGER_THAN_THE_SESSION_TIMEOUT));
+  }
+
+  private void suspendAsIdle(StreamSession directPlay) {
+    leaveIdle(directPlay);
+    server.reapSessions();
+    assertThat(server.uploadBudgetUseOf(directPlay)).isEqualTo(UploadBudgetUse.SUSPENDED);
+    server.playbackChanges().clear();
+  }
+
+  private static List<UUID> announcedBy(StreamingServerInstance instance) {
+    return instance.playbackChanges().getEventsOfType(PlaybackSessionChangedEvent.class).stream()
+        .map(PlaybackSessionChangedEvent::playbackSessionId)
+        .toList();
+  }
+}

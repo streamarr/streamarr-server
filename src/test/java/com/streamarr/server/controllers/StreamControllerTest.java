@@ -218,7 +218,9 @@ class StreamControllerTest {
 
   private DirectPlaySourceService directPlaySources() {
     return new DirectPlaySourceService(
-        new RemoteTranscodeProperties(UUID.randomUUID(), mediaRoot.toString()), directPlayMetrics);
+        new RemoteTranscodeProperties(UUID.randomUUID(), mediaRoot.toString()),
+        directPlayMetrics,
+        rig.lifecycle());
   }
 
   private SubtitleSegments subtitleSegments() {
