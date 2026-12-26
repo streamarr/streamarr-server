@@ -45,7 +45,7 @@ public class HouseholdAdministrationService {
   private Outcome<Household, AdministrationRejections.CreateHousehold>
       createHouseholdInsideTransaction(AuthenticatedIdentity identity, String name) {
     authorizationService.requireAllowed(identity, new Intent.CreateHousehold());
-    if (isBlank(name)) {
+    if (!NameRule.accepts(name)) {
       return Outcome.rejected(new AdministrationRejections.HouseholdNameRequired());
     }
 
@@ -61,7 +61,7 @@ public class HouseholdAdministrationService {
       return Outcome.rejected(refusal.get());
     }
 
-    if (isBlank(name)) {
+    if (!NameRule.accepts(name)) {
       return Outcome.rejected(new AdministrationRejections.HouseholdNameRequired());
     }
 
@@ -93,9 +93,5 @@ public class HouseholdAdministrationService {
   private boolean mayViewHousehold(AuthenticatedIdentity identity, UUID householdId) {
     return authorizationService.isAllowed(
         identity, new Intent.ViewHouseholdAdministration(householdId));
-  }
-
-  private static boolean isBlank(String value) {
-    return value == null || value.isBlank();
   }
 }
