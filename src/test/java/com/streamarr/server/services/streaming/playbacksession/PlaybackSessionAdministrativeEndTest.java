@@ -67,7 +67,7 @@ class PlaybackSessionAdministrativeEndTest {
     assertThat(failureOf(started)).isEqualTo(ENDED_BY_A_SERVER_ADMIN);
   }
 
-  // An open playback session refuses the restart that its signed stream URL asks for (ADR 0119).
+  // No stream request starts a playback session again while this process holds it.
   @Test
   @DisplayName("Should keep holding the playback session when a ServerAdmin ended what it plays")
   void shouldKeepHoldingThePlaybackSessionWhenAServerAdminEndedWhatItPlays() {
