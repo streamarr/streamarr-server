@@ -74,7 +74,7 @@ final class WorkerPlacement {
     }
 
     var job = refused.job().toBuilder().setJobAttemptId(toProto(UUID.randomUUID())).build();
-    return new StreamSessionJob(refused.registration(), job);
+    return refused.toBuilder().job(job).build();
   }
 
   JobDispatch dispatchTo(

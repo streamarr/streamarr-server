@@ -3,6 +3,7 @@ package com.streamarr.server.fakes;
 import com.streamarr.server.domain.streaming.EncoderBackend;
 import com.streamarr.server.domain.streaming.EncoderInventory;
 import com.streamarr.server.domain.streaming.ExecutionTargetId;
+import com.streamarr.server.domain.streaming.JobAttemptDescriber;
 import com.streamarr.server.domain.streaming.StreamSessionRegistration;
 import com.streamarr.server.domain.streaming.TranscodeDecision;
 import com.streamarr.server.domain.streaming.TranscodeFailure;
@@ -146,6 +147,10 @@ public class FakeTranscodeExecutor
       case TargetedStart.Refused(var reason) -> throw untargetedRefusal(reason);
     };
   }
+
+  // Its workers use no descriptions.
+  @Override
+  public void describe(UUID jobAttemptId, JobAttemptDescriber describer) {}
 
   // The first target, in failover order, that runs the pinned encoder or advertises an encoder the
   // request can run on.

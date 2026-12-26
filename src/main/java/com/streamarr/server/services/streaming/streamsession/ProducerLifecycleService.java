@@ -35,6 +35,7 @@ import java.util.OptionalInt;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.concurrent.locks.ReentrantLock;
 import java.util.function.BiFunction;
 import java.util.function.Consumer;
 import java.util.function.Function;
@@ -56,6 +57,7 @@ public class ProducerLifecycleService {
   private final JobAttemptPauser jobAttemptPauser;
   private final UnservedSegments unservedSegments;
   private final Clock clock;
+  private final JobAttemptDescriptions descriptions;
   private final VariantDispatcher dispatch;
   private final VariantMedia.Source media;
   private final Duration timeBetweenAccesses;
@@ -84,12 +86,20 @@ public class ProducerLifecycleService {
     this.media = new VariantMedia.Source(segmentStore, properties, jobAttemptPauser);
     this.timeBetweenAccesses = properties.sessionTimeout().dividedBy(2);
     var requests = new VariantJobRequests(session -> MediaSegmentTimelines.of(session, properties));
+    this.descriptions =
+        JobAttemptDescriptions.builder()
+            .jobAttemptControl(jobAttemptControl)
+            .runtimeRegistry(runtimeRegistry)
+            .clock(this.clock)
+            .selection(this::selection)
+            .build();
     this.dispatch =
         VariantDispatcher.builder()
             .connectedWorkers(connectedWorkers)
             .jobAttemptControl(jobAttemptControl)
             .registry(runtimeRegistry)
             .requests(requests)
+            .descriptions(descriptions)
             .build();
   }
 
@@ -492,6 +502,7 @@ public class ProducerLifecycleService {
     }
 
     jobAttemptPauser.mediaSegmentRequested(request.registration(), index);
+    descriptions.mediaRequested(request, found.get().endOf(request.segmentName()));
     var owner = lookup.find();
     if (owner.isEmpty()) {
       return;
@@ -548,9 +559,21 @@ public class ProducerLifecycleService {
                   .audioRenditionStreamIndex(OptionalInt.of(streamIndex))
                   .arrival(requestArrivals.incrementAndGet())
                   .build();
+          noteRequestedAudio(request);
           startTheFirstProducer(request, lookup);
           return request;
         });
+  }
+
+  // An initialization segment holds no media.
+  private void noteRequestedAudio(SegmentRequest request) {
+    if (SegmentNames.indexOf(request.segmentName()).isEmpty()) {
+      return;
+    }
+
+    offered(request)
+        .ifPresent(
+            variant -> descriptions.mediaRequested(request, variant.endOf(request.segmentName())));
   }
 
   // A stream session that started again from its signed decisions has no producer until a segment
@@ -667,6 +690,21 @@ public class ProducerLifecycleService {
    */
   public void segmentRequestEnded(@NonNull SegmentRequest ended) {
     jobAttemptPauser.segmentRequestEnded(ended);
+    descriptions.requestEnded(ended);
+    descriptions.tellWorkers(ended.registration());
+  }
+
+  /** The player reported its position, which {@link #describeJobAttempts} passes on. */
+  void viewerReported(@NonNull StreamSessionRegistration registration) {
+    runtimeRegistry
+        .find(registration)
+        .flatMap(StreamSession::getLatestTimelineReport)
+        .ifPresent(report -> descriptions.viewerReported(registration, report));
+  }
+
+  /** Tells the workers what they do not know yet about the stream session's job attempts. */
+  void describeJobAttempts(@NonNull StreamSessionRegistration registration) {
+    descriptions.tellWorkers(registration);
   }
 
   /**
@@ -775,6 +813,7 @@ public class ProducerLifecycleService {
       // Seek state belongs to the stopped attempts. Delivery cleanup can outlive this
       // registration.
       jobAttemptPauser.forgetSession(registration);
+      descriptions.forget(registration);
     }
   }
 
@@ -865,6 +904,16 @@ public class ProducerLifecycleService {
       return holding.call(action::get);
     } finally {
       lock.unlock();
+      tellWorkersOnceReleased(registration, lock);
+    }
+  }
+
+  // Everything that starts a job attempt or changes its purpose holds the session mutex. A thread
+  // that took the mutex again tells the workers when it releases the mutex for the last time.
+  private void tellWorkersOnceReleased(
+      StreamSessionRegistration registration, ReentrantLock released) {
+    if (!released.isHeldByCurrentThread()) {
+      descriptions.tellWorkers(registration);
     }
   }
 }

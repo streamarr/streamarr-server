@@ -1,11 +1,15 @@
 package com.streamarr.server.services.streaming.remote;
 
+import static com.streamarr.server.services.streaming.remote.protocol.ProtoUuid.fromProto;
 import static com.streamarr.server.services.streaming.remote.protocol.ProtoUuid.toProto;
 
+import com.streamarr.server.domain.streaming.JobAttemptDescriber;
 import com.streamarr.server.services.streaming.remote.protocol.ProtoUuid;
+import com.streamarr.server.services.streaming.remote.protocol.RemoteJobAttemptDescriptionMapper;
 import com.streamarr.server.services.streaming.remote.subtitle.SubtitleReportLimits;
 import com.streamarr.server.services.streaming.remote.upload.SegmentUploadLimits;
 import com.streamarr.transcode.v1.CancelProbeCommand;
+import com.streamarr.transcode.v1.DescribeJobAttemptCommand;
 import com.streamarr.transcode.v1.EstablishWorkerSessionResponse;
 import com.streamarr.transcode.v1.HoldBackCommand;
 import com.streamarr.transcode.v1.HoldBackJobAttempts;
@@ -58,6 +62,7 @@ final class WorkerCommands {
     var accepted =
         WorkerSessionAccepted.newBuilder()
             .setWorkerSessionId(toProto(workerSessionId))
+            .setDescribesJobAttempts(true)
             .setSegmentUploadLimit(SegmentUploadLimits.MAXIMUM_SEGMENT_UPLOADS_PER_WORKER)
             .setProbeReportLimit(ProbeReportLimits.REPORT_CALLS_PER_WORKER)
             .setProbeReportLengthLimitBytes(probeReportLimits.lengthLimitBytes())
@@ -82,9 +87,31 @@ final class WorkerCommands {
     }
   }
 
-  boolean startVariant(@NonNull VariantJob job) {
+  boolean startVariant(@NonNull VariantJob job, @NonNull JobAttemptDescriber describer) {
     var command = StartVariantCommand.newBuilder().setTarget(worker).setJob(job);
-    return trySend(EstablishWorkerSessionResponse.newBuilder().setStartVariant(command).build());
+    synchronized (sendLock) {
+      describer
+          .describe(fromProto(job.getJobAttemptId()))
+          .map(RemoteJobAttemptDescriptionMapper::toProto)
+          .ifPresent(command::setDescription);
+      return trySend(EstablishWorkerSessionResponse.newBuilder().setStartVariant(command).build());
+    }
+  }
+
+  /** Asks the describer once no other command is being written, so the last description is new. */
+  void describeJobAttempt(@NonNull UUID jobAttemptId, @NonNull JobAttemptDescriber describer) {
+    synchronized (sendLock) {
+      describer
+          .describe(jobAttemptId)
+          .map(description ->
+              DescribeJobAttemptCommand.newBuilder()
+                  .setTarget(worker)
+                  .setJobAttemptId(toProto(jobAttemptId))
+                  .setDescription(RemoteJobAttemptDescriptionMapper.toProto(description)))
+          .map(command ->
+              EstablishWorkerSessionResponse.newBuilder().setDescribeJobAttempt(command).build())
+          .ifPresent(this::trySend);
+    }
   }
 
   void stopVariant(@NonNull Uuid jobAttemptId) {

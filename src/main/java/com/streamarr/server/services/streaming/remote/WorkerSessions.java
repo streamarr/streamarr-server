@@ -2,6 +2,7 @@ package com.streamarr.server.services.streaming.remote;
 
 import com.streamarr.server.domain.streaming.EncoderInventory;
 import com.streamarr.server.domain.streaming.ExecutionTargetId;
+import com.streamarr.server.domain.streaming.JobAttemptDescriber;
 import com.streamarr.server.domain.streaming.StreamSessionRegistration;
 import com.streamarr.server.domain.streaming.TranscodeFailure;
 import com.streamarr.server.domain.streaming.WorkerVerifiedEncoder;
@@ -73,9 +74,9 @@ public final class WorkerSessions
   @SuppressWarnings("java:S1068") // Lombok's @Locked.Read and @Locked.Write use this field by name.
   private final ReadWriteLock lifecycle = new ReentrantReadWriteLock(true);
 
-  // startSubtitleExtraction, yieldToSeek, holdBack and isRunningWithoutKnownFailure take neither
-  // the sessions monitor nor the lifecycle lock, so none waits while a worker's stream delays a
-  // holder of the monitor. The state lock is innermost and covers only the read or write.
+  // startSubtitleExtraction, describe, yieldToSeek, holdBack and isRunningWithoutKnownFailure take
+  // neither the sessions monitor nor the lifecycle lock, so none waits while a worker's stream
+  // delays a holder of the monitor. The state lock is innermost and covers only the read or write.
   private final Object stateLock = new Object();
   private State state = State.STOPPED;
 
@@ -270,6 +271,12 @@ public final class WorkerSessions
 
   public boolean stopLeftVariant(@NonNull LeftVariantStop stop) {
     return whileStarted(() -> control.stopLeftVariant(stop));
+  }
+
+  // Not under this monitor: a slow connection to one worker must not delay another viewer. Sessions
+  // that have stopped run no job attempt to describe.
+  public void describe(@NonNull UUID jobAttemptId, @NonNull JobAttemptDescriber describer) {
+    jobs.describe(jobAttemptId, describer);
   }
 
   // Not under this monitor: a dispatch or a stop can hold it while it waits for another worker's

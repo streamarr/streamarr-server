@@ -2,6 +2,7 @@ package com.streamarr.server.services.streaming.remote.variant;
 
 import com.streamarr.server.domain.streaming.EncoderInventory;
 import com.streamarr.server.domain.streaming.ExecutionTargetId;
+import com.streamarr.server.domain.streaming.JobAttemptDescriber;
 import com.streamarr.server.domain.streaming.StreamSessionRegistration;
 import com.streamarr.server.domain.streaming.TranscodeDecision;
 import com.streamarr.server.domain.streaming.TranscodeFailure;
@@ -44,9 +45,8 @@ public final class RemoteTranscodeExecutor
 
   @Override
   public TranscodeHandle start(TranscodeRequest request) {
-    var job = new StreamSessionJob(request.registration(), jobMapper.map(request));
     return sessions
-        .dispatch(job, request.pinnedEncoder())
+        .dispatch(jobOf(request), request.pinnedEncoder())
         .map(accepted -> handleFor(accepted, request))
         .orElseThrow(
             () -> new TranscodeException("No connected transcode worker can run this variant"));
@@ -54,18 +54,30 @@ public final class RemoteTranscodeExecutor
 
   @Override
   public TargetedStart start(TranscodeRequest request, ExecutionTargetId target) {
-    var job = new StreamSessionJob(request.registration(), jobMapper.map(request));
-    return switch (sessions.dispatchTo(target, job, request.pinnedEncoder())) {
+    return switch (sessions.dispatchTo(target, jobOf(request), request.pinnedEncoder())) {
       case JobDispatch.Dispatched accepted ->
           new TargetedStart.Accepted(handleFor(accepted, request));
       case JobDispatch.Refused(var reason) -> new TargetedStart.Refused(reason);
     };
   }
 
+  private StreamSessionJob jobOf(TranscodeRequest request) {
+    return StreamSessionJob.builder()
+        .registration(request.registration())
+        .job(jobMapper.map(request))
+        .describer(request.describer())
+        .build();
+  }
+
   private static TranscodeHandle handleFor(
       JobDispatch.Dispatched accepted, TranscodeRequest request) {
     return TranscodeHandle.remoteDispatch(
         accepted.jobAttemptId(), TranscodeStatus.ACTIVE, request.startSequenceNumber());
+  }
+
+  @Override
+  public void describe(@NonNull UUID jobAttemptId, @NonNull JobAttemptDescriber describer) {
+    sessions.describe(jobAttemptId, describer);
   }
 
   @Override

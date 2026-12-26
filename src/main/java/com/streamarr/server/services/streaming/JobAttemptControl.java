@@ -1,6 +1,7 @@
 package com.streamarr.server.services.streaming;
 
 import com.streamarr.server.domain.streaming.ExecutionTargetId;
+import com.streamarr.server.domain.streaming.JobAttemptDescriber;
 import com.streamarr.server.domain.streaming.StreamSessionRegistration;
 import com.streamarr.server.domain.streaming.TranscodeFailure;
 import com.streamarr.server.domain.streaming.TranscodeHandle;
@@ -8,7 +9,7 @@ import com.streamarr.server.domain.streaming.TranscodeRequest;
 import java.util.Optional;
 import java.util.UUID;
 
-/** Starts and stops job attempts, and answers questions about them. */
+/** Starts, describes and stops job attempts, and answers questions about them. */
 public interface JobAttemptControl {
 
   /**
@@ -23,6 +24,13 @@ public interface JobAttemptControl {
    * TranscodeException} when the job attempt cannot be built, as for an unmappable source.
    */
   TargetedStart start(TranscodeRequest request, ExecutionTargetId target);
+
+  /**
+   * Tells the job attempt's worker what the describer says once no other command is being written
+   * to it (ADR 0137). Does nothing when the describer is silent, the job attempt does not run or
+   * its worker uses no descriptions. Never waits for a dispatch, a stop or a publication.
+   */
+  void describe(UUID jobAttemptId, JobAttemptDescriber describer);
 
   void stop(StreamSessionRegistration registration);
 

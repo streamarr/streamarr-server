@@ -201,7 +201,7 @@ abstract sealed class VariantLifecycle permits CopyVariantLifecycle, EncodeVaria
 
     var index = SegmentNames.indexOf(name).orElseThrow();
     // A failed dispatch still leaves the seek for recovery to finish.
-    media.seekStarted(request);
+    dispatch.seekStarted(media, request);
     if (!stopAndCheckCurrentAttempt(media, observed.get().attemptId())) {
       return false;
     }

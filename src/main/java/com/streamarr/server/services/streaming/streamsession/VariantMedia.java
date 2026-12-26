@@ -162,6 +162,11 @@ record VariantMedia(@NonNull StreamSession session, @NonNull String label, @NonN
     return Math.min(index, session.getLastSegmentWithSourceMedia().orElse(index));
   }
 
+  /** Where the media segment ends, from the start of the media. */
+  Duration endOf(String mediaSegmentName) {
+    return timeline().mediaSegmentEnd(SegmentNames.indexOf(mediaSegmentName).orElseThrow());
+  }
+
   MediaSegmentTimeline timeline() {
     return MediaSegmentTimelines.of(session, source.properties());
   }

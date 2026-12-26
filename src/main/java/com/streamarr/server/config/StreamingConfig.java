@@ -39,6 +39,7 @@ import com.streamarr.server.services.streaming.streamsession.MediaSegmentPublica
 import com.streamarr.server.services.streaming.streamsession.ProducerLifecycleService;
 import com.streamarr.server.services.streaming.streamsession.ShortCopyListener;
 import com.streamarr.server.services.streaming.streamsession.StreamSessionService;
+import com.streamarr.server.services.streaming.streamsession.ViewerReportListener;
 import com.streamarr.server.services.streaming.subtitle.SessionMediaChooser;
 import io.micrometer.core.instrument.MeterRegistry;
 import java.nio.file.Path;
@@ -148,6 +149,12 @@ public class StreamingConfig {
       RuntimeStreamSessionRegistry runtimeStreamSessionRegistry,
       JobAttemptPauser jobAttemptPauser) {
     return new MediaSegmentPublicationListener(runtimeStreamSessionRegistry, jobAttemptPauser);
+  }
+
+  @Bean
+  public ViewerReportListener viewerReportListener(
+      ProducerLifecycleService producerLifecycleService) {
+    return new ViewerReportListener(producerLifecycleService);
   }
 
   @Bean

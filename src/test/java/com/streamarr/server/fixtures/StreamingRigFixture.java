@@ -19,6 +19,7 @@ import com.streamarr.server.services.streaming.delivery.SegmentDeliveryCoordinat
 import com.streamarr.server.services.streaming.streamsession.JobAttemptPauser;
 import com.streamarr.server.services.streaming.streamsession.MediaSegmentPublicationListener;
 import com.streamarr.server.services.streaming.streamsession.ProducerLifecycleService;
+import com.streamarr.server.services.streaming.streamsession.ViewerReportListener;
 import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.time.Clock;
@@ -95,6 +96,7 @@ public final class StreamingRigFixture {
             new MediaSegmentPublicationListener(runtimeRegistry, jobAttemptPauser))
         .passedOverAudioSegments(passedOverAudioSegments)
         .jobAttemptPauser(jobAttemptPauser)
+        .viewerReports(new ViewerReportListener(lifecycle, Runnable::run))
         .build();
   }
 
@@ -120,5 +122,6 @@ public final class StreamingRigFixture {
       UnservedSegments unservedSegments,
       MediaSegmentPublicationListener mediaSegmentPublications,
       PassedOverAudioSegments passedOverAudioSegments,
-      JobAttemptPauser jobAttemptPauser) {}
+      JobAttemptPauser jobAttemptPauser,
+      ViewerReportListener viewerReports) {}
 }

@@ -9,6 +9,7 @@ import com.streamarr.server.exceptions.TranscodeException;
 import com.streamarr.server.services.streaming.ConnectedWorkers;
 import com.streamarr.server.services.streaming.JobAttemptControl;
 import com.streamarr.server.services.streaming.RuntimeStreamSessionRegistry;
+import com.streamarr.server.services.streaming.SegmentRequest;
 import com.streamarr.server.services.streaming.StartRefusal;
 import com.streamarr.server.services.streaming.TargetedStart;
 import com.streamarr.server.services.streaming.VariantRequirements;
@@ -26,6 +27,7 @@ final class VariantDispatcher {
   @Getter private final JobAttemptControl jobAttemptControl;
   @Getter private final RuntimeStreamSessionRegistry registry;
   private final VariantJobRequests requests;
+  private final JobAttemptDescriptions descriptions;
 
   SlotShortage shortage(VariantRequirements requirements) {
     if (connectedWorkers.availableSlots(requirements) > 0) {
@@ -75,7 +77,16 @@ final class VariantDispatcher {
   }
 
   private TranscodeRequest newAttempt(VariantMedia media, int index) {
-    return requests.create(media.session(), media.label(), media.startWithSourceMedia(index));
+    return requests
+        .create(media.session(), media.label(), media.startWithSourceMedia(index))
+        .toBuilder()
+        .describer(descriptions.describerOf(media.registration(), media.label()))
+        .build();
+  }
+
+  void seekStarted(VariantMedia media, SegmentRequest starting) {
+    media.seekStarted(starting);
+    descriptions.seekStarted(starting, media.endOf(starting.segmentName()));
   }
 
   private static void install(VariantMedia media, TranscodeHandle accepted) {

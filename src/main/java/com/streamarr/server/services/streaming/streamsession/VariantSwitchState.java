@@ -17,6 +17,12 @@ record VariantSwitchState(
     return latestRequest.variantLabel();
   }
 
+  /** The player last received a segment of the variant and now requests another one (ADR 0089). */
+  boolean isLeft(String variantLabel) {
+    return !requestedLabel().equals(variantLabel)
+        && playingLabel.filter(variantLabel::equals).isPresent();
+  }
+
   boolean startsSwitch() {
     return latestRequest.arrival() == switchArrival;
   }

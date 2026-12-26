@@ -104,7 +104,7 @@ final class WorkerConnection extends JobAttemptRoute implements WorkerCapacityMe
     }
 
     var sent = withSoftwareEncoderFlag(job, dispatch.get());
-    return jobAttempts.start(this, new StreamSessionJob(registration, sent), dispatch.get());
+    return jobAttempts.start(this, streamSessionJob.toBuilder().job(sent).build(), dispatch.get());
   }
 
   // A job on a software encoder asks for it even where the worker counts it: the worker may offer

@@ -1,0 +1,201 @@
+package com.streamarr.server.services.streaming.remote;
+
+import static com.streamarr.server.fixtures.RemoteWorkerFixtures.SOURCE_NAMESPACE_ID;
+import static com.streamarr.server.fixtures.RemoteWorkerFixtures.softwareEncoder;
+import static com.streamarr.server.fixtures.StreamSessionFixture.defaultLadderSessionBuilder;
+import static com.streamarr.server.services.streaming.remote.LiveWorkerConnectionRegistryFixture.registration;
+import static com.streamarr.transcode.v1.VideoCodecFamily.VIDEO_CODEC_FAMILY_H264;
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.awaitility.Awaitility.await;
+
+import com.streamarr.server.domain.streaming.PlaybackState;
+import com.streamarr.server.domain.streaming.StreamSession;
+import com.streamarr.server.fakes.FakeRuntimeStreamSessionRegistry;
+import com.streamarr.server.fakes.FakeSegmentStore;
+import com.streamarr.server.fakes.MutableClock;
+import com.streamarr.server.fixtures.StreamingRigFixture;
+import com.streamarr.server.properties.StreamingProperties;
+import com.streamarr.server.services.events.watchprogress.StreamSessionTimelineReportedEvent;
+import com.streamarr.server.services.streaming.delivery.SegmentDelivery;
+import com.streamarr.server.services.streaming.events.MediaSegmentPublishedEvent;
+import com.streamarr.server.services.streaming.remote.variant.RemoteTranscodeExecutor;
+import com.streamarr.server.support.BoundedTask;
+import com.streamarr.transcode.v1.EstablishWorkerSessionResponse;
+import com.streamarr.transcode.v1.JobAttemptFailed;
+import com.streamarr.transcode.v1.JobAttemptFailure;
+import com.streamarr.transcode.v1.JobAttemptStarted;
+import com.streamarr.transcode.v1.Uuid;
+import com.streamarr.transcode.v1.VariantJob;
+import com.streamarr.transcode.v1.WorkerRegistration;
+import com.streamarr.transcode.v1.WorkerVerifiedVideoEncoder;
+import java.nio.file.Path;
+import java.time.Duration;
+import java.util.List;
+import java.util.UUID;
+import java.util.stream.IntStream;
+
+/**
+ * Playback on workers that a test drives without a socket. Segments last 6 s, and every stream
+ * session has the default ladder, which lists 480p first.
+ */
+final class FakeWorkerPlayback {
+
+  static final Duration BOUND = Duration.ofSeconds(5);
+  private static final WorkerVerifiedVideoEncoder SOFTWARE_ENCODER =
+      softwareEncoder(VIDEO_CODEC_FAMILY_H264, "libx264");
+
+  private final MutableClock clock = new MutableClock();
+  private final FakeSegmentStore store = new FakeSegmentStore();
+  private final FakeRuntimeStreamSessionRegistry streamSessions =
+      new FakeRuntimeStreamSessionRegistry();
+  private final InProcessListener listener =
+      InProcessListener.serving(
+          InProcessListener.defaultSessions()
+              .segmentStore(store)
+              .stillRegistered(streamSessions::isRegistered)
+              .eventPublisher(this::publish));
+  private final StreamingRigFixture.StreamingRig rig =
+      StreamingRigFixture.streamingRigBuilder()
+          .transcodeExecutor(
+              new RemoteTranscodeExecutor(
+                  listener.sessions(), SOURCE_NAMESPACE_ID, Path.of("/media")))
+          .segmentStore(store)
+          .properties(StreamingProperties.builder().build())
+          .runtimeRegistry(streamSessions)
+          .heldRequests(listener.sessions().heldSegmentRequests())
+          .clock(clock)
+          .jobAttemptPauserClock(clock)
+          .build();
+
+  // As the server's listeners do.
+  private void publish(Object event) {
+    if (event instanceof MediaSegmentPublishedEvent published) {
+      rig.mediaSegmentPublications().onMediaSegmentPublished(published);
+    }
+  }
+
+  MutableClock clock() {
+    return clock;
+  }
+
+  /** A worker that uses descriptions, chooses what it pauses and makes room. */
+  ReportingWorker connectDescribedWorker(int slots) {
+    return ReportingWorker.connect(listener, describedWorker(slots));
+  }
+
+  ReportingWorker connectDescribedWorker(int slots, PausingTransport connection) {
+    return ReportingWorker.connect(listener, describedWorker(slots), connection);
+  }
+
+  /** A worker that knows none of that. */
+  ReportingWorker connectUndescribedWorker(int slots) {
+    return ReportingWorker.connect(listener, undescribedWorker(slots));
+  }
+
+  private static WorkerRegistration describedWorker(int slots) {
+    var registration = undescribedWorker(slots).toBuilder();
+    registration.getCapabilitiesBuilder().setChoosesPausesAndMakesRoom(true);
+    return registration.build();
+  }
+
+  private static WorkerRegistration undescribedWorker(int slots) {
+    return registration(UUID.randomUUID(), SOFTWARE_ENCODER).toBuilder()
+        .setAvailableSlots(slots)
+        .build();
+  }
+
+  StreamSession watching480p() {
+    var session = defaultLadderSessionBuilder().build();
+    streamSessions.register(session);
+    return rig.lifecycle().startFirstListedVariant(session);
+  }
+
+  /** The player has received the first media segment of 480p, which the worker runs. */
+  StreamSession playing480p(ReportingWorker worker) throws Exception {
+    var session = watching480p();
+    try (var request = requesting(session, "480p/segment0.m4s")) {
+      store(worker, startedJobs(worker).getLast(), "segment0.m4s");
+      assertThat(request.await(BOUND)).isInstanceOf(SegmentDelivery.Ready.class);
+    }
+
+    return session;
+  }
+
+  /** A segment request that waits for its segment when this returns. */
+  BoundedTask<SegmentDelivery> requesting(StreamSession session, String segmentName) {
+    return waiting(startRequest(session, segmentName));
+  }
+
+  BoundedTask<SegmentDelivery> requestingAudio(
+      StreamSession session, int streamIndex, String segmentName) {
+    return waiting(
+        BoundedTask.start(() ->
+            rig.coordinator()
+                .deliverAudioRendition(session.getRegistration(), streamIndex, segmentName)));
+  }
+
+  static BoundedTask<SegmentDelivery> waiting(BoundedTask<SegmentDelivery> request) {
+    await().atMost(BOUND).until(request::isAwaitingALatchWithDeadline);
+    return request;
+  }
+
+  BoundedTask<SegmentDelivery> startRequest(StreamSession session, String segmentName) {
+    var variantLabel = segmentName.substring(0, segmentName.indexOf('/'));
+    return BoundedTask.start(
+        () -> rig.coordinator().deliver(session.getRegistration(), variantLabel, segmentName));
+  }
+
+  /** Requests a segment that is already stored. */
+  void fetch(StreamSession session, String segmentName) throws Exception {
+    try (var request = startRequest(session, segmentName)) {
+      assertThat(request.await(BOUND)).isInstanceOf(SegmentDelivery.Ready.class);
+    }
+  }
+
+  void report(StreamSession session, int positionSeconds, PlaybackState state) {
+    streamSessions.updatePlaybackState(session.getRegistration(), positionSeconds, state);
+    rig.viewerReports()
+        .onStreamSessionTimelineReported(
+            new StreamSessionTimelineReportedEvent(session.getRegistration()));
+  }
+
+  static List<VariantJob> startedJobs(ReportingWorker worker) {
+    return worker.commands().stream()
+        .filter(EstablishWorkerSessionResponse::hasStartVariant)
+        .map(command -> command.getStartVariant().getJob())
+        .toList();
+  }
+
+  static List<Uuid> stoppedJobAttempts(ReportingWorker worker) {
+    return worker.commands().stream()
+        .filter(EstablishWorkerSessionResponse::hasStopVariant)
+        .map(command -> command.getStopVariant().getJobAttemptId())
+        .toList();
+  }
+
+  static void storeAll(ReportingWorker worker, VariantJob job, int first, int last) {
+    IntStream.rangeClosed(first, last)
+        .forEach(index -> store(worker, job, "segment" + index + ".m4s"));
+  }
+
+  static void store(ReportingWorker worker, VariantJob job, String segmentName) {
+    reportStarted(worker, job);
+    assertThat(worker.upload(worker.segmentOf(job, segmentName)).isOk()).isTrue();
+  }
+
+  static void reportStarted(ReportingWorker worker, VariantJob job) {
+    worker.reportStarted(
+        JobAttemptStarted.newBuilder()
+            .setJobAttemptId(job.getJobAttemptId())
+            .setEncoderBackend(SOFTWARE_ENCODER.getBackend())
+            .build());
+  }
+
+  static void reportFailed(ReportingWorker worker, VariantJob job, JobAttemptFailure failure) {
+    worker.reportFailed(
+        JobAttemptFailed.newBuilder()
+            .setJobAttemptId(job.getJobAttemptId())
+            .setFailure(failure)
+            .build());
+  }
+}

@@ -22,6 +22,7 @@ import com.google.protobuf.ByteString;
 import com.streamarr.server.domain.streaming.AudioDecision;
 import com.streamarr.server.domain.streaming.EncoderInventory;
 import com.streamarr.server.domain.streaming.ExecutionTargetId;
+import com.streamarr.server.domain.streaming.JobAttemptDescriber;
 import com.streamarr.server.domain.streaming.StreamSession;
 import com.streamarr.server.domain.streaming.StreamSessionRegistration;
 import com.streamarr.server.domain.streaming.TranscodeDecision;
@@ -611,6 +612,11 @@ class HeldSegmentRequestConcurrencyIT {
     @Override
     public TargetedStart start(TranscodeRequest request, ExecutionTargetId target) {
       return delegate.start(request, target);
+    }
+
+    @Override
+    public void describe(UUID jobAttemptId, JobAttemptDescriber describer) {
+      delegate.describe(jobAttemptId, describer);
     }
 
     @Override

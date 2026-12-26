@@ -2,6 +2,7 @@ package com.streamarr.server.services.streaming.remote;
 
 import static com.streamarr.server.services.streaming.remote.protocol.ProtoUuid.fromProto;
 
+import com.streamarr.server.domain.streaming.JobAttemptDescriber;
 import com.streamarr.server.domain.streaming.StreamSessionRegistration;
 import com.streamarr.server.services.streaming.StartRefusal;
 import com.streamarr.transcode.v1.SegmentUploadMetadata;
@@ -46,6 +47,7 @@ final class ActiveJobAttempt {
   final StreamSessionRegistration registration;
   final VariantJob job;
   final VariantDispatch dispatch;
+  private final JobAttemptDescriber describer;
   private final Optional<CompletableFuture<Boolean>> confirmation;
   // Held while the store moves an upload's file into place, which a slow disk can hold up. Only
   // the job attempt's next upload waits for it.
@@ -65,6 +67,8 @@ final class ActiveJobAttempt {
     job = streamSessionJob.job();
     id = fromProto(job.getJobAttemptId());
     this.dispatch = dispatch;
+    describer =
+        route.choosesPausesAndMakesRoom ? streamSessionJob.describer() : JobAttemptDescriber.SILENT;
     confirmation =
         dispatch instanceof VariantDispatch.Encode
             ? Optional.of(new CompletableFuture<>())
@@ -83,11 +87,21 @@ final class ActiveJobAttempt {
           return Optional.of(StartRefusal.ALREADY_ASSIGNED);
         }
 
-        sent = route.commands.startVariant(job);
+        sent = route.commands.startVariant(job, describer);
         return sent ? Optional.empty() : Optional.of(StartRefusal.SEND_FAILED);
       } finally {
         moveTo(sent ? State.RUNNING : State.ENDED);
       }
+    }
+  }
+
+  /**
+   * Describes the running job attempt again. It takes no transition lock, so a stop can come first.
+   * A start that is still being written describes the job attempt itself.
+   */
+  void describe(JobAttemptDescriber current) {
+    if (route.choosesPausesAndMakesRoom && isRunning()) {
+      route.commands.describeJobAttempt(id, current);
     }
   }
 
