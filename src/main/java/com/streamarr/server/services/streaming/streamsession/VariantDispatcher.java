@@ -31,7 +31,7 @@ final class VariantDispatcher {
   @Getter private final JobAttemptControl jobAttemptControl;
   @Getter private final RuntimeStreamSessionRegistry registry;
   private final VariantJobRequests requests;
-  private final JobAttemptDescriptions descriptions;
+  private final ViewerStatusPublisher viewerStatusPublisher;
 
   SlotShortage shortage(VariantRequirements requirements) {
     if (connectedWorkers.availableSlots(requirements) > 0) {
@@ -110,12 +110,12 @@ final class VariantDispatcher {
   private TranscodeRequest.TranscodeRequestBuilder newAttempt(VariantMedia media, int index) {
     return requests
         .create(media.session(), media.label(), media.startWithSourceMedia(index))
-        .describer(descriptions.describerOf(media.registration(), media.label()));
+        .viewerStatusSource(viewerStatusPublisher.sourceFor(media.registration(), media.label()));
   }
 
   void seekStarted(VariantMedia media, SegmentRequest starting) {
     media.seekStarted(starting);
-    descriptions.seekStarted(starting, media.endOf(starting.segmentName()));
+    viewerStatusPublisher.seekStarted(starting, media.endOf(starting.segmentName()));
   }
 
   private static void install(VariantMedia media, TranscodeHandle accepted) {

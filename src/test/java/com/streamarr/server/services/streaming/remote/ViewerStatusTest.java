@@ -38,8 +38,8 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
 
 @Tag("UnitTest")
-@DisplayName("Job Attempt Description Tests")
-class JobAttemptDescriptionTest {
+@DisplayName("Viewer Status Tests")
+class ViewerStatusTest {
 
   private final FakeWorkerPlayback playback = new FakeWorkerPlayback();
 
@@ -48,19 +48,19 @@ class JobAttemptDescriptionTest {
       "Should say that a seek waits until the first media segment is stored when the viewer seeks")
   void shouldSayThatASeekWaitsUntilTheFirstMediaSegmentIsStoredWhenTheViewerSeeks()
       throws Exception {
-    var worker = playback.connectDescribedWorker(1);
+    var worker = playback.connectWorkerChoosingPauses(1);
     var session = playback.watching480p();
 
     try (var seek = playback.requesting(session, "480p/segment100.m4s")) {
       var job = startedJobs(worker).getLast();
-      assertThat(descriptionsOf(worker, job))
+      assertThat(viewerStatusesOf(worker, job))
           .extracting(ViewerStatus::getSeekWaitsForFirstMediaSegment)
           .containsExactly(true);
 
       store(worker, job, "segment100.m4s");
 
       assertThat(seek.await(BOUND)).isInstanceOf(SegmentDelivery.Ready.class);
-      assertThat(descriptionsOf(worker, job))
+      assertThat(viewerStatusesOf(worker, job))
           .extracting(ViewerStatus::getSeekWaitsForFirstMediaSegment)
           .containsExactly(true, false);
     }
@@ -68,24 +68,24 @@ class JobAttemptDescriptionTest {
 
   @Test
   @DisplayName(
-      "Should describe the earlier variant as left until the player has received a media segment of"
+      "Should call the earlier variant left until the player has received a media segment of"
           + " the new variant when the player switches")
-  void shouldDescribeTheEarlierVariantAsLeftUntilTheNewVariantDeliversWhenThePlayerSwitches()
+  void shouldCallTheEarlierVariantLeftUntilTheNewVariantDeliversWhenThePlayerSwitches()
       throws Exception {
-    var worker = playback.connectDescribedWorker(2);
+    var worker = playback.connectWorkerChoosingPauses(2);
     var session = playback.playing480p(worker);
     var earlier = startedJobs(worker).getLast();
 
     try (var switching = playback.requesting(session, "1080p/segment1.m4s")) {
       var next = startedJobs(worker).getLast();
-      assertThat(descriptionsOf(worker, earlier).getLast().getPurpose())
+      assertThat(viewerStatusesOf(worker, earlier).getLast().getPurpose())
           .isEqualTo(JOB_ATTEMPT_PURPOSE_LEFT_VARIANT);
       assertThat(stoppedJobAttempts(worker)).isEmpty();
 
       store(worker, next, "segment1.m4s");
       switching.await(BOUND);
 
-      assertThat(descriptionsOf(worker, next))
+      assertThat(viewerStatusesOf(worker, next))
           .extracting(ViewerStatus::getPurpose)
           .containsOnly(JOB_ATTEMPT_PURPOSE_NEEDED_VARIANT);
       assertThat(stoppedJobAttempts(worker)).containsExactly(earlier.getJobAttemptId());
@@ -99,10 +99,10 @@ class JobAttemptDescriptionTest {
           + " the player switches")
   void shouldSayThatTheRequestedVariantRunsOnlyOnceItsWorkerHasConfirmedWhenThePlayerSwitches()
       throws Exception {
-    var worker = playback.connectDescribedWorker(1);
+    var worker = playback.connectWorkerChoosingPauses(1);
     var session = playback.playing480p(worker);
     var left = startedJobs(worker).getLast();
-    var other = playback.connectDescribedWorker(1);
+    var other = playback.connectWorkerChoosingPauses(1);
 
     try (var _ = playback.requesting(session, "1080p/segment1.m4s")) {
       assertThat(requestedVariantRuns(worker, left)).containsExactly(false);
@@ -120,10 +120,10 @@ class JobAttemptDescriptionTest {
           + " request waits for it")
   void shouldSayThatTheRequestedVariantNoLongerRunsWhenItsJobAttemptEndsWithoutAWaitingRequest(
       BiConsumer<ReportingWorker, VariantJob> end) throws Exception {
-    var worker = playback.connectDescribedWorker(1);
+    var worker = playback.connectWorkerChoosingPauses(1);
     var session = playback.playing480p(worker);
     var left = startedJobs(worker).getLast();
-    var other = playback.connectDescribedWorker(1);
+    var other = playback.connectWorkerChoosingPauses(1);
     try (var _ = playback.requesting(session, "1080p/segment1.m4s")) {
       reportStarted(other, startedJobs(other).getLast());
     }
@@ -141,12 +141,13 @@ class JobAttemptDescriptionTest {
           + " server still stores its media segment")
   void shouldSayThatTheRequestedVariantNoLongerRunsWhenItsJobAttemptEndsDuringAnUpload(
       BiConsumer<ReportingWorker, VariantJob> end) throws Exception {
-    var worker = playback.connectDescribedWorker(1);
+    var worker = playback.connectWorkerChoosingPauses(1);
     var session = playback.playing480p(worker);
     var left = startedJobs(worker).getLast();
-    var other = playback.connectDescribedWorker(1);
+    var other = playback.connectWorkerChoosingPauses(1);
     var starts = new StartedJobAttempts(other);
-    // A waiting request would send the description itself, or stop the left variant to make room.
+    // A waiting request would send the viewer's status itself, or stop the left variant to make
+    // room.
     playback.requesting(session, "1080p/segment1.m4s").close();
     try (var upload = playback.startStoring(starts.next(), "segment1.m4s")) {
       end.accept(other, startedJobs(other).getLast());
@@ -175,7 +176,7 @@ class JobAttemptDescriptionTest {
       "Should say that the requested variant no longer runs when its job attempt fails and no other"
           + " worker can run it")
   void shouldSayThatTheRequestedVariantNoLongerRunsWhenItsJobAttemptFails() throws Exception {
-    var worker = playback.connectDescribedWorker(2);
+    var worker = playback.connectWorkerChoosingPauses(2);
     var session = playback.playing480p(worker);
     var earlier = startedJobs(worker).getLast();
 
@@ -185,7 +186,7 @@ class JobAttemptDescriptionTest {
       reportFailed(worker, requested, JOB_ATTEMPT_FAILURE_OUTPUT_MISMATCH);
 
       assertThat(switching.await(BOUND)).isInstanceOf(SegmentDelivery.Unrecoverable.class);
-      assertThat(descriptionsOf(worker, earlier).getLast().getPurpose())
+      assertThat(viewerStatusesOf(worker, earlier).getLast().getPurpose())
           .isEqualTo(JOB_ATTEMPT_PURPOSE_LEFT_VARIANT);
       assertThat(requestedVariantRuns(worker, earlier)).containsExactly(false, true, false);
     }
@@ -193,12 +194,11 @@ class JobAttemptDescriptionTest {
 
   @Test
   @DisplayName(
-      "Should describe the variant as left after its start when the player's switch waits until that"
+      "Should call the variant left after its start when the player's switch waits until that"
           + " start is sent")
-  void shouldDescribeTheVariantAsLeftAfterItsStartWhenTheSwitchWaitsForThatStart()
-      throws Exception {
+  void shouldCallTheVariantLeftAfterItsStartWhenTheSwitchWaitsForThatStart() throws Exception {
     var connection = new PausingTransport();
-    var worker = playback.connectDescribedWorker(2, connection);
+    var worker = playback.connectWorkerChoosingPauses(2, connection);
     var session = playback.playing480p(worker);
     connection.pauseAt(EstablishWorkerSessionResponse::hasStartVariant);
 
@@ -211,10 +211,10 @@ class JobAttemptDescriptionTest {
         await().atMost(BOUND).until(switching::isAwaitingALatchWithDeadline);
 
         var relocated = startedJobs(worker).get(1);
-        assertThat(descriptionsOf(worker, relocated))
+        assertThat(viewerStatusesOf(worker, relocated))
             .extracting(ViewerStatus::getPurpose)
             .containsExactly(JOB_ATTEMPT_PURPOSE_NEEDED_VARIANT, JOB_ATTEMPT_PURPOSE_LEFT_VARIANT);
-        assertThat(descriptionsOf(worker, relocated))
+        assertThat(viewerStatusesOf(worker, relocated))
             .extracting(ViewerStatus::getRevision)
             .isSorted()
             .doesNotHaveDuplicates();
@@ -226,17 +226,17 @@ class JobAttemptDescriptionTest {
 
   @Test
   @DisplayName(
-      "Should start another viewer's variant on another worker when a description waits for a slow"
+      "Should start another viewer's variant on another worker when a viewer status waits for a slow"
           + " connection")
-  void shouldStartAnotherViewersVariantWhenADescriptionWaitsForASlowConnection() throws Exception {
+  void shouldStartAnotherViewersVariantWhenAViewerStatusWaitsForASlowConnection() throws Exception {
     var slowConnection = new PausingTransport();
-    var slow = playback.connectDescribedWorker(1, slowConnection);
+    var slow = playback.connectWorkerChoosingPauses(1, slowConnection);
     var session = playback.watching480p();
     slowConnection.pauseAt(EstablishWorkerSessionResponse::hasUpdateViewerStatus);
     var seek = playback.requesting(session, "480p/segment100.m4s");
     store(slow, startedJobs(slow).getLast(), "segment100.m4s");
     slowConnection.awaitPausedCommand();
-    var other = playback.connectDescribedWorker(1);
+    var other = playback.connectWorkerChoosingPauses(1);
 
     var started = BoundedTask.start(playback::watching480p);
     try (seek;
@@ -259,16 +259,16 @@ class JobAttemptDescriptionTest {
   @ParameterizedTest(name = "{0}")
   @MethodSource("reportsAboutARunningJobAttempt")
   @DisplayName(
-      "Should accept a worker's report when a description for another worker waits for a slow"
+      "Should accept a worker's report when a viewer status for another worker waits for a slow"
           + " connection")
-  void shouldAcceptAWorkersReportWhenADescriptionForAnotherWorkerWaitsForASlowConnection(
+  void shouldAcceptAWorkersReportWhenAViewerStatusForAnotherWorkerWaitsForASlowConnection(
       BiConsumer<ReportingWorker, VariantJob> report) throws Exception {
     var slowConnection = new PausingTransport();
-    var playbackOnOtherThreads = FakeWorkerPlayback.describingOnOtherThreads();
-    var slow = playbackOnOtherThreads.connectDescribedWorker(1, slowConnection);
+    var playbackOnOtherThreads = FakeWorkerPlayback.sendingViewerStatusOnOtherThreads();
+    var slow = playbackOnOtherThreads.connectWorkerChoosingPauses(1, slowConnection);
     var session = playbackOnOtherThreads.playing480p(slow);
     var left = startedJobs(slow).getLast();
-    var other = playbackOnOtherThreads.connectDescribedWorker(1);
+    var other = playbackOnOtherThreads.connectWorkerChoosingPauses(1);
     try (var _ = playbackOnOtherThreads.requesting(session, "1080p/segment1.m4s")) {
       var saidThePosition =
           latchFor(slow, () -> positionsOf(slow, left).getLast().equals("advancing 100s"));
@@ -299,7 +299,7 @@ class JobAttemptDescriptionTest {
 
   private static void assertOpens(CountDownLatch latch) throws InterruptedException {
     assertThat(latch.await(BOUND.toSeconds(), TimeUnit.SECONDS))
-        .as("the worker got the expected description")
+        .as("the worker got the expected viewer status")
         .isTrue();
   }
 
@@ -318,7 +318,7 @@ class JobAttemptDescriptionTest {
           + " attempts")
   void shouldCountRevisionsUpFromAPositiveOneWhenAStreamSessionHasSeveralJobAttempts()
       throws Exception {
-    var worker = playback.connectDescribedWorker(2);
+    var worker = playback.connectWorkerChoosingPauses(2);
     var session = playback.playing480p(worker);
     var first = startedJobs(worker).getLast();
 
@@ -328,23 +328,23 @@ class JobAttemptDescriptionTest {
 
       assertThat(
               List.of(
-                  descriptionsOf(worker, first).getFirst(),
-                  descriptionsOf(worker, second).getFirst()))
+                  viewerStatusesOf(worker, first).getFirst(),
+                  viewerStatusesOf(worker, second).getFirst()))
           .as("the start commands")
           .extracting(ViewerStatus::getRevision)
           .allSatisfy(revision -> assertThat(revision).isPositive());
-      assertThat(everyDescription(worker))
+      assertThat(everyViewerStatus(worker))
           .extracting(ViewerStatus::getRevision)
           .isSorted()
           .doesNotHaveDuplicates();
-      assertThat(descriptionsOf(worker, first)).hasSizeGreaterThan(1);
+      assertThat(viewerStatusesOf(worker, first)).hasSizeGreaterThan(1);
     }
   }
 
   @Test
-  @DisplayName("Should send no description when the worker does not say that it uses them")
-  void shouldSendNoDescriptionWhenTheWorkerDoesNotSayThatItUsesThem() throws Exception {
-    var worker = playback.connectUndescribedWorker(2);
+  @DisplayName("Should send no viewer status when the worker does not say that it uses it")
+  void shouldSendNoViewerStatusWhenTheWorkerDoesNotSayThatItUsesIt() throws Exception {
+    var worker = playback.connectWorkerUsingPauseLists(2);
     var session = playback.playing480p(worker);
 
     try (var seek = playback.requesting(session, "480p/segment100.m4s");
@@ -359,9 +359,9 @@ class JobAttemptDescriptionTest {
   }
 
   @Test
-  @DisplayName("Should tell the worker that it describes job attempts when the worker registers")
-  void shouldTellTheWorkerThatItDescribesJobAttemptsWhenTheWorkerRegisters() {
-    var worker = playback.connectUndescribedWorker(1);
+  @DisplayName("Should tell the worker that it sends the viewer's status when the worker registers")
+  void shouldTellTheWorkerThatItSendsTheViewerStatusWhenTheWorkerRegisters() {
+    var worker = playback.connectWorkerUsingPauseLists(1);
 
     assertThat(worker.commands().getFirst().getSessionAccepted().getSendsViewerStatus()).isTrue();
   }
@@ -370,7 +370,7 @@ class JobAttemptDescriptionTest {
   @DisplayName(
       "Should give no position when the player has requested no media and reported no position")
   void shouldGiveNoPositionWhenThePlayerHasRequestedNoMediaAndReportedNoPosition() {
-    var worker = playback.connectDescribedWorker(1);
+    var worker = playback.connectWorkerChoosingPauses(1);
 
     playback.watching480p();
 
@@ -380,7 +380,7 @@ class JobAttemptDescriptionTest {
   @Test
   @DisplayName("Should give the end of the requested media when the viewer skips ahead")
   void shouldGiveTheEndOfTheRequestedMediaWhenTheViewerSkipsAhead() throws Exception {
-    var worker = playback.connectDescribedWorker(1);
+    var worker = playback.connectWorkerChoosingPauses(1);
     var session = playback.playing480p(worker);
     var job = startedJobs(worker).getLast();
     storeThrough(worker, job, 5);
@@ -396,7 +396,7 @@ class JobAttemptDescriptionTest {
   @DisplayName(
       "Should give the position of the seek when the viewer seeks back within stored media")
   void shouldGiveThePositionOfTheSeekWhenTheViewerSeeksBackWithinStoredMedia() throws Exception {
-    var worker = playback.connectDescribedWorker(1);
+    var worker = playback.connectWorkerChoosingPauses(1);
     var session = playback.playing480p(worker);
     var job = startedJobs(worker).getLast();
     storeThrough(worker, job, 9);
@@ -413,7 +413,7 @@ class JobAttemptDescriptionTest {
   @DisplayName(
       "Should give the position of the seek when the viewer seeks back by one media segment")
   void shouldGiveThePositionOfTheSeekWhenTheViewerSeeksBackByOneMediaSegment() throws Exception {
-    var worker = playback.connectDescribedWorker(1);
+    var worker = playback.connectWorkerChoosingPauses(1);
     var session = playback.playing480p(worker);
     try (var seek = playback.requesting(session, "480p/segment100.m4s")) {
       store(worker, startedJobs(worker).getLast(), "segment100.m4s");
@@ -429,7 +429,7 @@ class JobAttemptDescriptionTest {
   @Test
   @DisplayName("Should count an audio rendition's media when the player requests it further ahead")
   void shouldCountAnAudioRenditionsMediaWhenThePlayerRequestsItFurtherAhead() throws Exception {
-    var worker = playback.connectDescribedWorker(1);
+    var worker = playback.connectWorkerChoosingPauses(1);
     var session = playback.playing480p(worker);
     var job = startedJobs(worker).getLast();
 
@@ -444,17 +444,17 @@ class JobAttemptDescriptionTest {
           + " apart")
   void shouldKeepThePositionOfTheFurthestMediaWhenVideoAndAudioRequestsAlternateFarApart()
       throws Exception {
-    var worker = playback.connectDescribedWorker(1);
+    var worker = playback.connectWorkerChoosingPauses(1);
     var session = playback.playing480p(worker);
     var job = startedJobs(worker).getLast();
     storeThrough(worker, job, 3);
     try (var _ = playback.requestingAudio(session, 1, "segment5.m4s")) {
-      var described = positionsOf(worker, job);
+      var sentBefore = positionsOf(worker, job);
 
       playback.fetch(session, "480p/segment1.m4s");
 
-      assertThat(described).endsWith("advancing 36s");
-      assertThat(positionsOf(worker, job)).isEqualTo(described);
+      assertThat(sentBefore).endsWith("advancing 36s");
+      assertThat(positionsOf(worker, job)).isEqualTo(sentBefore);
     }
   }
 
@@ -465,7 +465,7 @@ class JobAttemptDescriptionTest {
       "Should keep the position of the furthest video when the player requests earlier audio again")
   void shouldKeepThePositionOfTheFurthestVideoWhenThePlayerRequestsEarlierAudioAgain()
       throws Exception {
-    var worker = playback.connectDescribedWorker(1);
+    var worker = playback.connectWorkerChoosingPauses(1);
     var session = playback.playing480p(worker);
     var job = startedJobs(worker).getLast();
     storeThrough(worker, job, 9);
@@ -482,7 +482,7 @@ class JobAttemptDescriptionTest {
       "Should keep the position of the furthest audio when the player requests earlier audio again")
   void shouldKeepThePositionOfTheFurthestAudioWhenThePlayerRequestsEarlierAudioAgain()
       throws Exception {
-    var worker = playback.connectDescribedWorker(1);
+    var worker = playback.connectWorkerChoosingPauses(1);
     var session = playback.playing480p(worker);
     var job = startedJobs(worker).getLast();
     storeThrough(worker, job, 9);
@@ -496,7 +496,7 @@ class JobAttemptDescriptionTest {
   @Test
   @DisplayName("Should keep the reported position when the player requests earlier audio again")
   void shouldKeepTheReportedPositionWhenThePlayerRequestsEarlierAudioAgain() throws Exception {
-    var worker = playback.connectDescribedWorker(1);
+    var worker = playback.connectWorkerChoosingPauses(1);
     var session = playback.playing480p(worker);
     var job = startedJobs(worker).getLast();
     storeThrough(worker, job, 9);
@@ -515,7 +515,7 @@ class JobAttemptDescriptionTest {
   @DisplayName(
       "Should give the position of the seek when an audio request moves the job attempt back")
   void shouldGiveThePositionOfTheSeekWhenAnAudioRequestMovesTheJobAttemptBack() throws Exception {
-    var worker = playback.connectDescribedWorker(1);
+    var worker = playback.connectWorkerChoosingPauses(1);
     var session = playback.playing480p(worker);
 
     try (var _ = playback.requestingAudio(session, 1, "segment100.m4s");
@@ -529,7 +529,7 @@ class JobAttemptDescriptionTest {
   @Test
   @DisplayName("Should give a standing position when the viewer pauses and an advancing one after")
   void shouldGiveAStandingPositionWhenTheViewerPausesAndAnAdvancingOneAfter() throws Exception {
-    var worker = playback.connectDescribedWorker(1);
+    var worker = playback.connectWorkerChoosingPauses(1);
     var session = playback.playing480p(worker);
     var job = startedJobs(worker).getLast();
     playback.clock().advance(Duration.ofSeconds(4));
@@ -546,7 +546,7 @@ class JobAttemptDescriptionTest {
   @Test
   @DisplayName("Should give the reported position when it is further than the requested media")
   void shouldGiveTheReportedPositionWhenItIsFurtherThanTheRequestedMedia() throws Exception {
-    var worker = playback.connectDescribedWorker(1);
+    var worker = playback.connectWorkerChoosingPauses(1);
     var session = playback.playing480p(worker);
 
     playback.report(session, 40, PlaybackState.PLAYING);
@@ -558,7 +558,7 @@ class JobAttemptDescriptionTest {
   @Test
   @DisplayName("Should ignore an earlier report when the viewer has sought back since")
   void shouldIgnoreAnEarlierReportWhenTheViewerHasSoughtBackSince() throws Exception {
-    var worker = playback.connectDescribedWorker(1);
+    var worker = playback.connectWorkerChoosingPauses(1);
     var session = playback.playing480p(worker);
     var job = startedJobs(worker).getLast();
     storeThrough(worker, job, 9);
@@ -579,7 +579,7 @@ class JobAttemptDescriptionTest {
           + " the seek")
   void shouldKeepThePositionOfTheSeekWhenTheServerAnnouncesAnEarlierReportAfterTheSeek()
       throws Exception {
-    var worker = playback.connectDescribedWorker(1);
+    var worker = playback.connectWorkerChoosingPauses(1);
     var session = playback.playing480p(worker);
     var job = startedJobs(worker).getLast();
     storeThrough(worker, job, 9);
@@ -597,7 +597,7 @@ class JobAttemptDescriptionTest {
   @Test
   @DisplayName("Should ignore a playing viewer's report when it is older than 30 s")
   void shouldIgnoreAPlayingViewersReportWhenItIsOlderThanThirtySeconds() throws Exception {
-    var worker = playback.connectDescribedWorker(1);
+    var worker = playback.connectWorkerChoosingPauses(1);
     var session = playback.playing480p(worker);
     var job = startedJobs(worker).getLast();
     storeThrough(worker, job, 1);
@@ -616,7 +616,7 @@ class JobAttemptDescriptionTest {
           + " become too old")
   void shouldCorrectThePositionWhenTheJobAttemptAdvancesAfterThePlayingViewersReportBecameTooOld()
       throws Exception {
-    var worker = playback.connectDescribedWorker(1);
+    var worker = playback.connectWorkerChoosingPauses(1);
     var session = playback.playing480p(worker);
     var job = startedJobs(worker).getLast();
     playback.report(session, 100, PlaybackState.PLAYING);
@@ -630,7 +630,7 @@ class JobAttemptDescriptionTest {
   @Test
   @DisplayName("Should give the end of the requested media when the viewer stops")
   void shouldGiveTheEndOfTheRequestedMediaWhenTheViewerStops() throws Exception {
-    var worker = playback.connectDescribedWorker(1);
+    var worker = playback.connectWorkerChoosingPauses(1);
     var session = playback.playing480p(worker);
 
     playback.report(session, 100, PlaybackState.STOPPED);
@@ -646,7 +646,7 @@ class JobAttemptDescriptionTest {
   void shouldGiveTheStandingPositionAfterTheStartWhenTheViewerPausesDuringTheStart()
       throws Exception {
     var connection = new PausingTransport();
-    var worker = playback.connectDescribedWorker(1, connection);
+    var worker = playback.connectWorkerChoosingPauses(1, connection);
     var session = playback.playing480p(worker);
     connection.pauseAt(EstablishWorkerSessionResponse::hasStartVariant);
 
@@ -663,12 +663,12 @@ class JobAttemptDescriptionTest {
 
   @Test
   @DisplayName(
-      "Should send the newest description last when the viewer pauses while another description is"
+      "Should send the newest viewer status last when the viewer pauses while another one is"
           + " being sent")
-  void shouldSendTheNewestDescriptionLastWhenTheViewerPausesWhileAnotherIsBeingSent()
+  void shouldSendTheNewestViewerStatusLastWhenTheViewerPausesWhileAnotherIsBeingSent()
       throws Exception {
     var connection = new PausingTransport();
-    var worker = playback.connectDescribedWorker(1, connection);
+    var worker = playback.connectWorkerChoosingPauses(1, connection);
     var session = playback.playing480p(worker);
     var job = startedJobs(worker).getLast();
     connection.pauseAt(EstablishWorkerSessionResponse::hasUpdateViewerStatus);
@@ -686,7 +686,7 @@ class JobAttemptDescriptionTest {
     }
 
     assertThat(positionsOf(worker, job)).endsWith("advancing 40s", "standing 40s");
-    assertThat(descriptionsOf(worker, job))
+    assertThat(viewerStatusesOf(worker, job))
         .extracting(ViewerStatus::getRevision)
         .isSorted()
         .doesNotHaveDuplicates();
@@ -700,11 +700,11 @@ class JobAttemptDescriptionTest {
           + " steady pace")
   void shouldCorrectThePositionOnlyPastALimitWhenTheViewerPlaysForTenMinutesAtASteadyPace()
       throws Exception {
-    var worker = playback.connectDescribedWorker(1);
+    var worker = playback.connectWorkerChoosingPauses(1);
     var session = playback.playing480p(worker);
     var job = startedJobs(worker).getLast();
     storeThrough(worker, job, 103);
-    var described = descriptionsOf(worker, job).size();
+    var sentBefore = viewerStatusesOf(worker, job).size();
 
     for (var index = 1; index <= 100; index++) {
       playback.clock().advance(Duration.ofSeconds(6));
@@ -712,15 +712,15 @@ class JobAttemptDescriptionTest {
       playback.report(session, 6 * index - 5, PlaybackState.PLAYING);
     }
 
-    assertThat(descriptionsOf(worker, job)).hasSize(described);
+    assertThat(viewerStatusesOf(worker, job)).hasSize(sentBefore);
     playback.clock().advance(Duration.ofSeconds(4));
     playback.fetch(session, "480p/segment101.m4s");
-    assertThat(descriptionsOf(worker, job))
+    assertThat(viewerStatusesOf(worker, job))
         .as("2 s further is within the limit")
-        .hasSize(described);
+        .hasSize(sentBefore);
     playback.clock().advance(Duration.ofMillis(5999));
     playback.fetch(session, "480p/segment102.m4s");
-    assertThat(positionsOf(worker, job).subList(described, described + 1))
+    assertThat(positionsOf(worker, job).subList(sentBefore, sentBefore + 1))
         .as("more than 2 s further")
         .containsExactly("advancing 618s");
   }
@@ -728,7 +728,7 @@ class JobAttemptDescriptionTest {
   @Test
   @DisplayName("Should correct the position when the viewer is more than 8 s behind")
   void shouldCorrectThePositionWhenTheViewerIsMoreThanEightSecondsBehind() throws Exception {
-    var worker = playback.connectDescribedWorker(1);
+    var worker = playback.connectWorkerChoosingPauses(1);
     var session = playback.playing480p(worker);
     var job = startedJobs(worker).getLast();
     playback.clock().advance(Duration.ofSeconds(8));
@@ -742,7 +742,7 @@ class JobAttemptDescriptionTest {
   }
 
   /** What the server said about the job attempt, first in its start command. */
-  private static List<ViewerStatus> descriptionsOf(ReportingWorker worker, VariantJob job) {
+  private static List<ViewerStatus> viewerStatusesOf(ReportingWorker worker, VariantJob job) {
     return worker.commands().stream()
         .flatMap(command ->
             switch (command.getCommandCase()) {
@@ -760,7 +760,7 @@ class JobAttemptDescriptionTest {
   }
 
   /** What the server said about every job attempt, in the order in which the worker got it. */
-  private static List<ViewerStatus> everyDescription(ReportingWorker worker) {
+  private static List<ViewerStatus> everyViewerStatus(ReportingWorker worker) {
     return worker.commands().stream()
         .flatMap(command ->
             switch (command.getCommandCase()) {
@@ -772,23 +772,23 @@ class JobAttemptDescriptionTest {
         .toList();
   }
 
-  /** What each description of the left variant says about the variant that the player requests. */
+  /**
+   * What each viewer status of the left variant says about the variant that the player requests.
+   */
   private static List<Boolean> requestedVariantRuns(ReportingWorker worker, VariantJob left) {
-    return descriptionsOf(worker, left).stream()
-        .filter(description -> description.getPurpose() == JOB_ATTEMPT_PURPOSE_LEFT_VARIANT)
+    return viewerStatusesOf(worker, left).stream()
+        .filter(status -> status.getPurpose() == JOB_ATTEMPT_PURPOSE_LEFT_VARIANT)
         .map(ViewerStatus::getRequestedVariantRuns)
         .toList();
   }
 
-  /** Where each description places the viewer. */
+  /** Where each viewer status places the viewer. */
   private static List<String> positionsOf(ReportingWorker worker, VariantJob job) {
-    return descriptionsOf(worker, job).stream()
-        .map(description ->
-            switch (description.getViewerPositionCase()) {
-              case ADVANCING_MEDIA_TIME ->
-                  "advancing " + inSeconds(description.getAdvancingMediaTime());
-              case STANDING_MEDIA_TIME ->
-                  "standing " + inSeconds(description.getStandingMediaTime());
+    return viewerStatusesOf(worker, job).stream()
+        .map(status ->
+            switch (status.getViewerPositionCase()) {
+              case ADVANCING_MEDIA_TIME -> "advancing " + inSeconds(status.getAdvancingMediaTime());
+              case STANDING_MEDIA_TIME -> "standing " + inSeconds(status.getStandingMediaTime());
               case VIEWERPOSITION_NOT_SET -> "unknown";
             })
         .toList();

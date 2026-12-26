@@ -2,26 +2,26 @@ package com.streamarr.server.services.streaming.remote;
 
 import static com.streamarr.server.services.streaming.remote.protocol.ProtoUuid.fromProto;
 
-import com.streamarr.server.domain.streaming.JobAttemptDescriber;
 import com.streamarr.server.domain.streaming.PreemptionPolicy;
 import com.streamarr.server.domain.streaming.StreamSessionRegistration;
+import com.streamarr.server.domain.streaming.ViewerStatusSource;
 import com.streamarr.transcode.v1.VariantJob;
 import lombok.Builder;
 import lombok.NonNull;
 
 /**
  * A variant's job with the registration of its stream session, which the worker does not learn, the
- * describer of its job attempts, and what a full worker may stop to run it.
+ * source of the viewer's status, and what a full worker may stop to run it.
  */
 @Builder(toBuilder = true)
 public record StreamSessionJob(
     @NonNull StreamSessionRegistration registration,
     @NonNull VariantJob job,
-    @NonNull JobAttemptDescriber describer,
+    @NonNull ViewerStatusSource viewerStatusSource,
     @NonNull PreemptionPolicy preemptionPolicy) {
 
   public StreamSessionJob(StreamSessionRegistration registration, VariantJob job) {
-    this(registration, job, JobAttemptDescriber.SILENT, PreemptionPolicy.NEVER);
+    this(registration, job, ViewerStatusSource.NONE, PreemptionPolicy.NEVER);
   }
 
   public StreamSessionJob {

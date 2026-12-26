@@ -5,10 +5,10 @@ import static com.streamarr.server.fixtures.StreamSessionFixture.withActiveVaria
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
 
-import com.streamarr.server.domain.streaming.JobAttemptDescriber;
 import com.streamarr.server.domain.streaming.PlaybackState;
 import com.streamarr.server.domain.streaming.StreamSession;
 import com.streamarr.server.domain.streaming.StreamSessionRegistration;
+import com.streamarr.server.domain.streaming.ViewerStatusSource;
 import com.streamarr.server.fakes.FakeRuntimeStreamSessionRegistry;
 import com.streamarr.server.fakes.FakeSegmentStore;
 import com.streamarr.server.fakes.FakeTranscodeExecutor;
@@ -33,8 +33,8 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
 
 @Tag("UnitTest")
-@DisplayName("Job Attempt Description Listener Tests")
-class JobAttemptDescriptionListenerTest {
+@DisplayName("Viewer Status Listener Tests")
+class ViewerStatusListenerTest {
 
   private static final Duration BOUND = Duration.ofSeconds(5);
 
@@ -53,19 +53,19 @@ class JobAttemptDescriptionListenerTest {
   // The caller can hold a transaction or carry the next report of a worker.
   @ParameterizedTest(name = "{0}")
   @MethodSource("news")
-  @DisplayName("Should let the caller go on when a worker's connection holds up the description")
-  void shouldLetTheCallerGoOnWhenAWorkersConnectionHoldsUpTheDescription(
-      BiConsumer<JobAttemptDescriptionListener, StreamSessionRegistration> news) throws Exception {
+  @DisplayName(
+      "Should let the caller go on when a worker's connection holds up the viewer's status")
+  void shouldLetTheCallerGoOnWhenAWorkersConnectionHoldsUpTheViewerStatus(
+      BiConsumer<ViewerStatusListener, StreamSessionRegistration> news) throws Exception {
     var session = playing();
-    try (var listener = new JobAttemptDescriptionListener(lifecycle)) {
+    try (var listener = new ViewerStatusListener(lifecycle)) {
       BoundedTask.runWithin(BOUND, () -> news.accept(listener, session.getRegistration()));
 
-      worker.awaitDescription();
+      worker.awaitViewerStatus();
     }
   }
 
-  private static List<Named<BiConsumer<JobAttemptDescriptionListener, StreamSessionRegistration>>>
-      news() {
+  private static List<Named<BiConsumer<ViewerStatusListener, StreamSessionRegistration>>> news() {
     return List.of(
         Named.of(
             "the player reported a position",
@@ -100,7 +100,7 @@ class JobAttemptDescriptionListenerTest {
   @Test
   @DisplayName("Should accept a report when the server's shutdown has closed the listener")
   void shouldAcceptAReportWhenTheServersShutdownHasClosedTheListener() {
-    var listener = new JobAttemptDescriptionListener(lifecycle);
+    var listener = new ViewerStatusListener(lifecycle);
     listener.close();
     var report = new StreamSessionTimelineReportedEvent(playing().getRegistration());
 
@@ -115,14 +115,14 @@ class JobAttemptDescriptionListenerTest {
     return session;
   }
 
-  /** A worker whose connection takes the first description and never finishes sending it. */
+  /** A worker whose connection takes the first viewer status and never finishes sending it. */
   private static final class UnansweringWorker extends FakeTranscodeExecutor {
 
     private final CountDownLatch sending = new CountDownLatch(1);
     private final CountDownLatch sent = new CountDownLatch(1);
 
     @Override
-    public void describe(UUID jobAttemptId, JobAttemptDescriber describer) {
+    public void sendViewerStatus(UUID jobAttemptId, ViewerStatusSource source) {
       sending.countDown();
       try {
         sent.await();
@@ -131,9 +131,9 @@ class JobAttemptDescriptionListenerTest {
       }
     }
 
-    private void awaitDescription() throws InterruptedException {
+    private void awaitViewerStatus() throws InterruptedException {
       assertThat(sending.await(BOUND.toSeconds(), TimeUnit.SECONDS))
-          .as("the listener describes the job attempts")
+          .as("the listener sends the viewer's status")
           .isTrue();
     }
   }

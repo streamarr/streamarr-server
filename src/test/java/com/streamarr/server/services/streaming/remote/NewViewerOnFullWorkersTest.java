@@ -40,7 +40,7 @@ class NewViewerOnFullWorkersTest {
   @Test
   @DisplayName("Should start playback when a full worker makes room")
   void shouldStartPlaybackWhenAFullWorkerMakesRoom() throws Exception {
-    var starts = new StartedJobAttempts(playback.connectDescribedWorker(1));
+    var starts = new StartedJobAttempts(playback.connectWorkerChoosingPauses(1));
     playback.watching480p();
     starts.next();
 
@@ -61,7 +61,7 @@ class NewViewerOnFullWorkersTest {
   void shouldAnswerWithTheCapacityErrorAtOnceWhenEveryFullWorkerRefuses() throws Exception {
     var starts =
         new StartedJobAttempts(
-            playback.connectDescribedWorker(1), playback.connectDescribedWorker(1));
+            playback.connectWorkerChoosingPauses(1), playback.connectWorkerChoosingPauses(1));
     playback.watching480p();
     playback.watching480p();
     starts.next();
@@ -87,7 +87,7 @@ class NewViewerOnFullWorkersTest {
           + " answer")
   void shouldAnswerWithTheCapacityErrorAfterTheLongestWaitWhenTheWorkerDoesNotAnswer()
       throws Exception {
-    var starts = new StartedJobAttempts(playback.connectDescribedWorker(1));
+    var starts = new StartedJobAttempts(playback.connectWorkerChoosingPauses(1));
     playback.watching480p();
     starts.next();
 
@@ -111,7 +111,7 @@ class NewViewerOnFullWorkersTest {
           + " takes 10 s to send")
   void shouldAnswerWithTheCapacityErrorAfterTheLongestWaitWhenTheStartCommandTakesTenSeconds()
       throws Exception {
-    var worker = playback.connectDescribedWorker(1);
+    var worker = playback.connectWorkerChoosingPauses(1);
     playback.watching480p();
     worker.onCommand(command -> {
       if (command.getStartVariant().getPreemptionPolicy() == PREEMPTION_POLICY_LEFT_VARIANT) {
@@ -136,7 +136,7 @@ class NewViewerOnFullWorkersTest {
   @Test
   @DisplayName("Should start playback when the worker confirms the start 1 ms before the deadline")
   void shouldStartPlaybackWhenTheWorkerConfirmsTheStartJustBeforeTheDeadline() throws Exception {
-    var starts = new StartedJobAttempts(playback.connectDescribedWorker(1));
+    var starts = new StartedJobAttempts(playback.connectWorkerChoosingPauses(1));
     playback.watching480p();
     starts.next();
     var answeredAtTheLastMoment =
@@ -162,7 +162,7 @@ class NewViewerOnFullWorkersTest {
           + " confirmed in time")
   void shouldStartPlaybackAtTheDeadlineWhenTheServerStillHandlesTheConfirmedStart()
       throws Exception {
-    var starts = new StartedJobAttempts(playback.connectDescribedWorker(1));
+    var starts = new StartedJobAttempts(playback.connectWorkerChoosingPauses(1));
     playback.watching480p();
     starts.next();
 
@@ -188,7 +188,7 @@ class NewViewerOnFullWorkersTest {
           + " wait")
   void shouldAnswerWithTheCapacityErrorWhenTheOnlyWorkerFailsTheJobAttemptDuringTheWait()
       throws Exception {
-    var starts = new StartedJobAttempts(playback.connectDescribedWorker(1));
+    var starts = new StartedJobAttempts(playback.connectWorkerChoosingPauses(1));
     playback.watching480p();
     starts.next();
 
@@ -208,7 +208,7 @@ class NewViewerOnFullWorkersTest {
           + " output")
   void shouldLeaveTheFailureToThePlayersFirstRequestWhenNoWorkerCanProduceTheOutput()
       throws Exception {
-    var starts = new StartedJobAttempts(playback.connectDescribedWorker(1));
+    var starts = new StartedJobAttempts(playback.connectWorkerChoosingPauses(1));
     playback.watching480p();
     starts.next();
 
@@ -226,7 +226,7 @@ class NewViewerOnFullWorkersTest {
   @Test
   @DisplayName("Should answer with the capacity error when the full worker disconnects")
   void shouldAnswerWithTheCapacityErrorWhenTheFullWorkerDisconnects() throws Exception {
-    var worker = playback.connectDescribedWorker(1);
+    var worker = playback.connectWorkerChoosingPauses(1);
     playback.watching480p();
 
     try (var start = viewers.waitingStart()) {
@@ -243,7 +243,7 @@ class NewViewerOnFullWorkersTest {
           + " asks it")
   void shouldAnswerWithTheCapacityErrorWhenTheFullWorkerDisconnectsBeforeTheServerAsksIt()
       throws Exception {
-    var worker = playback.connectDescribedWorker(1);
+    var worker = playback.connectWorkerChoosingPauses(1);
     playback.watching480p();
     var disconnecting = steering(playback.wakes()).beforeEachTake(worker::disconnect).build();
 
@@ -259,7 +259,7 @@ class NewViewerOnFullWorkersTest {
           + " server asks the full worker")
   void shouldStartPlaybackWithoutStoppingALeftVariantWhenAPlaceBecomesFreeBeforeTheServerAsks()
       throws Exception {
-    var worker = playback.connectDescribedWorker(1);
+    var worker = playback.connectWorkerChoosingPauses(1);
     var starts = new StartedJobAttempts(worker);
     playback.watching480p();
     var other = starts.next();
@@ -279,7 +279,7 @@ class NewViewerOnFullWorkersTest {
       "Should ask the worker that was full when its place becomes free while the server looks for"
           + " full workers")
   void shouldAskTheWorkerThatWasFullWhenItsPlaceBecomesFreeWhileTheServerLooks() throws Exception {
-    var worker = playback.connectDescribedWorker(1);
+    var worker = playback.connectWorkerChoosingPauses(1);
     var starts = new StartedJobAttempts(worker);
     playback.watching480p();
     var other = starts.next();
@@ -301,7 +301,7 @@ class NewViewerOnFullWorkersTest {
   @Test
   @DisplayName("Should end the start when the viewer closes the playback session")
   void shouldEndTheStartWhenTheViewerClosesThePlaybackSession() {
-    var starts = new StartedJobAttempts(playback.connectDescribedWorker(1));
+    var starts = new StartedJobAttempts(playback.connectWorkerChoosingPauses(1));
     playback.watching480p();
     starts.next();
 
@@ -319,7 +319,7 @@ class NewViewerOnFullWorkersTest {
   @Test
   @DisplayName("Should end the start when the server shuts down")
   void shouldEndTheStartWhenTheServerShutsDown() {
-    var starts = new StartedJobAttempts(playback.connectDescribedWorker(1));
+    var starts = new StartedJobAttempts(playback.connectWorkerChoosingPauses(1));
     playback.watching480p();
     starts.next();
 
@@ -338,7 +338,7 @@ class NewViewerOnFullWorkersTest {
   @Test
   @DisplayName("Should end the start when the shutdown wakes it before the playback session closes")
   void shouldEndTheStartWhenTheShutdownWakesItBeforeThePlaybackSessionCloses() {
-    var starts = new StartedJobAttempts(playback.connectDescribedWorker(1));
+    var starts = new StartedJobAttempts(playback.connectWorkerChoosingPauses(1));
     playback.watching480p();
     starts.next();
 
@@ -355,7 +355,7 @@ class NewViewerOnFullWorkersTest {
   @Test
   @DisplayName("Should stop the job attempt when the waiting start is interrupted")
   void shouldStopTheJobAttemptWhenTheWaitingStartIsInterrupted() {
-    var starts = new StartedJobAttempts(playback.connectDescribedWorker(1));
+    var starts = new StartedJobAttempts(playback.connectWorkerChoosingPauses(1));
     playback.watching480p();
     starts.next();
 
@@ -372,7 +372,7 @@ class NewViewerOnFullWorkersTest {
   @Test
   @DisplayName("Should start playback when the worker answers just before the start begins to wait")
   void shouldStartPlaybackWhenTheWorkerAnswersJustBeforeTheStartBeginsToWait() throws Exception {
-    var starts = new StartedJobAttempts(playback.connectDescribedWorker(1));
+    var starts = new StartedJobAttempts(playback.connectWorkerChoosingPauses(1));
     playback.watching480p();
     starts.next();
     Runnable answer = () -> starts.nextIfPresent().ifPresent(Started::reportStarted);
@@ -399,7 +399,7 @@ class NewViewerOnFullWorkersTest {
     var shortTimeout =
         new FakeWorkerPlayback(
             StreamingProperties.builder().sessionTimeout(Duration.ofSeconds(2)).build());
-    shortTimeout.connectDescribedWorker(1);
+    shortTimeout.connectWorkerChoosingPauses(1);
     shortTimeout.watching480p();
     // The real clock gives a new stream session its first access, which must not be the latest one.
     shortTimeout.clock().advance(Duration.ofDays(36_500));
@@ -422,7 +422,7 @@ class NewViewerOnFullWorkersTest {
   @Test
   @DisplayName("Should deliver another viewer's media segment when a start waits for room")
   void shouldDeliverAnotherViewersMediaSegmentWhenAStartWaitsForRoom() throws Exception {
-    var worker = playback.connectDescribedWorker(1);
+    var worker = playback.connectWorkerChoosingPauses(1);
     var other = playback.playing480p(worker);
     var otherJob = startedJobs(worker).getLast();
 
@@ -440,7 +440,7 @@ class NewViewerOnFullWorkersTest {
   void shouldStartPlaybackWithoutAWaitWhenAWorkerReportsAFreePlace() throws Exception {
     var starts =
         new StartedJobAttempts(
-            playback.connectDescribedWorker(1), playback.connectDescribedWorker(1));
+            playback.connectWorkerChoosingPauses(1), playback.connectWorkerChoosingPauses(1));
     playback.watching480p();
     starts.next();
 
@@ -453,7 +453,7 @@ class NewViewerOnFullWorkersTest {
   @DisplayName(
       "Should answer with the capacity error without a start when no full worker makes room")
   void shouldAnswerWithTheCapacityErrorWithoutAStartWhenNoFullWorkerMakesRoom() throws Exception {
-    var worker = playback.connectUndescribedWorker(1);
+    var worker = playback.connectWorkerUsingPauseLists(1);
     playback.watching480p();
 
     try (var start = viewers.start()) {
@@ -466,7 +466,7 @@ class NewViewerOnFullWorkersTest {
   @Test
   @DisplayName("Should stop another viewer's left variant when the full worker has no support")
   void shouldStopAnotherViewersLeftVariantWhenTheFullWorkerHasNoSupport() throws Exception {
-    var worker = playback.connectUndescribedWorker(2);
+    var worker = playback.connectWorkerUsingPauseLists(2);
     var other = playback.playing480p(worker);
     var left = startedJobs(worker).getLast();
 
@@ -481,8 +481,8 @@ class NewViewerOnFullWorkersTest {
   @Test
   @DisplayName("Should ask only the worker with support when another full worker has none")
   void shouldAskOnlyTheWorkerWithSupportWhenAnotherFullWorkerHasNone() throws Exception {
-    var withSupport = playback.connectDescribedWorker(1);
-    var starts = new StartedJobAttempts(playback.connectUndescribedWorker(1), withSupport);
+    var withSupport = playback.connectWorkerChoosingPauses(1);
+    var starts = new StartedJobAttempts(playback.connectWorkerUsingPauseLists(1), withSupport);
     playback.watching480p();
     playback.watching480p();
     starts.next();
@@ -500,8 +500,8 @@ class NewViewerOnFullWorkersTest {
   @Test
   @DisplayName("Should ask a worker with another encoder when the preferred one makes no room")
   void shouldAskAWorkerWithAnotherEncoderWhenThePreferredOneMakesNoRoom() throws Exception {
-    var hardware = playback.connectDescribedHardwareWorker(1);
-    var software = playback.connectDescribedWorker(1);
+    var hardware = playback.connectHardwareWorkerChoosingPauses(1);
+    var software = playback.connectWorkerChoosingPauses(1);
     var starts = new StartedJobAttempts(hardware, software);
     viewers.startOnAFreePlace();
     playback.watching480p();
@@ -527,7 +527,8 @@ class NewViewerOnFullWorkersTest {
   void shouldKeepTheFirstDeadlineWhenTheServerAsksAWorkerWithAnotherEncoder() throws Exception {
     var starts =
         new StartedJobAttempts(
-            playback.connectDescribedHardwareWorker(1), playback.connectDescribedWorker(1));
+            playback.connectHardwareWorkerChoosingPauses(1),
+            playback.connectWorkerChoosingPauses(1));
     viewers.startOnAFreePlace();
     playback.watching480p();
     starts.next();

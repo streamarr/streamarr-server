@@ -35,9 +35,9 @@ import com.streamarr.server.services.streaming.events.MediaSegmentPublishedEvent
 import com.streamarr.server.services.streaming.remote.PausingSegmentStore.PublicationPause;
 import com.streamarr.server.services.streaming.remote.StartedJobAttempts.Started;
 import com.streamarr.server.services.streaming.remote.variant.RemoteTranscodeExecutor;
-import com.streamarr.server.services.streaming.streamsession.JobAttemptDescriptionListener;
 import com.streamarr.server.services.streaming.streamsession.ShortCopyListener;
 import com.streamarr.server.services.streaming.streamsession.StreamSessionService;
+import com.streamarr.server.services.streaming.streamsession.ViewerStatusListener;
 import com.streamarr.server.support.BoundedTask;
 import com.streamarr.transcode.v1.EstablishWorkerSessionResponse;
 import com.streamarr.transcode.v1.JobAttemptCompleted;
@@ -91,7 +91,7 @@ final class FakeWorkerPlayback {
   private final AtomicReference<Optional<BoundedTask.Action>> beforeAConfirmedStartIsHandled =
       new AtomicReference<>(Optional.empty());
   private final StreamingRigFixture.StreamingRig rig;
-  private final JobAttemptDescriptionListener jobAttemptDescriptions;
+  private final ViewerStatusListener viewerStatusListener;
   private final ShortCopyListener shortCopies;
 
   FakeWorkerPlayback() {
@@ -99,19 +99,18 @@ final class FakeWorkerPlayback {
   }
 
   FakeWorkerPlayback(StreamingProperties properties) {
-    this(properties, StreamingRigFixture.StreamingRig::jobAttemptDescriptions);
+    this(properties, StreamingRigFixture.StreamingRig::viewerStatusListener);
   }
 
   /** Playback that sends the news of a worker's report on another thread, as the server does. */
-  static FakeWorkerPlayback describingOnOtherThreads() {
+  static FakeWorkerPlayback sendingViewerStatusOnOtherThreads() {
     return new FakeWorkerPlayback(
-        StreamingProperties.builder().build(),
-        rig -> new JobAttemptDescriptionListener(rig.lifecycle()));
+        StreamingProperties.builder().build(), rig -> new ViewerStatusListener(rig.lifecycle()));
   }
 
   private FakeWorkerPlayback(
       StreamingProperties properties,
-      Function<StreamingRigFixture.StreamingRig, JobAttemptDescriptionListener> descriptions) {
+      Function<StreamingRigFixture.StreamingRig, ViewerStatusListener> viewerStatus) {
     this.properties = properties;
     rig =
         StreamingRigFixture.streamingRigBuilder()
@@ -124,7 +123,7 @@ final class FakeWorkerPlayback {
             .jobAttemptPauserClock(clock)
             .nanoClock(this::readAsAWaitBegins)
             .build();
-    jobAttemptDescriptions = descriptions.apply(rig);
+    viewerStatusListener = viewerStatus.apply(rig);
     shortCopies = new ShortCopyListener(rig.lifecycle(), this::publish);
   }
 
@@ -142,14 +141,14 @@ final class FakeWorkerPlayback {
       case JobAttemptStartConfirmedEvent started -> {
         runBeforeAConfirmedStartIsHandled();
         rig.jobAttemptProgress().onJobAttemptStartConfirmed(started);
-        jobAttemptDescriptions.onJobAttemptStartConfirmed(started);
+        viewerStatusListener.onJobAttemptStartConfirmed(started);
       }
       case JobAttemptProgressedEvent progressed -> {
         rig.jobAttemptProgress().onJobAttemptProgressed(progressed);
-        jobAttemptDescriptions.onJobAttemptProgressed(progressed);
+        viewerStatusListener.onJobAttemptProgressed(progressed);
       }
       case JobAttemptCompletedEvent completed -> shortCopies.onJobAttemptCompleted(completed);
-      case JobAttemptEndedEvent ended -> jobAttemptDescriptions.onJobAttemptEnded(ended);
+      case JobAttemptEndedEvent ended -> viewerStatusListener.onJobAttemptEnded(ended);
       default -> {
         // No test of these workers needs the other events.
       }
@@ -181,34 +180,34 @@ final class FakeWorkerPlayback {
     }
   }
 
-  /** A worker that uses descriptions, chooses what it pauses and makes room. */
-  ReportingWorker connectDescribedWorker(int slots) {
-    return ReportingWorker.connect(listener, describedWorker(slots));
+  /** A worker that uses the viewer's status, chooses what it pauses and makes room. */
+  ReportingWorker connectWorkerChoosingPauses(int slots) {
+    return ReportingWorker.connect(listener, workerChoosingPauses(slots));
   }
 
-  ReportingWorker connectDescribedWorker(int slots, PausingTransport connection) {
-    return ReportingWorker.connect(listener, describedWorker(slots), connection);
+  ReportingWorker connectWorkerChoosingPauses(int slots, PausingTransport connection) {
+    return ReportingWorker.connect(listener, workerChoosingPauses(slots), connection);
   }
 
-  /** As {@link #connectDescribedWorker(int)}, with an encoder that every start prefers. */
-  ReportingWorker connectDescribedHardwareWorker(int slots) {
-    var registration = describedWorker(slots).toBuilder();
+  /** As {@link #connectWorkerChoosingPauses(int)}, with an encoder that every start prefers. */
+  ReportingWorker connectHardwareWorkerChoosingPauses(int slots) {
+    var registration = workerChoosingPauses(slots).toBuilder();
     registration.getCapabilitiesBuilder().clearVideoEncoders().addVideoEncoders(HARDWARE_ENCODER);
     return ReportingWorker.connect(listener, registration.build());
   }
 
   /** A worker that knows none of that. */
-  ReportingWorker connectUndescribedWorker(int slots) {
-    return ReportingWorker.connect(listener, undescribedWorker(slots));
+  ReportingWorker connectWorkerUsingPauseLists(int slots) {
+    return ReportingWorker.connect(listener, workerUsingPauseLists(slots));
   }
 
-  private static WorkerRegistration describedWorker(int slots) {
-    var registration = undescribedWorker(slots).toBuilder();
+  private static WorkerRegistration workerChoosingPauses(int slots) {
+    var registration = workerUsingPauseLists(slots).toBuilder();
     registration.getCapabilitiesBuilder().setChoosesPausesAndMakesRoom(true);
     return registration.build();
   }
 
-  private static WorkerRegistration undescribedWorker(int slots) {
+  private static WorkerRegistration workerUsingPauseLists(int slots) {
     return registration(UUID.randomUUID(), SOFTWARE_ENCODER).toBuilder()
         .setAvailableSlots(slots)
         .build();
@@ -375,7 +374,7 @@ final class FakeWorkerPlayback {
 
   /** What the server announces for each report, also when a newer one has already been handled. */
   void announceAReport(StreamSession session) {
-    jobAttemptDescriptions.onStreamSessionTimelineReported(
+    viewerStatusListener.onStreamSessionTimelineReported(
         new StreamSessionTimelineReportedEvent(session.getRegistration()));
   }
 

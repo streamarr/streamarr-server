@@ -2,13 +2,13 @@ package com.streamarr.server.services.streaming.remote.variant;
 
 import com.streamarr.server.domain.streaming.EncoderInventory;
 import com.streamarr.server.domain.streaming.ExecutionTargetId;
-import com.streamarr.server.domain.streaming.JobAttemptDescriber;
 import com.streamarr.server.domain.streaming.StreamSessionRegistration;
 import com.streamarr.server.domain.streaming.TranscodeDecision;
 import com.streamarr.server.domain.streaming.TranscodeFailure;
 import com.streamarr.server.domain.streaming.TranscodeHandle;
 import com.streamarr.server.domain.streaming.TranscodeRequest;
 import com.streamarr.server.domain.streaming.TranscodeStatus;
+import com.streamarr.server.domain.streaming.ViewerStatusSource;
 import com.streamarr.server.exceptions.TranscodeException;
 import com.streamarr.server.services.streaming.ConnectedWorkers;
 import com.streamarr.server.services.streaming.JobAttemptControl;
@@ -65,7 +65,7 @@ public final class RemoteTranscodeExecutor
     return StreamSessionJob.builder()
         .registration(request.registration())
         .job(jobMapper.map(request))
-        .describer(request.describer())
+        .viewerStatusSource(request.viewerStatusSource())
         .preemptionPolicy(request.preemptionPolicy())
         .build();
   }
@@ -77,8 +77,8 @@ public final class RemoteTranscodeExecutor
   }
 
   @Override
-  public void describe(@NonNull UUID jobAttemptId, @NonNull JobAttemptDescriber describer) {
-    sessions.describe(jobAttemptId, describer);
+  public void sendViewerStatus(@NonNull UUID jobAttemptId, @NonNull ViewerStatusSource source) {
+    sessions.sendViewerStatus(jobAttemptId, source);
   }
 
   @Override

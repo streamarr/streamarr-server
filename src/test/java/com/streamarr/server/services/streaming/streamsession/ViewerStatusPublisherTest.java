@@ -5,13 +5,13 @@ import static com.streamarr.server.fixtures.StreamSessionFixture.withActiveVaria
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
 
-import com.streamarr.server.domain.streaming.JobAttemptDescriber;
-import com.streamarr.server.domain.streaming.JobAttemptDescription;
 import com.streamarr.server.domain.streaming.JobAttemptPurpose;
 import com.streamarr.server.domain.streaming.PlaybackState;
 import com.streamarr.server.domain.streaming.StreamSessionRegistration;
 import com.streamarr.server.domain.streaming.TranscodeHandle;
 import com.streamarr.server.domain.streaming.ViewerPosition;
+import com.streamarr.server.domain.streaming.ViewerStatus;
+import com.streamarr.server.domain.streaming.ViewerStatusSource;
 import com.streamarr.server.fakes.FakeTranscodeExecutor;
 import com.streamarr.server.fakes.MutableClock;
 import com.streamarr.server.services.streaming.SegmentRequest;
@@ -28,17 +28,17 @@ import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 
 @Tag("UnitTest")
-@DisplayName("Job Attempt Descriptions Tests")
-class JobAttemptDescriptionsTest {
+@DisplayName("Viewer Status Publisher Tests")
+class ViewerStatusPublisherTest {
 
   private static final Duration BOUND = Duration.ofSeconds(5);
 
   private final InMemoryStreamSessionRegistry streamSessions = new InMemoryStreamSessionRegistry();
-  private final DescribedWorker worker = new DescribedWorker();
+  private final RecordingWorker worker = new RecordingWorker();
   private final AtomicReference<VariantSwitchState> selected = new AtomicReference<>();
   private final AtomicReference<Runnable> afterNextRead = new AtomicReference<>();
-  private final JobAttemptDescriptions descriptions =
-      JobAttemptDescriptions.builder()
+  private final ViewerStatusPublisher publisher =
+      ViewerStatusPublisher.builder()
           .jobAttemptControl(worker)
           .runtimeRegistry(streamSessions)
           .clock(new MutableClock())
@@ -47,30 +47,29 @@ class JobAttemptDescriptionsTest {
 
   @Test
   @DisplayName(
-      "Should describe the variant as needed last when the player returns to it while the server"
-          + " describes it as left")
-  void shouldDescribeTheVariantAsNeededLastWhenThePlayerReturnsWhileItIsDescribedAsLeft()
+      "Should call the variant needed last when the player returns to it while the server calls it"
+          + " left")
+  void shouldCallTheVariantNeededLastWhenThePlayerReturnsWhileTheServerCallsItLeft()
       throws Exception {
     var session = withActiveVariantHandles(defaultLadderSessionBuilder().build());
     streamSessions.register(session);
     var registration = session.getRegistration();
     var playing480p = playing(requestOf(registration, "480p", 1));
     selected.set(playing480p);
-    descriptions.tellWorkers(registration);
+    publisher.sendUpdates(registration);
     selected.set(playing480p.requested(requestOf(registration, "1080p", 2)));
     var back = new AtomicReference<BoundedTask<Void>>();
-    worker.beforeNextDescription(() ->
+    worker.beforeNextUpdate(() ->
         afterNextRead.set(() -> {
           selected.set(playing480p.requested(requestOf(registration, "480p", 3)));
-          back.set(
-              finishedOrBlocked(BoundedTask.start(() -> descriptions.tellWorkers(registration))));
+          back.set(finishedOrBlocked(BoundedTask.start(() -> publisher.sendUpdates(registration))));
         }));
 
-    descriptions.tellWorkers(registration);
+    publisher.sendUpdates(registration);
     back.get().await(BOUND);
 
-    assertThat(worker.descriptionsOf(session.getVariantHandle("480p").orElseThrow()))
-        .extracting(JobAttemptDescription::purpose)
+    assertThat(worker.viewerStatusesOf(session.getVariantHandle("480p").orElseThrow()))
+        .extracting(ViewerStatus::purpose)
         .startsWith(JobAttemptPurpose.NEEDED_VARIANT, JobAttemptPurpose.LEFT_VARIANT)
         .endsWith(JobAttemptPurpose.NEEDED_VARIANT);
   }
@@ -90,16 +89,16 @@ class JobAttemptDescriptionsTest {
     var reporting = new AtomicReference<BoundedTask<Void>>();
     afterNextRead.set(() -> {
       reporting.set(
-          finishedOrBlocked(BoundedTask.start(() -> descriptions.viewerReported(registration))));
+          finishedOrBlocked(BoundedTask.start(() -> publisher.viewerReported(registration))));
       streamSessions.updatePlaybackState(registration, 60, PlaybackState.PAUSED);
     });
 
-    descriptions.tellWorkers(registration);
+    publisher.sendUpdates(registration);
     reporting.get().await(BOUND);
-    descriptions.tellWorkers(registration);
+    publisher.sendUpdates(registration);
 
-    assertThat(worker.descriptionsOf(session.getVariantHandle("480p").orElseThrow()).getLast())
-        .extracting(JobAttemptDescription::viewerPosition)
+    assertThat(worker.viewerStatusesOf(session.getVariantHandle("480p").orElseThrow()).getLast())
+        .extracting(ViewerStatus::viewerPosition)
         .isEqualTo(Optional.of(new ViewerPosition(Duration.ofSeconds(60), false)));
   }
 
@@ -128,32 +127,32 @@ class JobAttemptDescriptionsTest {
         .build();
   }
 
-  /** Asks for a description and sends it as one step, as the server does for each worker. */
-  private static final class DescribedWorker extends FakeTranscodeExecutor {
+  /** Asks for an update and sends it as one step, as the server does for each worker. */
+  private static final class RecordingWorker extends FakeTranscodeExecutor {
 
-    private record Received(UUID jobAttemptId, JobAttemptDescription description) {}
+    private record Received(UUID jobAttemptId, ViewerStatus viewerStatus) {}
 
     private final List<Received> received = new CopyOnWriteArrayList<>();
-    private final AtomicReference<Runnable> beforeNextDescription = new AtomicReference<>();
+    private final AtomicReference<Runnable> beforeNextUpdate = new AtomicReference<>();
 
-    private void beforeNextDescription(Runnable callback) {
-      beforeNextDescription.set(callback);
+    private void beforeNextUpdate(Runnable callback) {
+      beforeNextUpdate.set(callback);
     }
 
-    private List<JobAttemptDescription> descriptionsOf(TranscodeHandle handle) {
+    private List<ViewerStatus> viewerStatusesOf(TranscodeHandle handle) {
       return received.stream()
           .filter(each -> each.jobAttemptId().equals(handle.attemptId()))
-          .map(Received::description)
+          .map(Received::viewerStatus)
           .toList();
     }
 
     @Override
-    public void describe(UUID jobAttemptId, JobAttemptDescriber describer) {
-      Optional.ofNullable(beforeNextDescription.getAndSet(null)).ifPresent(Runnable::run);
+    public void sendViewerStatus(UUID jobAttemptId, ViewerStatusSource source) {
+      Optional.ofNullable(beforeNextUpdate.getAndSet(null)).ifPresent(Runnable::run);
       synchronized (received) {
-        describer
-            .describe(jobAttemptId)
-            .ifPresent(description -> received.add(new Received(jobAttemptId, description)));
+        source
+            .takeUpdateFor(jobAttemptId)
+            .ifPresent(viewerStatus -> received.add(new Received(jobAttemptId, viewerStatus)));
       }
     }
   }

@@ -2,12 +2,12 @@ package com.streamarr.server.services.streaming.remote;
 
 import com.streamarr.server.domain.streaming.EncoderInventory;
 import com.streamarr.server.domain.streaming.ExecutionTargetId;
-import com.streamarr.server.domain.streaming.JobAttemptDescriber;
 import com.streamarr.server.domain.streaming.StreamSessionRegistration;
 import com.streamarr.server.domain.streaming.TranscodeDecision;
 import com.streamarr.server.domain.streaming.TranscodeFailure;
 import com.streamarr.server.domain.streaming.TranscodeHandle;
 import com.streamarr.server.domain.streaming.TranscodeRequest;
+import com.streamarr.server.domain.streaming.ViewerStatusSource;
 import com.streamarr.server.services.streaming.ConnectedWorkers;
 import com.streamarr.server.services.streaming.JobAttemptControl;
 import com.streamarr.server.services.streaming.JobAttemptPauseCommands;
@@ -70,8 +70,8 @@ class ForwardingTranscodeExecutor
   }
 
   @Override
-  public void describe(UUID jobAttemptId, JobAttemptDescriber describer) {
-    delegate.describe(jobAttemptId, describer);
+  public void sendViewerStatus(UUID jobAttemptId, ViewerStatusSource source) {
+    delegate.sendViewerStatus(jobAttemptId, source);
   }
 
   @Override

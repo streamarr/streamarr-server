@@ -40,7 +40,7 @@ class SecondStartTest {
       String firstRequest) throws Exception {
     var starts =
         new StartedJobAttempts(
-            playback.connectDescribedWorker(1), playback.connectDescribedWorker(1));
+            playback.connectWorkerChoosingPauses(1), playback.connectWorkerChoosingPauses(1));
     var session = playback.watching480p();
     try (var request = playback.requesting(session, firstRequest)) {
       var first = starts.next();
@@ -63,7 +63,7 @@ class SecondStartTest {
   void shouldAskAWorkerToMakeRoomForACopyWhenEveryWorkerHasRefusedTheCopy() throws Exception {
     var starts =
         new StartedJobAttempts(
-            playback.connectDescribedWorker(1), playback.connectDescribedWorker(1));
+            playback.connectWorkerChoosingPauses(1), playback.connectWorkerChoosingPauses(1));
     var session = playback.watchingACopy();
     try (var request = playback.requestingTheCopy(session, "segment0.m4s")) {
       var first = starts.next();
@@ -91,7 +91,7 @@ class SecondStartTest {
   @Test
   @DisplayName("Should ask a worker to make room when it reports no free place")
   void shouldAskAWorkerToMakeRoomWhenItReportsNoFreePlace() throws Exception {
-    var worker = playback.connectDescribedWorker(1);
+    var worker = playback.connectWorkerChoosingPauses(1);
     var session = playback.playing480p(worker);
     loseThePlaceOf(startedJobs(worker).getLast(), worker);
     var starts = new StartedJobAttempts(worker);
@@ -111,7 +111,7 @@ class SecondStartTest {
   void shouldEndTheRequestAtOnceWhenEveryFullWorkerRefusesToMakeRoom() throws Exception {
     var starts =
         new StartedJobAttempts(
-            playback.connectDescribedWorker(1), playback.connectDescribedWorker(1));
+            playback.connectWorkerChoosingPauses(1), playback.connectWorkerChoosingPauses(1));
     var session = playback.watching480p();
     try (var request = playback.requesting(session, "480p/segment0.m4s")) {
       starts.next().refuse();
@@ -133,7 +133,7 @@ class SecondStartTest {
           + " not answer")
   void shouldEndTheRequestAfterTheLongestWaitWhenTheWorkerThatMayMakeRoomDoesNotAnswer()
       throws Exception {
-    var starts = new StartedJobAttempts(playback.connectDescribedWorker(1));
+    var starts = new StartedJobAttempts(playback.connectWorkerChoosingPauses(1));
     var session = playback.watching480p();
     try (var request = playback.requesting(session, "480p/segment0.m4s")) {
       starts.next().refuse();
@@ -150,8 +150,8 @@ class SecondStartTest {
   @Test
   @DisplayName("Should ask only the worker with support when a full worker has none")
   void shouldAskOnlyTheWorkerWithSupportWhenAFullWorkerHasNone() throws Exception {
-    var withSupport = playback.connectDescribedWorker(1);
-    var starts = new StartedJobAttempts(withSupport, playback.connectUndescribedWorker(1));
+    var withSupport = playback.connectWorkerChoosingPauses(1);
+    var starts = new StartedJobAttempts(withSupport, playback.connectWorkerUsingPauseLists(1));
     var session = playback.watching480p();
     try (var request = playback.requesting(session, "480p/segment0.m4s")) {
       starts.next().refuse();
@@ -171,7 +171,7 @@ class SecondStartTest {
   void
       shouldLetNoWorkerStopALeftVariantForAnInitializationSegmentWhenThePlayerHasAlreadyRequestedMedia()
           throws Exception {
-    var worker = playback.connectDescribedWorker(1);
+    var worker = playback.connectWorkerChoosingPauses(1);
     var session = playback.playing480p(worker);
     loseThePlaceOf(startedJobs(worker).getLast(), worker);
     var startedBefore = startedJobs(worker);
@@ -185,7 +185,7 @@ class SecondStartTest {
   @Test
   @DisplayName("Should leave another viewer's left variant to the worker when the worker is full")
   void shouldLeaveAnotherViewersLeftVariantToTheWorkerWhenTheWorkerIsFull() throws Exception {
-    var worker = playback.connectDescribedWorker(3);
+    var worker = playback.connectWorkerChoosingPauses(3);
     var session = playback.playing480p(worker);
     var own = startedJobs(worker).getLast();
     try (var _ = switching(playback.playing480p(worker))) {
@@ -206,7 +206,7 @@ class SecondStartTest {
       "Should stop another viewer's left variant when the full worker does not make room itself")
   void shouldStopAnotherViewersLeftVariantWhenTheFullWorkerDoesNotMakeRoomItself()
       throws Exception {
-    var worker = playback.connectUndescribedWorker(3);
+    var worker = playback.connectWorkerUsingPauseLists(3);
     var session = playback.playing480p(worker);
     var own = startedJobs(worker).getLast();
     var other = playback.playing480p(worker);
@@ -226,7 +226,7 @@ class SecondStartTest {
           + " attempt")
   void shouldAskAFullWorkerToMakeRoomWhenAStreamSessionThatStartedAgainHasNoJobAttempt()
       throws Exception {
-    var starts = new StartedJobAttempts(playback.connectDescribedWorker(1));
+    var starts = new StartedJobAttempts(playback.connectWorkerChoosingPauses(1));
     playback.watching480p();
     starts.next();
     var session = playback.startedAgain();

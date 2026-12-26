@@ -58,7 +58,7 @@ public class ProducerLifecycleService {
   private final JobAttemptPauser jobAttemptPauser;
   private final UnservedSegments unservedSegments;
   private final Clock clock;
-  private final JobAttemptDescriptions descriptions;
+  private final ViewerStatusPublisher viewerStatusPublisher;
   private final VariantDispatcher dispatch;
   private final VariantMedia.Source media;
   private final Duration timeBetweenAccesses;
@@ -87,8 +87,8 @@ public class ProducerLifecycleService {
     this.media = new VariantMedia.Source(segmentStore, properties, jobAttemptPauser);
     this.timeBetweenAccesses = properties.sessionTimeout().dividedBy(2);
     var requests = new VariantJobRequests(session -> MediaSegmentTimelines.of(session, properties));
-    this.descriptions =
-        JobAttemptDescriptions.builder()
+    this.viewerStatusPublisher =
+        ViewerStatusPublisher.builder()
             .jobAttemptControl(jobAttemptControl)
             .runtimeRegistry(runtimeRegistry)
             .clock(this.clock)
@@ -100,7 +100,7 @@ public class ProducerLifecycleService {
             .jobAttemptControl(jobAttemptControl)
             .registry(runtimeRegistry)
             .requests(requests)
-            .descriptions(descriptions)
+            .viewerStatusPublisher(viewerStatusPublisher)
             .build();
   }
 
@@ -115,7 +115,7 @@ public class ProducerLifecycleService {
   }
 
   // A worker reports on one thread. This tells no worker what the report changed, because a slow
-  // connection would hold up the next report: JobAttemptDescriptionListener does that.
+  // connection would hold up the next report: ViewerStatusListener does that.
   private <T> T withSessionVariantsForAReport(
       StreamSessionRegistration registration, Function<SessionVariantsLookup, T> action) {
     return withSessionLock(registration, () -> action.apply(variantsOf(registration)), _ -> {});
@@ -581,7 +581,7 @@ public class ProducerLifecycleService {
     }
 
     jobAttemptPauser.mediaSegmentRequested(request.registration(), index);
-    descriptions.mediaRequested(request, found.get().endOf(request.segmentName()));
+    viewerStatusPublisher.mediaRequested(request, found.get().endOf(request.segmentName()));
     var owner = lookup.find();
     if (owner.isEmpty()) {
       return;
@@ -651,8 +651,8 @@ public class ProducerLifecycleService {
     }
 
     offered(request)
-        .ifPresent(
-            variant -> descriptions.mediaRequested(request, variant.endOf(request.segmentName())));
+        .ifPresent(variant ->
+            viewerStatusPublisher.mediaRequested(request, variant.endOf(request.segmentName())));
   }
 
   // A stream session that started again from its signed decisions has no producer until a segment
@@ -770,18 +770,18 @@ public class ProducerLifecycleService {
    */
   public void segmentRequestEnded(@NonNull SegmentRequest ended) {
     jobAttemptPauser.segmentRequestEnded(ended);
-    descriptions.requestEnded(ended);
-    descriptions.tellWorkers(ended.registration());
+    viewerStatusPublisher.requestEnded(ended);
+    viewerStatusPublisher.sendUpdates(ended.registration());
   }
 
-  /** The player reported its position, which {@link #describeJobAttempts} passes on. */
+  /** The player reported its position, which {@link #sendViewerStatus} passes on. */
   void viewerReported(@NonNull StreamSessionRegistration registration) {
-    descriptions.viewerReported(registration);
+    viewerStatusPublisher.viewerReported(registration);
   }
 
-  /** Tells the workers what they do not know yet about the stream session's job attempts. */
-  void describeJobAttempts(@NonNull StreamSessionRegistration registration) {
-    descriptions.tellWorkers(registration);
+  /** Tells the workers what they do not know yet about the stream session's viewer. */
+  void sendViewerStatus(@NonNull StreamSessionRegistration registration) {
+    viewerStatusPublisher.sendUpdates(registration);
   }
 
   /**
@@ -890,7 +890,7 @@ public class ProducerLifecycleService {
       // Seek state belongs to the stopped attempts. Delivery cleanup can outlive this
       // registration.
       jobAttemptPauser.forgetSession(registration);
-      descriptions.forget(registration);
+      viewerStatusPublisher.forget(registration);
     }
   }
 
@@ -975,7 +975,7 @@ public class ProducerLifecycleService {
 
   private <T> T withSessionLock(StreamSessionRegistration registration, Supplier<T> action) {
     return withSessionLock(
-        registration, action, released -> tellWorkersOnceReleased(registration, released));
+        registration, action, released -> sendViewerStatusOnceReleased(registration, released));
   }
 
   private <T> T withSessionLock(
@@ -995,10 +995,10 @@ public class ProducerLifecycleService {
 
   // Everything that starts a job attempt or changes its purpose holds the session mutex. A thread
   // that took the mutex again tells the workers when it releases the mutex for the last time.
-  private void tellWorkersOnceReleased(
+  private void sendViewerStatusOnceReleased(
       StreamSessionRegistration registration, ReentrantLock released) {
     if (!released.isHeldByCurrentThread()) {
-      descriptions.tellWorkers(registration);
+      viewerStatusPublisher.sendUpdates(registration);
     }
   }
 }

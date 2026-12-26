@@ -2,8 +2,8 @@ package com.streamarr.server.services.streaming.remote;
 
 import static com.streamarr.server.services.streaming.remote.protocol.ProtoUuid.fromProto;
 
-import com.streamarr.server.domain.streaming.JobAttemptDescriber;
 import com.streamarr.server.domain.streaming.StreamSessionRegistration;
+import com.streamarr.server.domain.streaming.ViewerStatusSource;
 import com.streamarr.server.services.streaming.StartRefusal;
 import com.streamarr.transcode.v1.SegmentUploadMetadata;
 import com.streamarr.transcode.v1.VariantJob;
@@ -99,12 +99,12 @@ final class ActiveJobAttempt {
   }
 
   /**
-   * Describes the running job attempt again. It takes no transition lock, so a stop can come first.
-   * A start that is still being written describes the job attempt itself.
+   * Sends the viewer's status while the job attempt runs. It takes no transition lock, so a stop
+   * can come first. A start that is still being written carries the viewer's status itself.
    */
-  void describe(JobAttemptDescriber current) {
+  void sendViewerStatus(ViewerStatusSource source) {
     if (route.choosesPausesAndMakesRoom && isRunning()) {
-      route.commands.describeJobAttempt(id, current);
+      route.commands.sendViewerStatus(id, source);
     }
   }
 

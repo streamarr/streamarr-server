@@ -214,7 +214,7 @@ class TranscodeRequestTest {
         request.encoderPreset(),
         null,
         request.advertisedEnd(),
-        request.describer(),
+        request.viewerStatusSource(),
         request.preemptionPolicy());
   }
 

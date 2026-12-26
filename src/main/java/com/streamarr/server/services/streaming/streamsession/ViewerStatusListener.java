@@ -14,24 +14,24 @@ import lombok.NonNull;
 import org.springframework.context.event.EventListener;
 
 /**
- * Describes a stream session's job attempts again after its player reported a position, or one of
- * them started, advanced or ended. The caller can hold a database transaction, a lock around all
- * worker sessions or a worker's next report, so another thread writes to the workers.
+ * Sends the viewer's status again after the player reported a position, or a job attempt of the
+ * stream session started, advanced or ended. The caller can hold a database transaction, a lock
+ * around all worker sessions or a worker's next report, so another thread writes to the workers.
  */
-public class JobAttemptDescriptionListener implements AutoCloseable {
+public class ViewerStatusListener implements AutoCloseable {
 
   private final ProducerLifecycleService producerLifecycle;
   private final Executor executor;
   private final Optional<ExecutorService> owned;
 
-  public JobAttemptDescriptionListener(@NonNull ProducerLifecycleService producerLifecycle) {
+  public ViewerStatusListener(@NonNull ProducerLifecycleService producerLifecycle) {
     this.producerLifecycle = producerLifecycle;
     var threads = Executors.newVirtualThreadPerTaskExecutor();
     executor = threads;
     owned = Optional.of(threads);
   }
 
-  public JobAttemptDescriptionListener(
+  public ViewerStatusListener(
       @NonNull ProducerLifecycleService producerLifecycle, @NonNull Executor executor) {
     this.producerLifecycle = producerLifecycle;
     this.executor = executor;
@@ -41,29 +41,29 @@ public class JobAttemptDescriptionListener implements AutoCloseable {
   @EventListener
   public void onStreamSessionTimelineReported(@NonNull StreamSessionTimelineReportedEvent event) {
     producerLifecycle.viewerReported(event.registration());
-    describeJobAttempts(event.registration());
+    sendUpdates(event.registration());
   }
 
   /** The left variant's worker may stop it once the requested variant runs (ADR 0137). */
   @EventListener
   public void onJobAttemptStartConfirmed(@NonNull JobAttemptStartConfirmedEvent event) {
-    describeJobAttempts(event.registration());
+    sendUpdates(event.registration());
   }
 
   /** Corrects a position that only the time has changed, also when the player sends nothing. */
   @EventListener
   public void onJobAttemptProgressed(@NonNull JobAttemptProgressedEvent event) {
-    describeJobAttempts(event.registration());
+    sendUpdates(event.registration());
   }
 
   @EventListener
   public void onJobAttemptEnded(@NonNull JobAttemptEndedEvent event) {
-    describeJobAttempts(event.registration());
+    sendUpdates(event.registration());
   }
 
-  private void describeJobAttempts(StreamSessionRegistration registration) {
+  private void sendUpdates(StreamSessionRegistration registration) {
     try {
-      executor.execute(() -> producerLifecycle.describeJobAttempts(registration));
+      executor.execute(() -> producerLifecycle.sendViewerStatus(registration));
     } catch (RejectedExecutionException _) {
       // The server shuts down, which ends its worker sessions.
     }

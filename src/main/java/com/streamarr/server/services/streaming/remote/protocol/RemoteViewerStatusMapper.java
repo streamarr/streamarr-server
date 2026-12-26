@@ -1,26 +1,26 @@
 package com.streamarr.server.services.streaming.remote.protocol;
 
-import com.streamarr.server.domain.streaming.JobAttemptDescription;
 import com.streamarr.server.domain.streaming.JobAttemptPurpose;
 import com.streamarr.server.domain.streaming.ViewerPosition;
+import com.streamarr.server.domain.streaming.ViewerStatus;
 import java.time.Duration;
 import java.time.temporal.ChronoUnit;
 import lombok.NonNull;
 
-public final class RemoteJobAttemptDescriptionMapper {
+public final class RemoteViewerStatusMapper {
 
-  private RemoteJobAttemptDescriptionMapper() {}
+  private RemoteViewerStatusMapper() {}
 
   @SuppressWarnings("checkstyle:fullyQualifiedName")
   public static com.streamarr.transcode.v1.ViewerStatus toProto(
-      @NonNull JobAttemptDescription description) {
+      @NonNull ViewerStatus viewerStatus) {
     var proto =
         com.streamarr.transcode.v1.ViewerStatus.newBuilder()
-            .setRevision(description.revision())
-            .setPurpose(purpose(description.purpose()))
-            .setSeekWaitsForFirstMediaSegment(description.seekWaits())
-            .setRequestedVariantRuns(description.requestedVariantRuns());
-    description.viewerPosition().ifPresent(position -> setPosition(proto, position));
+            .setRevision(viewerStatus.revision())
+            .setPurpose(purpose(viewerStatus.purpose()))
+            .setSeekWaitsForFirstMediaSegment(viewerStatus.seekWaits())
+            .setRequestedVariantRuns(viewerStatus.requestedVariantRuns());
+    viewerStatus.viewerPosition().ifPresent(position -> setPosition(proto, position));
     return proto.build();
   }
 

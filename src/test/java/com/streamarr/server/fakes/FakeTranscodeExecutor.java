@@ -3,13 +3,13 @@ package com.streamarr.server.fakes;
 import com.streamarr.server.domain.streaming.EncoderBackend;
 import com.streamarr.server.domain.streaming.EncoderInventory;
 import com.streamarr.server.domain.streaming.ExecutionTargetId;
-import com.streamarr.server.domain.streaming.JobAttemptDescriber;
 import com.streamarr.server.domain.streaming.StreamSessionRegistration;
 import com.streamarr.server.domain.streaming.TranscodeDecision;
 import com.streamarr.server.domain.streaming.TranscodeFailure;
 import com.streamarr.server.domain.streaming.TranscodeHandle;
 import com.streamarr.server.domain.streaming.TranscodeRequest;
 import com.streamarr.server.domain.streaming.TranscodeStatus;
+import com.streamarr.server.domain.streaming.ViewerStatusSource;
 import com.streamarr.server.domain.streaming.WorkerVerifiedEncoder;
 import com.streamarr.server.exceptions.NoFreeJobSlotException;
 import com.streamarr.server.exceptions.TranscodeException;
@@ -150,8 +150,8 @@ public class FakeTranscodeExecutor
   }
 
   @Override
-  public void describe(UUID jobAttemptId, JobAttemptDescriber describer) {
-    // Its workers use no descriptions.
+  public void sendViewerStatus(UUID jobAttemptId, ViewerStatusSource source) {
+    // Its workers do not use the viewer's status.
   }
 
   // The first target, in failover order, that runs the pinned encoder or advertises an encoder the

@@ -5,9 +5,9 @@ import static com.streamarr.server.services.streaming.remote.upload.SegmentUploa
 
 import com.streamarr.server.domain.streaming.EncoderBackend;
 import com.streamarr.server.domain.streaming.ExecutionTargetId;
-import com.streamarr.server.domain.streaming.JobAttemptDescriber;
 import com.streamarr.server.domain.streaming.StreamSessionRegistration;
 import com.streamarr.server.domain.streaming.TranscodeFailure;
+import com.streamarr.server.domain.streaming.ViewerStatusSource;
 import com.streamarr.server.services.streaming.SegmentPublication;
 import com.streamarr.server.services.streaming.delivery.HeldSegmentRequests;
 import com.streamarr.server.services.streaming.events.JobAttemptEndedEvent;
@@ -87,8 +87,8 @@ final class JobAttempts {
     }
   }
 
-  void describe(UUID id, JobAttemptDescriber describer) {
-    Optional.ofNullable(assignments.get(id)).ifPresent(attempt -> attempt.describe(describer));
+  void sendViewerStatus(UUID id, ViewerStatusSource source) {
+    Optional.ofNullable(assignments.get(id)).ifPresent(attempt -> attempt.sendViewerStatus(source));
   }
 
   boolean hasStarted(UUID id) {

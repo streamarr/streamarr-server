@@ -30,7 +30,7 @@ public record TranscodeRequest(
     @NonNull Optional<EncoderPreset> encoderPreset,
     @NonNull Optional<WorkerVerifiedEncoder> pinnedEncoder,
     @NonNull Optional<Duration> advertisedEnd,
-    @NonNull JobAttemptDescriber describer,
+    @NonNull ViewerStatusSource viewerStatusSource,
     @NonNull PreemptionPolicy preemptionPolicy) {
 
   /**
@@ -96,7 +96,7 @@ public record TranscodeRequest(
         .encoderPreset(Optional.empty())
         .pinnedEncoder(Optional.empty())
         .advertisedEnd(Optional.empty())
-        .describer(JobAttemptDescriber.SILENT)
+        .viewerStatusSource(ViewerStatusSource.NONE)
         .preemptionPolicy(PreemptionPolicy.NEVER);
   }
 }

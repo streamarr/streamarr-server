@@ -3,10 +3,10 @@ package com.streamarr.server.services.streaming.remote;
 import static com.streamarr.server.services.streaming.remote.protocol.ProtoUuid.fromProto;
 import static com.streamarr.server.services.streaming.remote.protocol.ProtoUuid.toProto;
 
-import com.streamarr.server.domain.streaming.JobAttemptDescriber;
+import com.streamarr.server.domain.streaming.ViewerStatusSource;
 import com.streamarr.server.services.streaming.remote.protocol.ProtoUuid;
-import com.streamarr.server.services.streaming.remote.protocol.RemoteJobAttemptDescriptionMapper;
 import com.streamarr.server.services.streaming.remote.protocol.RemotePreemptionPolicyMapper;
+import com.streamarr.server.services.streaming.remote.protocol.RemoteViewerStatusMapper;
 import com.streamarr.server.services.streaming.remote.subtitle.SubtitleReportLimits;
 import com.streamarr.server.services.streaming.remote.upload.SegmentUploadLimits;
 import com.streamarr.transcode.v1.CancelProbeCommand;
@@ -97,24 +97,24 @@ final class WorkerCommands {
                 RemotePreemptionPolicyMapper.toProto(streamSessionJob.preemptionPolicy()));
     synchronized (sendLock) {
       streamSessionJob
-          .describer()
-          .describe(fromProto(job.getJobAttemptId()))
-          .map(RemoteJobAttemptDescriptionMapper::toProto)
+          .viewerStatusSource()
+          .takeUpdateFor(fromProto(job.getJobAttemptId()))
+          .map(RemoteViewerStatusMapper::toProto)
           .ifPresent(command::setViewerStatus);
       return trySend(EstablishWorkerSessionResponse.newBuilder().setStartVariant(command).build());
     }
   }
 
-  /** Asks the describer once no other command is being written, so the last description is new. */
-  void describeJobAttempt(@NonNull UUID jobAttemptId, @NonNull JobAttemptDescriber describer) {
+  /** Asks the source once no other command is being written, so the last viewer status is new. */
+  void sendViewerStatus(@NonNull UUID jobAttemptId, @NonNull ViewerStatusSource source) {
     synchronized (sendLock) {
-      describer
-          .describe(jobAttemptId)
-          .map(description ->
+      source
+          .takeUpdateFor(jobAttemptId)
+          .map(viewerStatus ->
               UpdateViewerStatusCommand.newBuilder()
                   .setTarget(worker)
                   .setJobAttemptId(toProto(jobAttemptId))
-                  .setViewerStatus(RemoteJobAttemptDescriptionMapper.toProto(description)))
+                  .setViewerStatus(RemoteViewerStatusMapper.toProto(viewerStatus)))
           .map(command ->
               EstablishWorkerSessionResponse.newBuilder().setUpdateViewerStatus(command).build())
           .ifPresent(this::trySend);

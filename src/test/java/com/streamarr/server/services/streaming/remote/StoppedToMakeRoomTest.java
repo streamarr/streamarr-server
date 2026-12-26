@@ -26,7 +26,7 @@ class StoppedToMakeRoomTest {
   private static final Duration PAST_EVERY_STALL_LIMIT = Duration.ofSeconds(23);
 
   private final FakeWorkerPlayback playback = new FakeWorkerPlayback();
-  private final ReportingWorker worker = playback.connectDescribedWorker(2);
+  private final ReportingWorker worker = playback.connectWorkerChoosingPauses(2);
   private final StartedJobAttempts starts = new StartedJobAttempts(worker);
 
   @Test
@@ -284,7 +284,7 @@ class StoppedToMakeRoomTest {
     assertThat(worker.commands())
         .filteredOn(EstablishWorkerSessionResponse::hasUpdateViewerStatus)
         .extracting(EstablishWorkerSessionResponse::getUpdateViewerStatus)
-        .filteredOn(described -> described.getJobAttemptId().equals(left.jobAttemptId()))
+        .filteredOn(update -> update.getJobAttemptId().equals(left.jobAttemptId()))
         .extracting(UpdateViewerStatusCommand::getViewerStatus)
         .as("the worker may stop the left variant")
         .anyMatch(ViewerStatus::getRequestedVariantRuns);

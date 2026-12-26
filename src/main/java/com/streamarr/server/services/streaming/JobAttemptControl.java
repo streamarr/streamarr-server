@@ -1,15 +1,15 @@
 package com.streamarr.server.services.streaming;
 
 import com.streamarr.server.domain.streaming.ExecutionTargetId;
-import com.streamarr.server.domain.streaming.JobAttemptDescriber;
 import com.streamarr.server.domain.streaming.StreamSessionRegistration;
 import com.streamarr.server.domain.streaming.TranscodeFailure;
 import com.streamarr.server.domain.streaming.TranscodeHandle;
 import com.streamarr.server.domain.streaming.TranscodeRequest;
+import com.streamarr.server.domain.streaming.ViewerStatusSource;
 import java.util.Optional;
 import java.util.UUID;
 
-/** Starts, describes and stops job attempts, and answers questions about them. */
+/** Starts and stops job attempts, sends the viewer's status and answers questions about them. */
 public interface JobAttemptControl {
 
   /**
@@ -26,11 +26,11 @@ public interface JobAttemptControl {
   TargetedStart start(TranscodeRequest request, ExecutionTargetId target);
 
   /**
-   * Tells the job attempt's worker what the describer says once no other command is being written
-   * to it (ADR 0137). Does nothing when the describer is silent, the job attempt does not run or
-   * its worker uses no descriptions. Never waits for a dispatch, a stop or a publication.
+   * Sends the job attempt's worker what the source has once no other command is being written to it
+   * (ADR 0137). Does nothing when the source has no update, the job attempt does not run or its
+   * worker does not use it. Never waits for a dispatch, a stop or a publication.
    */
-  void describe(UUID jobAttemptId, JobAttemptDescriber describer);
+  void sendViewerStatus(UUID jobAttemptId, ViewerStatusSource source);
 
   void stop(StreamSessionRegistration registration);
 

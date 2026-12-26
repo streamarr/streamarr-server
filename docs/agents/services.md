@@ -59,14 +59,14 @@ takes a lock in any other order. A thread may always take a lock again that it h
   own first.
 - Under the playback session's lock, only change memory. `PlaybackSession` returns a
   `NextStep`, which `PlaybackSessionService.carryOut` does after the lock is free.
-- Send a job attempt's description with none of the four held, because a slow connection
+- Send the viewer's status with none of the four held, because a slow connection
   can delay the send. A worker's report never sends one on its own thread, because the
-  worker's next report waits for that thread. `JobAttemptDescriptionListener` hands the
-  news of a report to another thread.
+  worker's next report waits for that thread. `ViewerStatusListener` hands the news of a
+  report to another thread.
 - `WorkerCommands` has one send lock per worker session, which every command to that worker
-  takes. Under it, the monitor of `DescribedStreamSession`, one per stream session, covers
-  only memory. Read the facts of a description under that monitor, so the last description
-  that a worker gets holds the latest facts.
+  takes. Under it, the monitor of `ViewerStatusTracker`, one per stream session, covers
+  only memory. Read the facts of the viewer's status under that monitor, so the last one that
+  a worker gets holds the latest facts.
 - A new viewer's start can wait for a full worker to make room. `FirstStart` holds none of
   the four, no transaction and no connection while it waits.
 - No single lock guards `KnownFailures`. Replace the record in one `compute` of its map.

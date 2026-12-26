@@ -14,8 +14,7 @@ import java.util.stream.Stream;
 
 /**
  * What places the viewer of one stream session: the media that its player has requested since the
- * latest seek, and the player's last report. The monitor of {@link DescribedStreamSession} guards
- * it.
+ * latest seek, and the player's last report. The monitor of {@link ViewerStatusTracker} guards it.
  */
 final class ViewerEvidence {
 
