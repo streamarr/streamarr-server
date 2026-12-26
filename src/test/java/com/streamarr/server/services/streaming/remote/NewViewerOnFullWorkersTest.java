@@ -11,7 +11,6 @@ import static com.streamarr.transcode.v1.JobAttemptFailure.JOB_ATTEMPT_FAILURE_O
 import static com.streamarr.transcode.v1.JobAttemptFailure.JOB_ATTEMPT_FAILURE_TRANSCODE_FAILED;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
-import static org.awaitility.Awaitility.await;
 
 import com.streamarr.server.exceptions.PlaybackSessionClosedException;
 import com.streamarr.server.exceptions.TranscodeException;
@@ -171,7 +170,7 @@ class NewViewerOnFullWorkersTest {
       playback.beforeTheNextConfirmedStartIsHandled(() -> {
         playback.clock().advance(Duration.ofMillis(1));
         playback.wake(asked);
-        await().atMost(BOUND).until(start::isDone);
+        start.await(BOUND);
       });
 
       asked.reportStarted();

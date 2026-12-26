@@ -88,7 +88,8 @@ final class FakeWorkerPlayback {
           new RemoteTranscodeExecutor(listener.sessions(), SOURCE_NAMESPACE_ID, Path.of("/media")));
   private final StreamingProperties properties;
   private final BegunWaits begunWaits = new BegunWaits();
-  private final AtomicReference<Runnable> beforeAConfirmedStartIsHandled = new AtomicReference<>();
+  private final AtomicReference<Optional<BoundedTask.Action>> beforeAConfirmedStartIsHandled =
+      new AtomicReference<>(Optional.empty());
   private final StreamingRigFixture.StreamingRig rig;
   private final JobAttemptDescriptionListener jobAttemptDescriptions;
   private final ShortCopyListener shortCopies;
@@ -139,8 +140,7 @@ final class FakeWorkerPlayback {
       case MediaSegmentPublishedEvent published ->
           rig.mediaSegmentPublications().onMediaSegmentPublished(published);
       case JobAttemptStartConfirmedEvent started -> {
-        Optional.ofNullable(beforeAConfirmedStartIsHandled.getAndSet(null))
-            .ifPresent(Runnable::run);
+        runBeforeAConfirmedStartIsHandled();
         rig.jobAttemptProgress().onJobAttemptStartConfirmed(started);
         jobAttemptDescriptions.onJobAttemptStartConfirmed(started);
       }
@@ -164,8 +164,21 @@ final class FakeWorkerPlayback {
    * Runs the callback once the server has recorded the next start that a worker confirms, and
    * before the variant's lifecycle learns of it.
    */
-  void beforeTheNextConfirmedStartIsHandled(Runnable callback) {
-    beforeAConfirmedStartIsHandled.set(callback);
+  void beforeTheNextConfirmedStartIsHandled(BoundedTask.Action callback) {
+    beforeAConfirmedStartIsHandled.set(Optional.of(callback));
+  }
+
+  private void runBeforeAConfirmedStartIsHandled() {
+    var callback = beforeAConfirmedStartIsHandled.getAndSet(Optional.empty());
+    if (callback.isEmpty()) {
+      return;
+    }
+
+    try {
+      callback.get().run();
+    } catch (Exception failure) {
+      throw new AssertionError(failure);
+    }
   }
 
   /** A worker that uses descriptions, chooses what it pauses and makes room. */
