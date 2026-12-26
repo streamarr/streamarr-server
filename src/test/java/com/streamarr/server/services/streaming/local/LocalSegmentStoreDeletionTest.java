@@ -63,6 +63,7 @@ class LocalSegmentStoreDeletionTest {
   private final StreamSessionRegistration restarted =
       StreamSessionRegistration.forStartOf(sessionId);
   private final Hold newEntries = new Hold();
+  private final Hold moves = new Hold();
   private final Hold deletes = new Hold();
   private final Hold reads = new Hold();
   private final AtomicReference<String> undeletable = new AtomicReference<>();
@@ -82,6 +83,7 @@ class LocalSegmentStoreDeletionTest {
             .beforeFileOpens(reads::reach)
             .afterFileOpens(openedSegments::add)
             .beforeNewEntry(this::beforeNewEntry)
+            .afterMove(moves::reach)
             .beforeDelete(this::beforeDelete)
             .build();
     store =
@@ -326,6 +328,34 @@ class LocalSegmentStoreDeletionTest {
         newEntries.release();
         assertThat(late.await(BOUND)).isEqualTo(SegmentPublication.STREAM_SESSION_ENDED);
         assertThat(StreamSessionFolders.in(segmentFolder)).hasSize(1);
+
+        deletes.release();
+        deletion.await(BOUND);
+      }
+    }
+
+    assertThat(segmentFolder).isEmptyDirectory();
+  }
+
+  // The upload's file is in the folder when the deletion lists it, and gone when the deletion
+  // reaches it. The other segment keeps the upload from removing the variant's folder itself.
+  @ParameterizedTest(name = "{0}")
+  @ValueSource(strings = {MEDIA_SEGMENT, RENDITION_SEGMENT})
+  @DisplayName(
+      "Should leave no folder when a late upload deletes its segment just before the deletion"
+          + " reaches that segment")
+  void shouldLeaveNoFolderWhenALateUploadDeletesItsSegmentJustBeforeTheDeletionReachesIt(
+      String segmentName) throws Exception {
+    store.storeSegment(reg(sessionId), segmentName.replace("segment0", "segment1"), EARLIER);
+    moves.hold(path -> path.endsWith(segmentName));
+    deletes.hold(path -> path.endsWith(segmentName));
+    try (var late =
+        BoundedTask.start(() -> store.storeSegment(reg(sessionId), segmentName, EARLIER))) {
+      moves.awaitReached();
+      try (var deletion = BoundedTask.start(() -> store.deleteSegmentsOf(reg(sessionId)))) {
+        deletes.awaitReached();
+        moves.release();
+        assertThat(late.await(BOUND)).isEqualTo(SegmentPublication.STREAM_SESSION_ENDED);
 
         deletes.release();
         deletion.await(BOUND);

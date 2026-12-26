@@ -1,6 +1,5 @@
 package com.streamarr.server.services.streaming.local;
 
-import com.google.common.io.MoreFiles;
 import com.streamarr.server.domain.streaming.StreamSessionRegistration;
 import com.streamarr.server.exceptions.InvalidSegmentPathException;
 import com.streamarr.server.exceptions.UnsupportedSegmentFolderException;
@@ -63,7 +62,7 @@ public class LocalSegmentStore implements SegmentStore {
     this.baseDir = baseDir;
   }
 
-  // MoreFiles.deleteRecursively deletes nothing on a file system without secure directory streams.
+  // FolderDeletion works only on a file system with secure directory streams.
   private static boolean deletesWithoutFollowingSoftLinks(Path segmentFolder) {
     try (var entries = Files.newDirectoryStream(Files.createDirectories(segmentFolder))) {
       return entries instanceof SecureDirectoryStream;
@@ -274,22 +273,9 @@ public class LocalSegmentStore implements SegmentStore {
 
   private static void deleteRecursively(SessionFolder folder) {
     try {
-      // Deletes a soft link itself, never what it points to.
-      MoreFiles.deleteRecursively(folder.path());
+      FolderDeletion.deleteRecursively(folder.path());
     } catch (IOException e) {
-      if (!isDeletedOnceEmpty(folder.path())) {
-        warnThatAFolderStays(folder, e);
-      }
-    }
-  }
-
-  // MoreFiles keeps a folder when a late upload removes an entry of it first.
-  private static boolean isDeletedOnceEmpty(Path folder) {
-    try {
-      Files.deleteIfExists(folder);
-      return true;
-    } catch (IOException _) {
-      return false;
+      warnThatAFolderStays(folder, e);
     }
   }
 
