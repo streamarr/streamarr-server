@@ -41,8 +41,7 @@ public enum PlaybackLock {
     return ScopedValue.where(HELD_BY_THIS_THREAD, withThisLock);
   }
 
-  /** Throws when this thread may not take a lock of this kind that it does not hold yet. */
-  public void requireMayTakeAnother() {
+  private void requireMayTakeAnother() {
     heldByThisThread().stream()
         .map(Held::kind)
         .filter(outer -> !outer.allowsInside(this))
