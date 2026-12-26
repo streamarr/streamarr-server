@@ -427,6 +427,24 @@ class StreamingResolverTest {
     assertThat(status.jsonString()).doesNotContain("private infrastructure detail");
   }
 
+  @Test
+  @DisplayName("Should tell the viewer that a server admin ended the stream when one ended it")
+  void shouldTellTheViewerThatAServerAdminEndedTheStreamWhenOneEndedIt() {
+    var created = startPlaybackOf(buildSession(UUID.randomUUID()));
+
+    playbackSessions.administrativelyEnd(UUID.fromString(created.playbackSessionId()));
+
+    var error = "data.playbackSession.currentFormatAttempt.error";
+    var status = playbackStatus(created.playbackSessionId());
+    assertThat(status.read(error + "['__typename']", String.class))
+        .isEqualTo("PlaybackEndedByServerAdminError");
+    assertThat(status.read(error + ".message", String.class))
+        .isEqualTo("A server admin ended this stream.");
+    var switched = switchSubtitleTrack(created, "subtitleTrackPosition: 0, positionSeconds: 12");
+    assertThat(switched.read(SUBTITLE_SWITCH_ERROR + ".__typename", String.class))
+        .isEqualTo("PlaybackEndedByServerAdminError");
+  }
+
   private DocumentContext destroyPlayback(String playbackId) {
     return dgsQueryExecutor.executeAndGetDocumentContext(
         """

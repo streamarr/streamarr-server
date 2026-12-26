@@ -517,7 +517,7 @@ type FailedPlaybackFormatAttempt {
     error: PlaybackFormatAttemptError!
 }
 
-union PlaybackFormatAttemptError = StartPositionOutOfRangeError | PlaybackOutputMismatchError | PlaybackInvalidSpecificationError | PlaybackFormatRejectedError | PlaybackFormatAttemptsExhaustedError | PlaybackStartupFailedError | MediaFileNotFoundError | MediaFileProbeNotReadyError | InvalidMediaFileError | MediaFileHasNoVideoError | MediaFileFrameRateUnknownError | TranscodeCapacityUnavailableError | NoEligibleVideoFormatError
+union PlaybackFormatAttemptError = StartPositionOutOfRangeError | PlaybackOutputMismatchError | PlaybackInvalidSpecificationError | PlaybackFormatRejectedError | PlaybackFormatAttemptsExhaustedError | PlaybackStartupFailedError | PlaybackEndedByServerAdminError | MediaFileNotFoundError | MediaFileProbeNotReadyError | InvalidMediaFileError | MediaFileHasNoVideoError | MediaFileFrameRateUnknownError | TranscodeCapacityUnavailableError | NoEligibleVideoFormatError
 
 enum PlaybackFormatFailure {
     UNSUPPORTED_FORMAT
@@ -619,7 +619,7 @@ type SwitchPlaybackAudioTrackPayload {
     userErrors: [SwitchPlaybackAudioTrackError!]!
 }
 
-union SwitchPlaybackAudioTrackError = InvalidIdError | PlaybackSessionClosedError | StreamSessionReplacedError | AudioRenditionNotFoundError | AudioTrackNotInFileError | AudioTrackEndedError | PlaybackOutputMismatchError | PlaybackInvalidSpecificationError | PlaybackFormatRejectedError | PlaybackFormatAttemptsExhaustedError | PlaybackStartupFailedError | StartPositionOutOfRangeError | MediaFileNotFoundError | MediaFileProbeNotReadyError | InvalidMediaFileError | MediaFileHasNoVideoError | MediaFileFrameRateUnknownError | TranscodeCapacityUnavailableError | NoEligibleVideoFormatError
+union SwitchPlaybackAudioTrackError = InvalidIdError | PlaybackSessionClosedError | StreamSessionReplacedError | AudioRenditionNotFoundError | AudioTrackNotInFileError | AudioTrackEndedError | PlaybackOutputMismatchError | PlaybackInvalidSpecificationError | PlaybackFormatRejectedError | PlaybackFormatAttemptsExhaustedError | PlaybackStartupFailedError | PlaybackEndedByServerAdminError | StartPositionOutOfRangeError | MediaFileNotFoundError | MediaFileProbeNotReadyError | InvalidMediaFileError | MediaFileHasNoVideoError | MediaFileFrameRateUnknownError | TranscodeCapacityUnavailableError | NoEligibleVideoFormatError
 
 """
 The input's streamSessionId differs from the current format attempt's stream session ID. The switch changes
@@ -672,7 +672,7 @@ type SwitchPlaybackSubtitleTrackPayload {
     userErrors: [SwitchPlaybackSubtitleTrackError!]!
 }
 
-union SwitchPlaybackSubtitleTrackError = InvalidIdError | PlaybackSessionClosedError | StreamSessionReplacedError | SubtitleTrackNotExtractedError | PlaybackOutputMismatchError | PlaybackInvalidSpecificationError | PlaybackFormatRejectedError | PlaybackFormatAttemptsExhaustedError | PlaybackStartupFailedError | StartPositionOutOfRangeError | MediaFileNotFoundError | MediaFileProbeNotReadyError | InvalidMediaFileError | MediaFileHasNoVideoError | MediaFileFrameRateUnknownError | TranscodeCapacityUnavailableError | NoEligibleVideoFormatError
+union SwitchPlaybackSubtitleTrackError = InvalidIdError | PlaybackSessionClosedError | StreamSessionReplacedError | SubtitleTrackNotExtractedError | PlaybackOutputMismatchError | PlaybackInvalidSpecificationError | PlaybackFormatRejectedError | PlaybackFormatAttemptsExhaustedError | PlaybackStartupFailedError | PlaybackEndedByServerAdminError | StartPositionOutOfRangeError | MediaFileNotFoundError | MediaFileProbeNotReadyError | InvalidMediaFileError | MediaFileHasNoVideoError | MediaFileFrameRateUnknownError | TranscodeCapacityUnavailableError | NoEligibleVideoFormatError
 
 """
 The media file's stored subtitle extraction has no text track at the position that the input names, and the
@@ -725,6 +725,14 @@ type PlaybackFormatAttemptsExhaustedError implements MutationError {
 }
 
 type PlaybackStartupFailedError implements MutationError {
+    message: String!
+}
+
+"""
+A ServerAdmin ended the stream (administrativelyEndPlaybackSession). The error never says which ServerAdmin. The
+client shows the message and starts a new playback session only when the viewer asks for one.
+"""
+type PlaybackEndedByServerAdminError implements MutationError {
     message: String!
 }
 

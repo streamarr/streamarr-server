@@ -96,6 +96,7 @@ message FailedFormatAttempt {
     AttemptsExhausted attempts_exhausted = 7;
     CreateStreamSessionRejection creation_rejected = 8;
     StartupFailed startup_failed = 9;
+    EndedByServerAdmin ended_by_server_admin = 10;
   }
 }
 
@@ -116,6 +117,8 @@ enum PlaybackFormatFailure {
 message AttemptsExhausted {}
 
 message StartupFailed {}
+
+message EndedByServerAdmin {}
 
 message CreateStreamSessionRejection {
   oneof rejection {

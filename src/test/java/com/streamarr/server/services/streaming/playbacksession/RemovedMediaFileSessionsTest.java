@@ -93,6 +93,33 @@ class RemovedMediaFileSessionsTest {
   }
 
   @Test
+  @DisplayName(
+      "Should close playback that a ServerAdmin ended while it started again when its media file is"
+          + " gone")
+  void shouldClosePlaybackThatAServerAdminEndedWhileItStartedAgainWhenItsMediaFileIsGone() {
+    var streams = new FakeCreatingStreamingService();
+    var playback = playbackServiceBuilder(streams).build();
+    var session = buildSessionForMediaFile(UUID.randomUUID());
+    var playbackSessionId = session.getPlaybackSessionId();
+    streams.whileStartingAgain(() -> playback.administrativelyEnd(playbackSessionId));
+    playback.startAgain(
+        StartPlaybackSessionAgainCommand.builder()
+            .playbackSessionId(playbackSessionId)
+            .identity(StreamSessionFixture.identityFor(session.getAuthority()))
+            .streamSession(session)
+            .build());
+    assertThat(playback.holds(playbackSessionId)).isTrue();
+
+    removedMediaFileSessionsBuilder(streams)
+        .playbackSessionService(playback)
+        .mediaFileRepository(storedMediaFiles)
+        .build()
+        .endWhereMediaFilesNoLongerExist();
+
+    assertThat(playback.holds(playbackSessionId)).isFalse();
+  }
+
+  @Test
   @DisplayName("Should hide both removed files when the first stream cleanup is in progress")
   void shouldHideBothRemovedFilesWhenTheFirstStreamCleanupIsInProgress() {
     var streams = new FakeCreatingStreamingService();

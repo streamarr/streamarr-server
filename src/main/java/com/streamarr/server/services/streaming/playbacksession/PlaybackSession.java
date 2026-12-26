@@ -299,11 +299,25 @@ class PlaybackSession {
         return new RemovalOutcome(removed, new NextStep.DoNothing());
       }
 
-      return new RemovalOutcome(removed, applyNow(new PlaybackSessionEvent.Closed()));
+      return new RemovalOutcome(removed, closeUnlessAServerAdminEndedItNow());
     });
   }
 
   record RemovalOutcome(Optional<StreamSession> removed, NextStep nextStep) {}
+
+  /**
+   * Closes the playback session because the server cannot go on with what it played. One that a
+   * ServerAdmin ended plays nothing and stays open, or its stream URL would start it again.
+   */
+  NextStep closeUnlessAServerAdminEndedIt() {
+    return locked(this::closeUnlessAServerAdminEndedItNow);
+  }
+
+  private NextStep closeUnlessAServerAdminEndedItNow() {
+    return state.endedByAServerAdmin()
+        ? new NextStep.DoNothing()
+        : applyNow(new PlaybackSessionEvent.Closed());
+  }
 
   /**
    * Closes the playback session when it started {@code started}, also after a later format attempt

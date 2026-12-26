@@ -281,6 +281,14 @@ Each server instance keeps the newest snapshot of every other instance and drops
 The `activeStreams` query and subscription read the instance's own streams and the kept snapshots.
 A playback session that the instance plays itself wins over a copy in another instance's snapshot.
 
+A ServerAdmin ends a stream with `administrativelyEndPlaybackSession`, which reaches any server instance.
+The server instance that gets the request checks the authority, ends the stream if it plays there, and names the playback session on `streamarr.instances.playback-ends` (`PlaybackSessionEndBridge`).
+Every other server instance ends what the playback session plays there.
+A lost message ends nothing, and the stream stays in the active streams, so the ServerAdmin sees it and can end it again.
+Without a connection to NATS, the mutation fails with `SERVER_INSTANCE_UNREACHABLE`, unless the stream ended on that server instance and no other instance's snapshot names it.
+A missing snapshot proves nothing then, because snapshots expire during the outage.
+The ended playback session stays open with a failed format attempt, so no stream URL starts it again and its viewer's client can read the reason.
+
 See https://github.com/streamarr/streamarr-adr/blob/main/adr/0010-spring-application-events.adoc[ADR 0010] for full rationale.
 
 === Library Watcher Messages

@@ -426,6 +426,29 @@ class PlaybackSessionTransitionsTest {
     assertThat(step).isEqualTo(endingQuietly(beside));
   }
 
+  // A worker's failure report can come before the start that it belongs to counts.
+  @Test
+  @DisplayName(
+      "Should announce the restart and show its failure when the stream session failed as it"
+          + " started again")
+  void shouldAnnounceTheRestartAndShowItsFailureWhenTheStreamSessionFailedAsItStartedAgain() {
+    var playing = directPlayOf(StreamSessionRegistration.forNewStreamSession());
+    var startedAgain = startedAgainOn(playing);
+    reportTo(
+        startedAgain,
+        new StreamSessionFailure.TranscodeFailedTerminally(
+            playing.getRegistration(), new PlaybackSessionFailure.OutputMismatch()),
+        Optional.of(playing));
+
+    var step = startedAgain.apply(new PlaybackSessionEvent.StartedAgain());
+
+    assertThat(step).isEqualTo(new NextStep.AnnounceChange());
+    assertThat(startedAgain.activity())
+        .hasValueSatisfying(shown ->
+            assertThat(shown.currentFormatAttempt())
+                .isInstanceOf(PlaybackFormatAttempt.Failed.class));
+  }
+
   @Test
   @DisplayName(
       "Should stay closed and end its stream session when that starts again after the playback"

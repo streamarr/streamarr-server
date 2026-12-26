@@ -1465,30 +1465,35 @@ class CedarIdentityPoliciesTest {
   @DisplayName("Active streams")
   class ActiveStreams {
 
-    private final Intent.UnitIntent viewActiveStreams = new Intent.ViewActiveStreams();
+    private final List<Intent.UnitIntent> activeStreamIntents =
+        List.of(new Intent.ViewActiveStreams(), new Intent.AdministrativelyEndPlaybackSession());
 
     @Test
-    @DisplayName("Should allow viewing the active streams when the caller is ServerAdmin")
-    void shouldAllowViewingTheActiveStreamsWhenTheCallerIsServerAdmin() {
+    @DisplayName("Should allow viewing and ending active streams when the caller is ServerAdmin")
+    void shouldAllowViewingAndEndingActiveStreamsWhenTheCallerIsServerAdmin() {
       account.setServerAdmin(true);
       accounts.save(account);
 
-      assertThat(decide(atHome(), viewActiveStreams)).isEqualTo(ALLOWED);
+      assertThat(activeStreamIntents)
+          .allSatisfy(intent -> assertThat(decide(atHome(), intent)).isEqualTo(ALLOWED));
     }
 
     @Test
-    @DisplayName("Should deny the active streams when the caller is not ServerAdmin")
-    void shouldDenyTheActiveStreamsWhenTheCallerIsNotServerAdmin() {
-      assertThat(decide(atHome(), viewActiveStreams)).isEqualTo(DENIED);
+    @DisplayName("Should deny viewing and ending active streams when the caller is not ServerAdmin")
+    void shouldDenyViewingAndEndingActiveStreamsWhenTheCallerIsNotServerAdmin() {
+      assertThat(activeStreamIntents)
+          .allSatisfy(intent -> assertThat(decide(atHome(), intent)).isEqualTo(DENIED));
     }
 
     @Test
-    @DisplayName("Should deny the active streams when the ServerAdmin session is device-bound")
-    void shouldDenyTheActiveStreamsWhenTheServerAdminSessionIsDeviceBound() {
+    @DisplayName(
+        "Should deny viewing and ending active streams when the ServerAdmin session is device-bound")
+    void shouldDenyViewingAndEndingActiveStreamsWhenTheServerAdminSessionIsDeviceBound() {
       account.setServerAdmin(true);
       accounts.save(account);
 
-      assertThat(decide(onDevice(atHome()), viewActiveStreams)).isEqualTo(DENIED);
+      assertThat(activeStreamIntents)
+          .allSatisfy(intent -> assertThat(decide(onDevice(atHome()), intent)).isEqualTo(DENIED));
     }
   }
 

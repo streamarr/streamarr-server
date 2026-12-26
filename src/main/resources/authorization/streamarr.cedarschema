@@ -436,6 +436,11 @@ namespace Streamarr {
     resource: Server,
     context: {},
   };
+  action administrativelyEndPlaybackSession in serverAdministration appliesTo {
+    principal: Account,
+    resource: Server,
+    context: {},
+  };
   action viewProfileAdministration in profileAdministration appliesTo {
     principal: Account,
     resource: Profile,

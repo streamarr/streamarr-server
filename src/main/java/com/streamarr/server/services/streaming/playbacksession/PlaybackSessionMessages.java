@@ -166,6 +166,9 @@ public final class PlaybackSessionMessages {
           message.setCreationRejected(rejection(rejection));
       case PlaybackSessionFailure.StartupFailed() ->
           message.setStartupFailed(PlaybackSessionProto.StartupFailed.getDefaultInstance());
+      case PlaybackSessionFailure.EndedByServerAdmin() ->
+          message.setEndedByServerAdmin(
+              PlaybackSessionProto.EndedByServerAdmin.getDefaultInstance());
     };
   }
 
@@ -183,6 +186,7 @@ public final class PlaybackSessionMessages {
       case CREATION_REJECTED ->
           new PlaybackSessionFailure.CreationRejected(rejection(message.getCreationRejected()));
       case STARTUP_FAILED -> new PlaybackSessionFailure.StartupFailed();
+      case ENDED_BY_SERVER_ADMIN -> new PlaybackSessionFailure.EndedByServerAdmin();
       case REASON_NOT_SET -> throw unknown("failure");
     };
   }

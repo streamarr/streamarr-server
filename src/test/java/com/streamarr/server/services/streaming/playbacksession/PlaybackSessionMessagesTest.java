@@ -178,7 +178,8 @@ class PlaybackSessionMessagesTest {
                 new PlaybackSessionFailure.FirstSegmentOpenedLate(),
                 new PlaybackSessionFailure.FixedFormatFailed(PlaybackFormatFailure.DECODE_ERROR),
                 new PlaybackSessionFailure.AttemptsExhausted(),
-                new PlaybackSessionFailure.StartupFailed()),
+                new PlaybackSessionFailure.StartupFailed(),
+                new PlaybackSessionFailure.EndedByServerAdmin()),
             creationRejections().map(PlaybackSessionFailure.CreationRejected::new));
     return Stream.concat(
         Stream.of(

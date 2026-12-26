@@ -249,6 +249,16 @@ class PlaybackSessionStateTest {
     assertThat(closed.failureOf(id)).contains(new TrackSwitchError.PlaybackSessionClosed());
   }
 
+  // The client can close the playback session just before the end reaches its state.
+  @Test
+  @DisplayName("Should end nothing for a ServerAdmin when the playback session closed before")
+  void shouldEndNothingForAServerAdminWhenThePlaybackSessionClosedBefore() {
+    var closed = playing().after(new PlaybackSessionEvent.Closed()).state();
+
+    assertThat(closed.after(new PlaybackSessionEvent.EndedByServerAdmin()))
+        .isEqualTo(Transition.quiet(closed));
+  }
+
   @Test
   @DisplayName("Should change nothing when the client reports a start beside what plays")
   void shouldChangeNothingWhenTheClientReportsAStartBesideWhatPlays() {

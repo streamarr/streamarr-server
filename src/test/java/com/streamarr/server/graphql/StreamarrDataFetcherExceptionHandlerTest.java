@@ -17,6 +17,7 @@ import com.streamarr.server.exceptions.ProfileRequiredException;
 import com.streamarr.server.exceptions.ResourceBusyException;
 import com.streamarr.server.exceptions.SeasonNotFoundException;
 import com.streamarr.server.exceptions.SeriesNotFoundException;
+import com.streamarr.server.exceptions.ServerInstanceUnreachableException;
 import com.streamarr.server.exceptions.SessionNotFoundException;
 import com.streamarr.server.exceptions.TooManyCredentialAttemptsException;
 import com.streamarr.server.exceptions.TooManyDeviceAttemptsException;
@@ -246,6 +247,21 @@ class StreamarrDataFetcherExceptionHandlerTest {
         .containsEntry("errorType", "UNAVAILABLE")
         .containsEntry("code", "RESOURCE_BUSY");
     assertThat(error.getMessage()).isEqualTo("Another change is in progress; try again shortly.");
+  }
+
+  @Test
+  @DisplayName(
+      "Should map an unreachable server instance to unavailable when it may play the stream")
+  void shouldMapUnreachableServerInstanceToUnavailableWhenItMayPlayTheStream() {
+    var error = errorFor(new ServerInstanceUnreachableException());
+
+    assertThat(error.getExtensions())
+        .containsEntry("errorType", "UNAVAILABLE")
+        .containsEntry("code", "SERVER_INSTANCE_UNREACHABLE");
+    assertThat(error.getMessage())
+        .isEqualTo(
+            "This stream may still be playing on another server that can't be reached right now. Try"
+                + " again in a few minutes.");
   }
 
   @Test

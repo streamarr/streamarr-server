@@ -214,12 +214,13 @@ class TitleSurfaceTest {
 
   /**
    * Belongs to a stream that the policy let start. It plays to its end (ADR 0015), and its player
-   * may read it, end it and report its position, also a little later.
+   * may read it, end it and report its position, also a little later. A ServerAdmin may end it.
    */
   private static final Set<String> SERVES_RUNNING_PLAYBACK =
       Set.of(
           "DirectPlayStreamSession.replacementSubtitleTracks",
           "HlsStreamSession.replacementSubtitleTracks",
+          "Mutation.administrativelyEndPlaybackSession",
           "Mutation.destroyPlaybackSession",
           "Mutation.reportStreamSessionTimeline",
           "Query.playbackSession",

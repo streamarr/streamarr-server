@@ -17,6 +17,7 @@ import com.streamarr.server.exceptions.ResourceBusyException;
 import com.streamarr.server.exceptions.RetryAfterAware;
 import com.streamarr.server.exceptions.SeasonNotFoundException;
 import com.streamarr.server.exceptions.SeriesNotFoundException;
+import com.streamarr.server.exceptions.ServerInstanceUnreachableException;
 import com.streamarr.server.exceptions.SessionNotFoundException;
 import com.streamarr.server.exceptions.TooManyCredentialAttemptsException;
 import com.streamarr.server.exceptions.UnsupportedMediaTypeException;
@@ -179,6 +180,8 @@ public class StreamarrDataFetcherExceptionHandler implements DataFetcherExceptio
       case ResourceBusyException _ -> new Classification(ErrorType.UNAVAILABLE, "RESOURCE_BUSY");
       case LibraryOperationNotStartedException _ ->
           new Classification(ErrorType.UNAVAILABLE, "LIBRARY_OPERATION_NOT_STARTED");
+      case ServerInstanceUnreachableException _ ->
+          new Classification(ErrorType.UNAVAILABLE, "SERVER_INSTANCE_UNREACHABLE");
       case RetryAfterAware _ -> new Classification(ErrorType.UNAVAILABLE, "TOO_MANY_ATTEMPTS");
       case SessionNotFoundException _ ->
           new Classification(ErrorType.NOT_FOUND, "SESSION_NOT_FOUND");

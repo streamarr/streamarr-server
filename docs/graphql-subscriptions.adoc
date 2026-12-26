@@ -245,7 +245,10 @@ fragment CurrentPlayback on PlaybackSession {
     ... on ReadyPlaybackFormatAttempt {
       streamSession { id streamUrl ... on HlsStreamSession { mediaEndSeconds } }
     }
-    ... on FailedPlaybackFormatAttempt { streamSessionId error { __typename } }
+    ... on FailedPlaybackFormatAttempt {
+      streamSessionId
+      error { __typename ... on MutationError { message } }
+    }
   }
 }
 ----
@@ -258,6 +261,10 @@ A change to the chosen audio or the discovery of a short copy's real end can kee
 Keep using `playbackSubtitleExtractionFinished` for newly available subtitles.
 
 A failed format attempt is playback data.
+`PlaybackEndedByServerAdminError` says that a ServerAdmin ended the stream.
+The client then shows the error's message and starts a new playback session only when the viewer asks for one.
+A stream request can get `404` before that change arrives, so after a `404` the client queries `playbackSession` before it starts a new playback session by itself.
+
 On field errors, retain the last usable state and revalidate through the query.
 A null value with errors says nothing about whether playback ended.
 Normal completion ends the established owner's operation without a final value.

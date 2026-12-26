@@ -558,6 +558,30 @@ public class PlaybackSessionService implements AutoCloseable {
     accessibleSession(request.playbackSessionId(), request.identity()).ifPresent(this::discard);
   }
 
+  /**
+   * Ends what the playback session plays for a ServerAdmin, whom the caller has already required,
+   * and answers whether this server instance held it. It stays open with that reason until its
+   * client closes it, the retention time ends or its media file is removed.
+   */
+  public boolean administrativelyEnd(@NonNull UUID playbackSessionId) {
+    var playback = sessions.get(playbackSessionId);
+    if (playback == null || !playback.isOpen()) {
+      return false;
+    }
+
+    var streamsToEnd =
+        streamsToEndOf(playback.apply(new PlaybackSessionEvent.EndedByServerAdmin()));
+    if (streamsToEnd.isEmpty()) {
+      return true;
+    }
+
+    attemptEach(
+        List.<Runnable>of(
+            () -> changed(playback), () -> streamingService.endStreamSessions(streamsToEnd)),
+        Runnable::run);
+    return true;
+  }
+
   private Optional<PlaybackSession> accessibleSession(
       UUID playbackSessionId, AuthenticatedIdentity identity) {
     // A closed one answers as if it were gone, without a live check.
@@ -786,7 +810,7 @@ public class PlaybackSessionService implements AutoCloseable {
                     failure, reported, newRegistration())));
       }
     } catch (RuntimeException exception) {
-      discardAfterFailure(playback, exception);
+      cleaningUpAfter(exception, () -> giveUpTheRecoveryOf(playback));
       log.warn("Playback recovery failed for session {}", playback.id(), exception);
     }
   }
@@ -914,14 +938,18 @@ public class PlaybackSessionService implements AutoCloseable {
           playback.identity(), playback.identity().playbackAuthority())) {
         case ALLOWED -> true;
         case DENIED, UNAVAILABLE -> {
-          discard(playback);
+          giveUpTheRecoveryOf(playback);
           yield false;
         }
       };
     } catch (RuntimeException failure) {
-      discardAfterFailure(playback, failure);
+      cleaningUpAfter(failure, () -> giveUpTheRecoveryOf(playback));
       throw failure;
     }
+  }
+
+  private void giveUpTheRecoveryOf(PlaybackSession playback) {
+    endClosed(playback, playback.closeUnlessAServerAdminEndedIt());
   }
 
   private void discard(PlaybackSession playback) {

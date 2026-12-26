@@ -154,7 +154,7 @@ record PlaybackSessionState(
 
   /**
    * The state after {@code event}, and what the service does next. {@link PlaybackSession} keeps
-   * the four conditions of a close. The service closes a start without the subtitle track that the
+   * the five conditions of a close. The service closes a start without the subtitle track that the
    * viewer named.
    */
   Transition after(@NonNull PlaybackSessionEvent event) {
@@ -164,9 +164,12 @@ record PlaybackSessionState(
           PlaybackSessionEvent.Closed _
           when isClosed() ->
           Transition.quiet(this);
-      // A client stop that came before the stream session was registered found nothing to end.
-      case PlaybackSessionEvent.StartedAgain() when isClosed() ->
+      // An end that came before the stream session was registered found nothing to end.
+      case PlaybackSessionEvent.StartedAgain() when isClosed() || endedByAServerAdmin() ->
           Transition.endingQuietly(this, origin.firstStreamSession());
+      case PlaybackSessionEvent.EndedByServerAdmin() when isClosed() || playbackFailed() ->
+          Transition.quiet(this);
+      case PlaybackSessionEvent.EndedByServerAdmin() -> endingForAServerAdmin();
       case PlaybackSessionEvent.StreamSessionFindings(var shortCopy, var playbackMoved) ->
           Transition.quiet(knowing(shortCopy, playbackMoved));
       case StreamSessionStarted started -> afterTheStart(started);
@@ -209,8 +212,34 @@ record PlaybackSessionState(
         : this;
   }
 
+  // The failed format attempt keeps the playback session open, so the viewer's client can read why
+  // playback ended and no stream request starts it again (ADR 0119). It no longer waits for a
+  // stream session, so the sweep of removed media files finds it.
+  private Transition endingForAServerAdmin() {
+    var reason = new PlaybackSessionFailure.EndedByServerAdmin();
+    var withoutASwitch =
+        trackSwitches
+            .beside()
+            .map(beside -> givingUp(beside, new TrackSwitchError.PlaybackSessionFailed(reason)))
+            .orElse(this);
+    return Transition.ending(
+            withoutASwitch.withStatus(Status.SHOWS_ACTIVITY).failing(reason),
+            streamSessions,
+            Announcement.BEFORE_THE_END)
+        .countingAsAccess();
+  }
+
   boolean isClosed() {
     return status == Status.CLOSED;
+  }
+
+  private boolean playbackFailed() {
+    return current instanceof CurrentFormatAttempt.Failed;
+  }
+
+  boolean endedByAServerAdmin() {
+    return current
+        instanceof CurrentFormatAttempt.Failed(_, PlaybackSessionFailure.EndedByServerAdmin _, _);
   }
 
   /** The stream session of the current format attempt once that is ready. */

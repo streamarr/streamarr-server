@@ -94,6 +94,9 @@ public final class PlaybackSessionErrors {
       case PlaybackSessionFailure.StartupFailed() ->
           new PlaybackSessionError.PlaybackStartupFailedError(
               "The server couldn't start this video. Try again in a few minutes.");
+      case PlaybackSessionFailure.EndedByServerAdmin() ->
+          new PlaybackSessionError.PlaybackEndedByServerAdminError(
+              "A server admin ended this stream.");
     };
   }
 
