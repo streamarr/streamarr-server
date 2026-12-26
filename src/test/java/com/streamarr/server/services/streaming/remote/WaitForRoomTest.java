@@ -67,6 +67,29 @@ class WaitForRoomTest {
     }
   }
 
+  // The report can wait for the session mutex while a request already looks at the variant.
+  @Test
+  @DisplayName(
+      "Should wait for the first segment beyond 16 s when the server still handles the start that a"
+          + " worker confirmed in time")
+  void shouldWaitForTheFirstSegmentWhenTheServerStillHandlesTheConfirmedStart() throws Exception {
+    var session = playback.watching480p();
+    try (var request = playback.requesting(session, "480p/segment0.m4s")) {
+      starts.next().refuse();
+      var confirmed = starts.next();
+      playback.clock().advance(LONGEST_WAIT.minusMillis(1));
+      playback.beforeTheNextConfirmedStartIsHandled(() -> {
+        playback.clock().advance(Duration.ofMillis(1));
+        playback.lookAgain(session, request);
+      });
+
+      confirmed.store("segment0.m4s");
+
+      assertThat(request.await(BOUND)).isInstanceOf(SegmentDelivery.Ready.class);
+      assertThat(starts.stopped()).isEmpty();
+    }
+  }
+
   // The stored segment is no output of the start that waits, so it does not show that it has room.
   @Test
   @DisplayName(

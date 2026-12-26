@@ -207,7 +207,18 @@ abstract sealed class VariantLifecycle permits CopyVariantLifecycle, EncodeVaria
   }
 
   private Optional<Instant> roomDeadline(VariantMedia media) {
-    return waitForRoom.deadline(media.source().untrackedTimeout());
+    return hasStarted(media)
+        ? Optional.empty()
+        : waitForRoom.deadline(media.source().untrackedTimeout());
+  }
+
+  // A worker's report ends the wait for room under the session mutex, which can come later than the
+  // deadline. The job attempt itself knows at once that it has started.
+  private boolean hasStarted(VariantMedia media) {
+    return media
+        .handle()
+        .filter(handle -> jobAttemptControl().hasStarted(handle.attemptId()))
+        .isPresent();
   }
 
   final Duration timeUntilStall(VariantMedia media) {
@@ -729,6 +740,7 @@ abstract sealed class VariantLifecycle permits CopyVariantLifecycle, EncodeVaria
         .handle()
         .map(TranscodeHandle::attemptId)
         .filter(waitForRoom::isMakingRoomFor)
+        .filter(_ -> !hasStarted(media))
         .isPresent();
   }
 

@@ -11,6 +11,7 @@ import static com.streamarr.transcode.v1.JobAttemptFailure.JOB_ATTEMPT_FAILURE_O
 import static com.streamarr.transcode.v1.JobAttemptFailure.JOB_ATTEMPT_FAILURE_TRANSCODE_FAILED;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.awaitility.Awaitility.await;
 
 import com.streamarr.server.exceptions.PlaybackSessionClosedException;
 import com.streamarr.server.exceptions.TranscodeException;
@@ -148,6 +149,33 @@ class NewViewerOnFullWorkersTest {
             .build();
 
     try (var start = new NewViewers(playback, answeredAtTheLastMoment).start()) {
+      accepted(start.await(BOUND));
+      assertThat(starts.stopped()).isEmpty();
+    }
+  }
+
+  // The report can wait for the session mutex while the start already looks for its answer.
+  @Test
+  @DisplayName(
+      "Should start playback at the deadline when the server still handles the start that the worker"
+          + " confirmed in time")
+  void shouldStartPlaybackAtTheDeadlineWhenTheServerStillHandlesTheConfirmedStart()
+      throws Exception {
+    var starts = new StartedJobAttempts(playback.connectDescribedWorker(1));
+    playback.watching480p();
+    starts.next();
+
+    try (var start = viewers.waitingStart()) {
+      var asked = starts.next();
+      playback.clock().advance(LONGEST_WAIT.minusMillis(1));
+      playback.beforeTheNextConfirmedStartIsHandled(() -> {
+        playback.clock().advance(Duration.ofMillis(1));
+        playback.wake(asked);
+        await().atMost(BOUND).until(start::isDone);
+      });
+
+      asked.reportStarted();
+
       accepted(start.await(BOUND));
       assertThat(starts.stopped()).isEmpty();
     }

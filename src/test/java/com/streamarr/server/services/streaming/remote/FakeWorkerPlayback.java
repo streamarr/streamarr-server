@@ -51,6 +51,7 @@ import java.time.Duration;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.stream.IntStream;
 
 /**
@@ -80,6 +81,7 @@ final class FakeWorkerPlayback {
       new RemoteTranscodeExecutor(listener.sessions(), SOURCE_NAMESPACE_ID, Path.of("/media"));
   private final StreamingProperties properties;
   private final BegunWaits begunWaits = new BegunWaits();
+  private final AtomicReference<Runnable> beforeAConfirmedStartIsHandled = new AtomicReference<>();
   private final StreamingRigFixture.StreamingRig rig;
 
   FakeWorkerPlayback() {
@@ -112,8 +114,11 @@ final class FakeWorkerPlayback {
     switch (event) {
       case MediaSegmentPublishedEvent published ->
           rig.mediaSegmentPublications().onMediaSegmentPublished(published);
-      case JobAttemptStartConfirmedEvent started ->
-          rig.jobAttemptProgress().onJobAttemptStartConfirmed(started);
+      case JobAttemptStartConfirmedEvent started -> {
+        Optional.ofNullable(beforeAConfirmedStartIsHandled.getAndSet(null))
+            .ifPresent(Runnable::run);
+        rig.jobAttemptProgress().onJobAttemptStartConfirmed(started);
+      }
       case JobAttemptProgressedEvent progressed ->
           rig.jobAttemptProgress().onJobAttemptProgressed(progressed);
       case JobAttemptEndedEvent ended -> rig.jobAttemptDescriptions().onJobAttemptEnded(ended);
@@ -125,6 +130,14 @@ final class FakeWorkerPlayback {
 
   MutableClock clock() {
     return clock;
+  }
+
+  /**
+   * Runs the callback once the server has recorded the next start that a worker confirms, and
+   * before the variant's lifecycle learns of it.
+   */
+  void beforeTheNextConfirmedStartIsHandled(Runnable callback) {
+    beforeAConfirmedStartIsHandled.set(callback);
   }
 
   /** A worker that uses descriptions, chooses what it pauses and makes room. */
