@@ -2,19 +2,13 @@ package com.streamarr.server.graphql.subscriptions;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import com.streamarr.server.repositories.auth.AccountInvitationRepository;
-import com.streamarr.server.repositories.auth.UserAccountRepository;
-import com.streamarr.server.services.auth.AccountInvitationService;
-import com.streamarr.server.services.identity.CredentialIssuanceService;
 import com.streamarr.server.support.AuthTestSupport.TestIdentity;
-import com.streamarr.server.support.ProfileConnections;
 import java.util.List;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
-import org.springframework.beans.factory.annotation.Autowired;
 
 /**
  * An open list of a Profile's managers follows the changes that nobody made to the managers
@@ -23,11 +17,6 @@ import org.springframework.beans.factory.annotation.Autowired;
 @Tag("IntegrationTest")
 @DisplayName("Profile Managers Subscription Cascade Integration Tests")
 class ProfileManagersSubscriptionCascadeIT extends AbstractManagerListsIntegrationTest {
-
-  @Autowired private CredentialIssuanceService credentialIssuance;
-  @Autowired private AccountInvitationService accountInvitations;
-  @Autowired private AccountInvitationRepository accountInvitationRepository;
-  @Autowired private UserAccountRepository accounts;
 
   private TestIdentity serverAdmin;
 
@@ -91,9 +80,9 @@ class ProfileManagersSubscriptionCascadeIT extends AbstractManagerListsIntegrati
     cast.grant(mia, kit.profile());
     var miasPage = openedBy(mia, kit.profile());
 
-    setContentCeiling(kit.profile().getId(), 12);
+    setContentCeiling(serverAdmin, kit.profile().getId(), 12);
     var restricted = nextManager(miasPage);
-    setContentCeiling(kit.profile().getId(), 15);
+    setContentCeiling(serverAdmin, kit.profile().getId(), 15);
     liftContentCeiling(kit.profile().getId());
     var unrestricted = nextManager(miasPage);
 
@@ -104,15 +93,7 @@ class ProfileManagersSubscriptionCascadeIT extends AbstractManagerListsIntegrati
   @Test
   @DisplayName("Should put the Profile's new Account first when an Account is connected to it")
   void shouldPutTheProfilesNewAccountFirstWhenAnAccountIsConnectedToIt() {
-    var connections =
-        ProfileConnections.builder()
-            .credentialIssuance(credentialIssuance)
-            .accountInvitations(accountInvitations)
-            .invitations(accountInvitationRepository)
-            .accounts(accounts)
-            .auth(auth)
-            .recipientEmail("alex-%s@example.com".formatted(UUID.randomUUID()))
-            .build();
+    var connections = connectionsTo(addressOfNobody());
     var miasPage = openedBy(mia);
 
     try {
@@ -136,17 +117,6 @@ class ProfileManagersSubscriptionCascadeIT extends AbstractManagerListsIntegrati
     transferProfile(serverAdmin, kit);
 
     assertManager(nextManager(miasPage), kit.account().getId(), "DIRECT");
-  }
-
-  private void setContentCeiling(UUID profileId, int age) {
-    done(
-        serverAdmin,
-        "setProfileMaximumAllowedRatingAge",
-        """
-        mutation { setProfileMaximumAllowedRatingAge(input: {profileId: "%s",
-          maximumAllowedRatingAge: %d}) { profile { id } userErrors { __typename } } }
-        """
-            .formatted(profileId, age));
   }
 
   private void liftContentCeiling(UUID profileId) {

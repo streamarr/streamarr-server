@@ -532,10 +532,10 @@ public class ProfileAdministrationService {
   }
 
   private void withdrawProposalsOf(UUID restrictedAccountId, UUID personalProfileId) {
-    var now = clock.instant();
     managerInvitationLifecycle.invalidatePendingForItsAccount(
-        restrictedAccountId, "recipient became ineligible", now);
-    leavingManagerProposals.withdraw(personalProfileId, restrictedAccountId, now);
+        restrictedAccountId, "recipient became ineligible", clock.instant());
+    // Read after any wait above, so what ran out meanwhile is stored as expired.
+    leavingManagerProposals.withdraw(personalProfileId, restrictedAccountId, clock.instant());
   }
 
   /**

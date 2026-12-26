@@ -323,7 +323,9 @@ public class AccountInvitationService {
             .toList();
     var now = clock.instant();
     invitationRepository.invalidatePendingByProfileId(profileId, PROFILE_LINKED_REASON, now);
-    managerInvitationLifecycle.invalidatePendingByProfileId(profileId, PROFILE_LINKED_REASON, now);
+    // Read after any wait above, so an invitation that ran out meanwhile is stored as expired.
+    managerInvitationLifecycle.invalidatePendingByProfileId(
+        profileId, PROFILE_LINKED_REASON, clock.instant());
     shareLifecycle.ensureActiveMembershipShare(profileId, householdId, now);
     endCurrentVisits(profileId, householdId, now);
     shareLifecycle.invalidatePendingByProfileId(profileId, PROFILE_LINKED_REASON, now);

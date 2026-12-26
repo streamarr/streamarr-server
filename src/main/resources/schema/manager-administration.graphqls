@@ -164,8 +164,10 @@ extend type Subscription {
 
     An invitation to an address that no Account can answer for arrives like any other. A manager is
     not told when the server invalidates an invitation because of what became of the Account it
-    names: to the managers it still waits, as in the list. A ServerAdmin gets RemovedFromList then.
-    No change says that an invitation expired. Take an invitation out of the list at its expiresAt.
+    names: to the managers it still waits, as in the list. A ServerAdmin gets RemovedFromList then,
+    if the Account was a ServerAdmin when the field opened. A manager who becomes one subscribes
+    again to get such changes. No change says that an invitation expired. Take an invitation out of
+    the list at its expiresAt.
 
     To show current state, subscribe first, then query pendingManagerInvitationsForProfile. Put a
     ManagerInvitationEdge where its orderKey belongs among the list's edges. RemovedFromList says

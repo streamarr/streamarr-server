@@ -273,7 +273,10 @@ public class AccountAdministrationService {
     return invalidated
         + switch (authorityLoss) {
           case ACCOUNT_DISABLED -> {
-            managerInvitationLifecycle.invalidatePendingInvitedBy(issuerAccountId, reason, now);
+            // Read after any wait above, so an invitation that ran out meanwhile is stored as
+            // expired.
+            managerInvitationLifecycle.invalidatePendingInvitedBy(
+                issuerAccountId, reason, clock.instant());
             yield shareLifecycle.invalidatePendingRequestedBy(
                     issuerAccountId, ProfileShareLifecycle.REQUESTER_NO_LONGER_AUTHORIZED, now)
                 + shareCodeIssuers.afterIssuerDisabled(issuerAccountId, now);
