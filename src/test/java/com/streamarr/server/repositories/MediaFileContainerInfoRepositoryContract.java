@@ -23,6 +23,7 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.OptionalDouble;
 import java.util.OptionalInt;
 import java.util.OptionalLong;
 import java.util.UUID;
@@ -73,6 +74,71 @@ public interface MediaFileContainerInfoRepositoryContract {
           assertThat(stored.probeVersion()).isEqualTo(2);
           assertThat(stored.outcome()).isEqualTo(replacement);
         });
+  }
+
+  @Test
+  @DisplayName(
+      "Should read every stream in index order when an outcome lists them in another order")
+  default void shouldReadEveryStreamInIndexOrderWhenAnOutcomeListsThemInAnotherOrder() {
+    var mediaFileId = createMediaFile();
+    var video =
+        StreamInfo.builder()
+            .index(0)
+            .codecType("video")
+            .codec(Optional.of("h264"))
+            .width(OptionalInt.of(1920))
+            .height(OptionalInt.of(1080))
+            .framerate(OptionalDouble.of(23.976))
+            .bitrate(OptionalLong.of(8000000))
+            .build();
+    var audio =
+        StreamInfo.builder()
+            .index(1)
+            .codecType("audio")
+            .codec(Optional.of("aac"))
+            .channels(OptionalInt.of(6))
+            .bitrate(OptionalLong.of(640000))
+            .language(Optional.of("eng"))
+            .build();
+    var otherVideo =
+        StreamInfo.builder()
+            .index(2)
+            .codecType("video")
+            .codec(Optional.of("hevc"))
+            .width(OptionalInt.of(1280))
+            .height(OptionalInt.of(720))
+            .isDefault(true)
+            .build();
+    var otherAudio =
+        StreamInfo.builder()
+            .index(3)
+            .codecType("audio")
+            .codec(Optional.of("eac3"))
+            .channels(OptionalInt.of(2))
+            .language(Optional.of("jpn"))
+            .isDefault(true)
+            .build();
+    var subtitle =
+        StreamInfo.builder()
+            .index(4)
+            .codecType("subtitle")
+            .codec(Optional.of("subrip"))
+            .forcedDisposition(true)
+            .build();
+    var streams = List.of(video, audio, otherVideo, otherAudio, subtitle);
+    var container = ProbeContainer.builder().build();
+    var keyframes = new KeyframeKnowledge.NotReported();
+
+    repository()
+        .publish(
+            publicationBuilder(mediaFileId)
+                .outcome(new ProbeOutcome.Success(container, streams.reversed(), keyframes))
+                .build());
+
+    assertThat(stored(mediaFileId))
+        .hasValueSatisfying(stored ->
+            assertThat(stored.outcome())
+                .isEqualTo(new ProbeOutcome.Success(container, streams, keyframes)));
   }
 
   @Test

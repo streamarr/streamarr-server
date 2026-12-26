@@ -35,14 +35,20 @@ public class FakeLearnedStreamEndRepository implements LearnedStreamEndRepositor
     learned.put(new StreamKey(end.mediaFileId(), end.streamIndex()), end);
   }
 
+  // Reads the outcome before it locks this repository. A packet scan locks the outcomes first and
+  // this repository second.
   @Override
-  public synchronized boolean store(LearnedStreamEnd end) {
+  public boolean store(LearnedStreamEnd end) {
     var storedSnapshot =
         probeOutcomes.findByMediaFileId(end.mediaFileId()).map(PersistedProbeOutcome::snapshot);
     if (!storedSnapshot.equals(Optional.of(end.snapshot()))) {
       return false;
     }
 
+    return storeUnlessLearned(end);
+  }
+
+  private synchronized boolean storeUnlessLearned(LearnedStreamEnd end) {
     var key = new StreamKey(end.mediaFileId(), end.streamIndex());
     var existing = learned.get(key);
     if (existing != null && existing.snapshot().equals(end.snapshot())) {

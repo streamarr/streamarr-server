@@ -13,6 +13,7 @@ import com.streamarr.server.domain.streaming.MeasuredStream;
 import com.streamarr.server.domain.streaming.MediaProbe;
 import com.streamarr.server.domain.streaming.ProbeError;
 import com.streamarr.server.domain.streaming.ProbeOutcome;
+import com.streamarr.server.domain.streaming.StreamInfo;
 import com.streamarr.server.domain.streaming.StreamMeasurements;
 import com.streamarr.server.domain.task.KeyframePacketScanPublication;
 import com.streamarr.server.domain.task.ProbeAttemptFailure;
@@ -94,7 +95,7 @@ public class FakeMediaFileContainerInfoRepository implements MediaFileContainerI
   }
 
   @Override
-  public Optional<PersistedProbeOutcome> findByMediaFileId(UUID mediaFileId) {
+  public synchronized Optional<PersistedProbeOutcome> findByMediaFileId(UUID mediaFileId) {
     if (isDeleted(mediaFileId)) {
       return Optional.empty();
     }
@@ -119,7 +120,10 @@ public class FakeMediaFileContainerInfoRepository implements MediaFileContainerI
         .outcome(
             ProbeOutcome.Success.builder()
                 .container(success.container().toBuilder().chapters(chapterKnowledge).build())
-                .streams(success.streams())
+                .streams(
+                    success.streams().stream()
+                        .sorted(Comparator.comparingInt(StreamInfo::index))
+                        .toList())
                 .keyframes(findKeyframeKnowledge(mediaFileId).orElseThrow())
                 .chosenVideoStream(success.chosenVideoStream())
                 .streamTitlesOmitted(success.streamTitlesOmitted())
@@ -155,6 +159,12 @@ public class FakeMediaFileContainerInfoRepository implements MediaFileContainerI
 
     var keptPositions = existing.flatMap(row -> scannedPositionsToKeep(publication, row));
     publications.add(publication);
+    failures.remove(publication.mediaFileId());
+    write(publication, keptPositions);
+    return true;
+  }
+
+  private void write(ProbePublication publication, Optional<KeyframeKnowledge> keptPositions) {
     rows.put(
         publication.mediaFileId(),
         PersistedProbeOutcome.builder()
@@ -162,7 +172,6 @@ public class FakeMediaFileContainerInfoRepository implements MediaFileContainerI
             .probeVersion(publication.probeVersion())
             .outcome(publication.outcome())
             .build());
-    failures.remove(publication.mediaFileId());
     keyframes.remove(publication.mediaFileId());
     chapters.remove(publication.mediaFileId());
     dropMeasurementUnlessSnapshotMatches(publication.mediaFileId(), publication.snapshot());
@@ -174,8 +183,6 @@ public class FakeMediaFileContainerInfoRepository implements MediaFileContainerI
           .streamMeasurements()
           .ifPresent(measured -> replaceMeasurement(publication, stored, measured));
     }
-
-    return true;
   }
 
   // PostgreSQL keeps a packet scan's positions when a later probe of the same snapshot requires a
@@ -492,8 +499,15 @@ public class FakeMediaFileContainerInfoRepository implements MediaFileContainerI
         });
   }
 
-  public void store(UUID mediaFileId, PersistedProbeOutcome outcome) {
-    rows.put(mediaFileId, outcome);
+  public synchronized void store(UUID mediaFileId, PersistedProbeOutcome outcome) {
+    write(
+        ProbePublication.builder()
+            .mediaFileId(mediaFileId)
+            .snapshot(outcome.snapshot())
+            .probeVersion(outcome.probeVersion())
+            .outcome(outcome.outcome())
+            .build(),
+        Optional.empty());
   }
 
   /** Waits until {@code count} writes for the media file wait for another's open writes. */
