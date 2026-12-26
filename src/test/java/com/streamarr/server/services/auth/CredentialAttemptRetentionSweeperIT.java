@@ -17,6 +17,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import javax.sql.DataSource;
 import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
@@ -29,11 +30,23 @@ class CredentialAttemptRetentionSweeperIT extends AbstractIntegrationTest {
 
   private static final String IP_ADDRESS = "192.0.2.41";
   private static final Duration RETENTION = Duration.ofDays(30);
-  private static final Instant NOW = Instant.now().truncatedTo(ChronoUnit.SECONDS);
+
+  // The context's own scheduled sweep can run during this test. On its clock, the attempts that are
+  // expired here are only two and three days old, so it keeps them.
+  private static final Instant NOW =
+      Instant.now().plus(RETENTION).minus(Duration.ofDays(1)).truncatedTo(ChronoUnit.SECONDS);
 
   @Autowired private CredentialAttemptRepository repository;
   @Autowired private DataSource dataSource;
   @Autowired private JdbcTemplate jdbcTemplate;
+
+  // An expired attempt that another test left behind could hold up one sweep before it reaches the
+  // locked row.
+  @BeforeEach
+  void deleteAttemptsOfEarlierTests() {
+    repository.deleteAttemptedBefore(NOW.minus(RETENTION));
+    deleteAttempts();
+  }
 
   @AfterEach
   void deleteAttempts() {
