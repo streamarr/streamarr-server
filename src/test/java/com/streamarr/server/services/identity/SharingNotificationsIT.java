@@ -541,6 +541,8 @@ class SharingNotificationsIT extends AbstractIntegrationTest {
           + " Profile by name when the share request is answered")
   void shouldTellTheProfilesOwnAccountOfItsOwnProfileWhenTheShareRequestIsAnswered() {
     var serverAdmin = track(authTestSupport.createAdminIdentity());
+    var theo = track(authTestSupport.createHouseholdMemberIdentity(sam));
+    steps.addManager(sam.profile(), theo);
     var shareRequest = steps.requestShare(serverAdmin, sam.profile(), riverside);
 
     var outcome = sharing.acceptProfileShare(identityOf(riverside), shareRequest.getId());
@@ -554,6 +556,12 @@ class SharingNotificationsIT extends AbstractIntegrationTest {
                 answeredByRiverside(
                     sam.profile(),
                     ProfileShareReader.PROFILE_ACCOUNT,
+                    ProfileShareAnswer.ACCEPTED)),
+            tuple(
+                account(theo),
+                answeredByRiverside(
+                    sam.profile(),
+                    ProfileShareReader.PROFILE_MANAGER,
                     ProfileShareAnswer.ACCEPTED)),
             tuple(
                 account(serverAdmin),

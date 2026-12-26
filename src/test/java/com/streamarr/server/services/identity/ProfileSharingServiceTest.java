@@ -409,9 +409,11 @@ class ProfileSharingServiceTest {
   }
 
   @Test
-  @DisplayName("Should set declined status when a HouseholdAdmin declines a pending share request")
-  void shouldSetDeclinedStatusWhenHouseholdAdminDeclinesPendingShareRequest() {
+  @DisplayName("Should set declined status when the caller may decline a pending share request")
+  void shouldSetDeclinedStatusWhenCallerMayDeclinePendingShareRequest() {
     var shareRequest = pendingShare();
+    authorization.decideUnitWith(
+        intent -> intent instanceof Intent.DeclineProfileShare ? allowed() : denied());
 
     var declined = service.declineProfileShare(identity(), shareRequest.getId());
 
@@ -421,9 +423,11 @@ class ProfileSharingServiceTest {
   }
 
   @Test
-  @DisplayName("Should set canceled status when a requester cancels a pending share request")
-  void shouldSetCanceledStatusWhenRequesterCancelsPendingShareRequest() {
+  @DisplayName("Should set canceled status when the caller may cancel a pending share request")
+  void shouldSetCanceledStatusWhenCallerMayCancelPendingShareRequest() {
     var shareRequest = pendingShare();
+    authorization.decideUnitWith(
+        intent -> intent instanceof Intent.CancelProfileShare ? allowed() : denied());
 
     var canceled = service.cancelProfileShare(identity(), shareRequest.getId());
 

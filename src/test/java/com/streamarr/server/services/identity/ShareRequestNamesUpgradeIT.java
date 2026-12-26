@@ -16,7 +16,9 @@ import com.streamarr.server.support.AuthTestSupport.TestIdentity;
 import com.streamarr.server.support.UpgradeDatabaseConfiguration;
 import java.sql.SQLException;
 import java.sql.Statement;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import javax.sql.DataSource;
 import org.flywaydb.core.Flyway;
@@ -48,6 +50,10 @@ class ShareRequestNamesUpgradeIT extends AbstractIntegrationTest {
   private static final Person THEO = Person.named("Theo");
   private static final Person ROSA = Person.named("Rosa");
   private static final UUID CASEY_ID = UUID.randomUUID();
+  private static final UUID DECLINED_SHARE_ID = UUID.randomUUID();
+  private static final UUID SHARE_OF_UNAUTHORIZED_REQUESTER_ID = UUID.randomUUID();
+  private static final UUID SHARE_OF_FORMER_MANAGER_ID = UUID.randomUUID();
+  private static final UUID SHARE_OF_DELETED_ACCOUNT_ID = UUID.randomUUID();
 
   private static final Person NINA = Person.named("Nina");
   private static final Person CLEO = Person.named("Cleo");
@@ -128,21 +134,26 @@ class ShareRequestNamesUpgradeIT extends AbstractIntegrationTest {
             THEO,
             """
             query { profileShares(profileId: "%s") {
-              edges { node { status invalidationReason } } } }
+              edges { node { id status invalidationReason } } } }
             """
                 .formatted(CASEY_ID))
         .andExpect(
             jsonPath(
-                "$.data.profileShares.edges[*].node.status",
-                containsInAnyOrder("DECLINED", "INVALIDATED", "INVALIDATED", "INVALIDATED")))
-        .andExpect(
-            jsonPath(
-                "$.data.profileShares.edges[?(@.node.status == 'INVALIDATED')].node"
-                    + ".invalidationReason",
+                "$.data.profileShares.edges[*].node",
                 containsInAnyOrder(
-                    "requester can no longer share this Profile",
-                    "requester no longer manages this Profile",
-                    "requester's Account was deleted")));
+                    share(DECLINED_SHARE_ID, "DECLINED", null),
+                    share(
+                        SHARE_OF_UNAUTHORIZED_REQUESTER_ID,
+                        "INVALIDATED",
+                        "requester can no longer share this Profile"),
+                    share(
+                        SHARE_OF_FORMER_MANAGER_ID,
+                        "INVALIDATED",
+                        "requester no longer manages this Profile"),
+                    share(
+                        SHARE_OF_DELETED_ACCOUNT_ID,
+                        "INVALIDATED",
+                        "requester's Account was deleted"))));
   }
 
   @Test
@@ -225,6 +236,14 @@ class ShareRequestNamesUpgradeIT extends AbstractIntegrationTest {
         .andExpect(jsonPath("$.errors").doesNotExist());
   }
 
+  private static Map<String, String> share(UUID id, String status, String invalidationReason) {
+    var share = new HashMap<String, String>();
+    share.put("id", id.toString());
+    share.put("status", status);
+    share.put("invalidationReason", invalidationReason);
+    return share;
+  }
+
   private TestIdentity signedIn(Person person) {
     return authTestSupport.signInAgain(
         TestIdentity.builder()
@@ -291,14 +310,23 @@ class ShareRequestNamesUpgradeIT extends AbstractIntegrationTest {
     statement.execute(
         """
         INSERT INTO profile_household_share
-          (profile_id, household_id, offered_by_account_id, status, invalidation_reason, decided_at)
+          (id, profile_id, household_id, offered_by_account_id, status, invalidation_reason,
+           decided_at)
         VALUES
-          ('%1$s', '%2$s', '%3$s', 'REJECTED', NULL, NOW()),
-          ('%1$s', '%2$s', '%3$s', 'INVALIDATED', 'offerer no longer authorized', NOW()),
-          ('%1$s', '%2$s', '%3$s', 'INVALIDATED', 'offering manager lost management', NOW()),
-          ('%1$s', '%2$s', NULL, 'INVALIDATED', 'offering manager deleted', NOW())
+          ('%4$s', '%1$s', '%2$s', '%3$s', 'REJECTED', NULL, NOW()),
+          ('%5$s', '%1$s', '%2$s', '%3$s', 'INVALIDATED', 'offerer no longer authorized', NOW()),
+          ('%6$s', '%1$s', '%2$s', '%3$s', 'INVALIDATED', 'offering manager lost management',
+           NOW()),
+          ('%7$s', '%1$s', '%2$s', NULL, 'INVALIDATED', 'offering manager deleted', NOW())
         """
-            .formatted(CASEY_ID, ROSA.householdId(), THEO.accountId()));
+            .formatted(
+                CASEY_ID,
+                ROSA.householdId(),
+                THEO.accountId(),
+                DECLINED_SHARE_ID,
+                SHARE_OF_UNAUTHORIZED_REQUESTER_ID,
+                SHARE_OF_FORMER_MANAGER_ID,
+                SHARE_OF_DELETED_ACCOUNT_ID));
     statement.execute(
         """
         INSERT INTO notification

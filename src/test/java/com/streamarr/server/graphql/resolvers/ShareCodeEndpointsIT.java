@@ -115,7 +115,7 @@ class ShareCodeEndpointsIT extends AbstractIntegrationTest {
 
   private static final String SHARE_REQUEST =
       """
-      mutation Share request($profileId: ID!, $shareCode: String!) {
+      mutation RequestProfileShare($profileId: ID!, $shareCode: String!) {
         requestProfileShare(input: { profileId: $profileId, shareCode: $shareCode }) {
           share { id }
           userErrors { __typename }
@@ -578,13 +578,16 @@ class ShareCodeEndpointsIT extends AbstractIntegrationTest {
       }
 
       var throttled = errors(executeAllowingErrors(bearer, LOOK_UP, Map.of("code", code)));
-      executeAllowingErrors(
-          bearer,
-          SHARE_REQUEST,
-          Map.of("profileId", presenter.profile().getId().toString(), "shareCode", code));
+      var throttledShareRequest =
+          errors(
+              executeAllowingErrors(
+                  bearer,
+                  SHARE_REQUEST,
+                  Map.of("profileId", presenter.profile().getId().toString(), "shareCode", code)));
 
-      assertThat(throttled.path("extensions").path("code").asString())
-          .isEqualTo("TOO_MANY_CREDENTIAL_ATTEMPTS");
+      assertThat(List.of(throttled, throttledShareRequest))
+          .extracting(error -> error.path("extensions").path("code").asString())
+          .containsOnly("TOO_MANY_CREDENTIAL_ATTEMPTS");
       assertThat(logs.renderedEvents())
           .isNotEmpty()
           .allSatisfy(event ->
