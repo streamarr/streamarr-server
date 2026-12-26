@@ -397,6 +397,9 @@ abstract sealed class VariantLifecycle permits CopyVariantLifecycle, EncodeVaria
       return copyPlace.get();
     }
 
+    jobAttemptControl()
+        .takeStopToMakeRoom(media.registration(), handle.attemptId())
+        .ifPresent(delivery::observeStopToMakeRoom);
     // A worker that runs its maximum number of encodes refused the job attempt as full (ADR 0089).
     delivery.observeRefusal(
         handle.attemptId(),

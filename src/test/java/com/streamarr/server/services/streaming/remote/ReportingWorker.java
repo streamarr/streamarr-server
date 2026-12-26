@@ -3,6 +3,7 @@ package com.streamarr.server.services.streaming.remote;
 import static com.streamarr.server.fixtures.RemoteWorkerFixtures.dispatched;
 import static com.streamarr.server.services.streaming.remote.protocol.ProtoUuid.fromProto;
 import static com.streamarr.server.services.streaming.remote.protocol.ProtoUuid.toProto;
+import static com.streamarr.transcode.v1.JobAttemptStopReason.JOB_ATTEMPT_STOP_REASON_MADE_ROOM;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.google.protobuf.ByteString;
@@ -371,6 +372,17 @@ final class ReportingWorker {
     send(
         EstablishWorkerSessionRequest.newBuilder()
             .setJobAttemptStopped(JobAttemptStopped.newBuilder().setJobAttemptId(jobAttemptId))
+            .build());
+  }
+
+  /** The worker stopped the job attempt itself, to make room for another one (ADR 0137). */
+  void reportStoppedToMakeRoom(Uuid jobAttemptId) {
+    send(
+        EstablishWorkerSessionRequest.newBuilder()
+            .setJobAttemptStopped(
+                JobAttemptStopped.newBuilder()
+                    .setJobAttemptId(jobAttemptId)
+                    .setReason(JOB_ATTEMPT_STOP_REASON_MADE_ROOM))
             .build());
   }
 

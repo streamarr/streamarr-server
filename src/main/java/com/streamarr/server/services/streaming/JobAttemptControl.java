@@ -92,4 +92,11 @@ public interface JobAttemptControl {
    */
   Optional<ExecutionTargetId> takeRefusedEncodeStart(
       StreamSessionRegistration registration, UUID jobAttemptId);
+
+  /**
+   * Removes and returns the execution target whose worker stopped this job attempt to make room for
+   * another one (ADR 0089). Empty for any other job attempt, and after one take.
+   */
+  Optional<ExecutionTargetId> takeStopToMakeRoom(
+      StreamSessionRegistration registration, UUID jobAttemptId);
 }

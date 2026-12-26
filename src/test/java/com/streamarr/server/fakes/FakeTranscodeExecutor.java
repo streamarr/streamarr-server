@@ -330,6 +330,12 @@ public class FakeTranscodeExecutor
         .map(RefusedStart::target);
   }
 
+  @Override
+  public Optional<ExecutionTargetId> takeStopToMakeRoom(
+      StreamSessionRegistration registration, UUID jobAttemptId) {
+    return Optional.empty();
+  }
+
   /**
    * Untargeted (first-fit) starts fail as when no worker is connected; targeted starts still honor
    * per-target refusals independently.

@@ -345,6 +345,11 @@ public final class WorkerSessions
     return whileStarted(() -> jobs.takeRefusedEncodeStart(registration, jobAttemptId));
   }
 
+  public Optional<ExecutionTargetId> takeStopToMakeRoom(
+      @NonNull StreamSessionRegistration registration, UUID jobAttemptId) {
+    return whileStarted(() -> jobs.takeStopToMakeRoom(registration, jobAttemptId));
+  }
+
   public boolean hasConnectedWorker(UUID sourceNamespaceId) {
     return whileStarted(() -> placement.hasConnectedWorker(sourceNamespaceId));
   }

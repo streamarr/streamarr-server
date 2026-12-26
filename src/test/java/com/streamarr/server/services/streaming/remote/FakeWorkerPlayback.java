@@ -166,6 +166,12 @@ final class FakeWorkerPlayback {
         .toList();
   }
 
+  static List<VariantJob> startedJobs(ReportingWorker worker, String variantLabel) {
+    return startedJobs(worker).stream()
+        .filter(job -> job.getVariant().getVariantLabel().equals(variantLabel))
+        .toList();
+  }
+
   static List<Uuid> stoppedJobAttempts(ReportingWorker worker) {
     return worker.commands().stream()
         .filter(EstablishWorkerSessionResponse::hasStopVariant)

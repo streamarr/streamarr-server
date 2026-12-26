@@ -162,6 +162,12 @@ public final class RemoteTranscodeExecutor
   }
 
   @Override
+  public Optional<ExecutionTargetId> takeStopToMakeRoom(
+      @NonNull StreamSessionRegistration registration, UUID jobAttemptId) {
+    return sessions.takeStopToMakeRoom(registration, jobAttemptId);
+  }
+
+  @Override
   public boolean isHealthy() {
     return sessions.hasConnectedWorker(sourceNamespaceId);
   }

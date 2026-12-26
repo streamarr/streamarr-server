@@ -24,6 +24,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.BooleanSupplier;
+import java.util.function.Function;
 import java.util.function.Supplier;
 import java.util.function.UnaryOperator;
 import java.util.stream.Stream;
@@ -160,17 +161,46 @@ final class JobAttempts {
   }
 
   private FailureReport fail(ActiveJobAttempt attempt, JobAttemptFailed failed) {
+    return endOnceRecorded(
+        attempt,
+        () -> {
+          var failure = JobFailure.classify(attempt.job.getDecision(), failed);
+          rememberFailure(attempt, failure);
+          return new FailureReport.Released(new ReportedJobAttemptEnd.Released(attempt), failure);
+        },
+        FailureReport.Ignored::new);
+  }
+
+  /** The worker stopped the job attempt itself to make room, which is no failure (ADR 0089). */
+  ReportedJobAttemptEnd endJobAttemptThatMadeRoom(JobAttemptRoute route, UUID id) {
+    return registered(route, id)
+        .map(this::endToMakeRoom)
+        .orElseGet(ReportedJobAttemptEnd.Unknown::new);
+  }
+
+  private ReportedJobAttemptEnd endToMakeRoom(ActiveJobAttempt attempt) {
+    var worker = attempt.route.executionTargetId();
+    return endOnceRecorded(
+        attempt,
+        () -> {
+          remember(attempt, known -> known.withStopToMakeRoom(attempt.id, worker));
+          return new ReportedJobAttemptEnd.Released(attempt);
+        },
+        UnaryOperator.identity());
+  }
+
+  // Recovery sees a running job attempt as running until its end is recorded.
+  private <T> T endOnceRecorded(
+      ActiveJobAttempt attempt, Supplier<T> recordEnd, Function<ReportedJobAttemptEnd, T> ignored) {
     var claimed = attempt.claimEnd();
     if (claimed != ActiveJobAttempt.State.RUNNING) {
       forget(attempt, claimed);
-      return new FailureReport.Ignored(endOfNoRunningAttempt(claimed));
+      return ignored.apply(endOfNoRunningAttempt(claimed));
     }
 
     attempt.releaseUploads();
     try {
-      var failure = JobFailure.classify(attempt.job.getDecision(), failed);
-      rememberFailure(attempt, failure);
-      return new FailureReport.Released(new ReportedJobAttemptEnd.Released(attempt), failure);
+      return recordEnd.get();
     } finally {
       forget(attempt, claimed);
       wakeHeldRequests(attempt);
@@ -241,12 +271,30 @@ final class JobAttempts {
 
   Optional<ExecutionTargetId> takeRefusedEncodeStart(
       StreamSessionRegistration registration, UUID jobAttemptId) {
+    return take(
+        registration,
+        known -> known.refusedEncode(jobAttemptId),
+        known -> known.withoutRefusedEncode(jobAttemptId));
+  }
+
+  Optional<ExecutionTargetId> takeStopToMakeRoom(
+      StreamSessionRegistration registration, UUID jobAttemptId) {
+    return take(
+        registration,
+        known -> known.stopToMakeRoom(jobAttemptId),
+        known -> known.withoutStopToMakeRoom(jobAttemptId));
+  }
+
+  private Optional<ExecutionTargetId> take(
+      StreamSessionRegistration registration,
+      Function<KnownFailures, Optional<ExecutionTargetId>> worker,
+      UnaryOperator<KnownFailures> remaining) {
     var taken = new AtomicReference<Optional<ExecutionTargetId>>(Optional.empty());
     failures.computeIfPresent(
         registration,
         (_, known) -> {
-          taken.set(known.refusedEncode(jobAttemptId));
-          return known.withoutRefusedEncode(jobAttemptId);
+          taken.set(worker.apply(known));
+          return remaining.apply(known);
         });
     return taken.get();
   }

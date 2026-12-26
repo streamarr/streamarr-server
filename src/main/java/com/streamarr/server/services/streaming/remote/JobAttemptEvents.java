@@ -18,6 +18,8 @@ import com.streamarr.transcode.v1.JobAttemptCompleted;
 import com.streamarr.transcode.v1.JobAttemptFailed;
 import com.streamarr.transcode.v1.JobAttemptProgress;
 import com.streamarr.transcode.v1.JobAttemptStarted;
+import com.streamarr.transcode.v1.JobAttemptStopReason;
+import com.streamarr.transcode.v1.JobAttemptStopped;
 import io.micrometer.core.instrument.Counter;
 import io.micrometer.core.instrument.MeterRegistry;
 import java.time.Duration;
@@ -145,17 +147,20 @@ final class JobAttemptEvents {
   }
 
   /**
-   * Ends the job attempt a worker reports completed or stopped. A report for an attempt the server
-   * told to stop is expected, and a failure report can stand in for it ({@link #failJobAttempt});
-   * any other report for an attempt the session does not run counts as unknown.
+   * Ends the job attempt a worker reports stopped. A report for an attempt the server told to stop
+   * is expected, and a failure report can stand in for it ({@link #failJobAttempt}); any other
+   * report for an attempt the session does not run counts as unknown.
    */
-  ReportedJobAttemptEnd endReportedJobAttempt(
-      UUID workerId, UUID workerSessionId, UUID jobAttemptId) {
+  ReportedJobAttemptEnd stopJobAttempt(
+      UUID workerId, UUID workerSessionId, JobAttemptStopped stopped) {
+    var jobAttemptId = fromProto(stopped.getJobAttemptId());
     var end =
-        registry
-            .currentConnection(workerId, workerSessionId)
-            .map(connection -> jobAttempts.endReportedJobAttempt(connection, jobAttemptId))
-            .orElseGet(ReportedJobAttemptEnd.Unknown::new);
+        stopped.getReason() == JobAttemptStopReason.JOB_ATTEMPT_STOP_REASON_MADE_ROOM
+            ? registry.endJobAttemptThatMadeRoom(workerId, workerSessionId, jobAttemptId)
+            : registry
+                .currentConnection(workerId, workerSessionId)
+                .map(connection -> jobAttempts.endReportedJobAttempt(connection, jobAttemptId))
+                .orElseGet(ReportedJobAttemptEnd.Unknown::new);
     countIfUnknown(end);
     return end;
   }

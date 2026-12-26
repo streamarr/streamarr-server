@@ -8,10 +8,10 @@ import com.streamarr.transcode.v1.EstablishWorkerSessionResponse;
 import com.streamarr.transcode.v1.JobAttemptCompleted;
 import com.streamarr.transcode.v1.JobAttemptFailed;
 import com.streamarr.transcode.v1.JobAttemptStarted;
+import com.streamarr.transcode.v1.JobAttemptStopped;
 import com.streamarr.transcode.v1.ProbeAttemptEndedWithoutReport;
 import com.streamarr.transcode.v1.ProbeCapacityChanged;
 import com.streamarr.transcode.v1.SubtitleExtractionAttemptEndedWithoutReport;
-import com.streamarr.transcode.v1.Uuid;
 import com.streamarr.transcode.v1.VideoEncodersChanged;
 import com.streamarr.transcode.v1.WorkerRegistration;
 import io.grpc.Status;
@@ -131,8 +131,7 @@ final class WorkerSessionEvents {
         case JOB_ATTEMPT_STARTED -> startJobAttempt(request.getJobAttemptStarted());
         case JOB_ATTEMPT_FAILED -> reportFailedJobAttempt(request.getJobAttemptFailed());
         case JOB_ATTEMPT_COMPLETED -> completeOrWarn(request.getJobAttemptCompleted());
-        case JOB_ATTEMPT_STOPPED ->
-            finishOrWarn(request.getJobAttemptStopped().getJobAttemptId(), "stopped");
+        case JOB_ATTEMPT_STOPPED -> stopOrWarn(request.getJobAttemptStopped());
         case PROBE_CAPACITY_CHANGED -> changeProbeCapacity(request.getProbeCapacityChanged());
         case PROBE_ATTEMPT_ENDED_WITHOUT_REPORT ->
             endProbeAttemptWithoutReport(request.getProbeAttemptEndedWithoutReport());
@@ -256,12 +255,11 @@ final class WorkerSessionEvents {
       }
     }
 
-    private void finishOrWarn(Uuid jobAttemptId, String detail) {
-      var attemptId = fromProto(jobAttemptId);
+    private void stopOrWarn(JobAttemptStopped stopped) {
       logReportedEnd(
-          reports.endReportedJobAttempt(authenticatedWorkerId, workerSessionId, attemptId),
-          attemptId,
-          detail);
+          reports.stopJobAttempt(authenticatedWorkerId, workerSessionId, stopped),
+          fromProto(stopped.getJobAttemptId()),
+          "stopped");
     }
 
     private void completeOrWarn(JobAttemptCompleted completed) {

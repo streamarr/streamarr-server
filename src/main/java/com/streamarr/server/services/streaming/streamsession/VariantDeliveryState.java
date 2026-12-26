@@ -26,6 +26,9 @@ final class VariantDeliveryState {
   // The workers that refused the job attempts since the last one that no worker refused as full.
   private final Set<ExecutionTargetId> refusedAsFull = new HashSet<>();
   private UUID refusedAttemptId;
+  // Whether the tracked job attempt and the next one count as a try of their worker.
+  private boolean trackedStartCounts = true;
+  private boolean nextStartCounts = true;
 
   void syncProgress(TranscodeHandle handle, IntPredicate frontierSegmentExists, Instant now) {
     followAttempt(handle, now);
@@ -55,6 +58,8 @@ final class VariantDeliveryState {
     if (!handle.attemptId().equals(trackedAttemptId)) {
       forgetTargets();
       trackAttempt(handle, now);
+      trackedStartCounts = true;
+      nextStartCounts = true;
     }
   }
 
@@ -111,7 +116,12 @@ final class VariantDeliveryState {
    */
   void trackReplacement(
       ExecutionTargetId target, TranscodeHandle handle, int firstUnstoredSegment, Instant now) {
-    attemptedSinceProgress.add(target);
+    if (nextStartCounts) {
+      attemptedSinceProgress.add(target);
+    }
+
+    trackedStartCounts = nextStartCounts;
+    nextStartCounts = true;
     trackAttempt(handle, now);
     frontier = Math.max(frontier, firstUnstoredSegment);
   }
@@ -129,12 +139,22 @@ final class VariantDeliveryState {
       attemptedSinceProgress.remove(refusingWorker.get());
       refusedAsFull.add(refusingWorker.get());
       refusedAttemptId = attemptId;
+      nextStartCounts = trackedStartCounts;
       return;
     }
 
     if (!attemptId.equals(refusedAttemptId)) {
       retryFullTargets();
     }
+  }
+
+  /**
+   * The worker stopped the job attempt to make room, which failed nothing: the worker keeps its try
+   * and the job attempt that follows uses none, as the variant's first one does (ADR 0089).
+   */
+  void observeStopToMakeRoom(ExecutionTargetId stoppingWorker) {
+    attemptedSinceProgress.remove(stoppingWorker);
+    nextStartCounts = false;
   }
 
   Set<ExecutionTargetId> fullTargets() {

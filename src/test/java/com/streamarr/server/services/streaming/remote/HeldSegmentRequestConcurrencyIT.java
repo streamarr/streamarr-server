@@ -679,6 +679,12 @@ class HeldSegmentRequestConcurrencyIT {
     }
 
     @Override
+    public Optional<ExecutionTargetId> takeStopToMakeRoom(
+        StreamSessionRegistration registration, UUID jobAttemptId) {
+      return delegate.takeStopToMakeRoom(registration, jobAttemptId);
+    }
+
+    @Override
     public boolean isHealthy() {
       return delegate.isHealthy();
     }

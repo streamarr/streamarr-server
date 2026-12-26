@@ -62,6 +62,14 @@ final class LiveWorkerConnectionRegistry {
         .orElseGet(() -> new FailureReport.Ignored(new ReportedJobAttemptEnd.Unknown()));
   }
 
+  // Under this monitor for the same reason as a failure.
+  synchronized ReportedJobAttemptEnd endJobAttemptThatMadeRoom(
+      UUID workerId, UUID workerSessionId, UUID jobAttemptId) {
+    return currentConnection(workerId, workerSessionId)
+        .map(connection -> jobAttempts.endJobAttemptThatMadeRoom(connection, jobAttemptId))
+        .orElseGet(ReportedJobAttemptEnd.Unknown::new);
+  }
+
   // The stop can wait for a worker's stream, so it runs without this monitor. A failure report that
   // claimed a job attempt before the stop holds the monitor, so the forget comes after its record.
   void stopStreamSessionAndForgetFailures(StreamSessionRegistration registration) {
