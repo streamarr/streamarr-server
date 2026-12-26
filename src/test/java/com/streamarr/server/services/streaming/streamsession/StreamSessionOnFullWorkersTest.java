@@ -78,7 +78,7 @@ class StreamSessionOnFullWorkersTest {
   private final List<ExecutionTargetId> connectedWorkers = new ArrayList<>();
   private final Set<String> encodedCodecFamilies = new HashSet<>();
 
-  // ADR 0009 prefers a family that a worker encodes in hardware to H.264.
+  // Between two 8-bit SDR encodes that both keep up, ADR 0009 prefers the one in hardware.
   @Test
   @DisplayName(
       "Should encode AV1 in hardware when a full AV1 worker and a full H.264 worker make room")
@@ -96,9 +96,9 @@ class StreamSessionOnFullWorkersTest {
 
   @Test
   @DisplayName(
-      "Should encode AV1 in software when only the full AV1 worker makes room and the H.264 worker"
-          + " is full")
-  void shouldEncodeAv1InSoftwareWhenOnlyTheFullAv1WorkerMakesRoom() {
+      "Should encode AV1 in software when the full AV1 worker makes room and the full H.264 worker"
+          + " has no support for that")
+  void shouldEncodeAv1InSoftwareWhenTheFullH264WorkerHasNoSupportForMakingRoom() {
     connectFull(AV1_WORKER, libsvtav1());
     connectFull(H264_WORKER, libx264());
     transcodeExecutor.makeRoomOn(AV1_WORKER);
@@ -145,7 +145,7 @@ class StreamSessionOnFullWorkersTest {
     assertThat(workerOf(session)).contains(AV1_WORKER);
   }
 
-  // ADR 0009 puts software AV1 before H.264 only when it keeps the source's PQ range.
+  // Between two 8-bit SDR encodes that both keep up, ADR 0009 prefers H.264 to software AV1.
   @Test
   @DisplayName(
       "Should encode H.264 when the full worker that writes PQ makes no room and a full H.264"
@@ -172,6 +172,7 @@ class StreamSessionOnFullWorkersTest {
     connectFull(HEVC_WORKER, libx265());
     connectFull(PQ_WORKER, writingPq(libx265()));
     transcodeExecutor.makeRoomOn(HEVC_WORKER);
+    transcodeExecutor.refuseRoomOn(PQ_WORKER);
     probeResults.setDefaultProbe(hdr10HevcProbe());
 
     var session =
@@ -437,13 +438,14 @@ class StreamSessionOnFullWorkersTest {
     assertRefusedForLackOfCapacity(commandDeclaring(defaultDeclarationBuilder().build()));
   }
 
-  // Both encode AV1 in software. Only the worker that makes no room writes 10 bits and PQ.
+  // Both encode AV1 in software. Only the worker that refuses to make room writes 10 bits and PQ.
   private void connectAv1WorkersOfWhichOnlyTheOneWithoutPqMakesRoom() {
     connectFull(AV1_WORKER, libsvtav1());
     connectFull(PQ_WORKER, writingPq(libsvtav1()));
     transcodeExecutor.setTargetSoftwareEncoders(AV1_WORKER, List.of(libsvtav1()));
     transcodeExecutor.setTargetSoftwareEncoders(PQ_WORKER, List.of(writingPq(libsvtav1())));
     transcodeExecutor.makeRoomOn(AV1_WORKER);
+    transcodeExecutor.refuseRoomOn(PQ_WORKER);
   }
 
   private void connectWithOnePlace(ExecutionTargetId worker, WorkerVerifiedEncoder... encoders) {

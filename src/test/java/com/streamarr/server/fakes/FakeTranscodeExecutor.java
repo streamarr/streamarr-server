@@ -108,6 +108,7 @@ public class FakeTranscodeExecutor implements ConnectedWorkers, JobAttemptContro
       new ConcurrentHashMap<>(unboundedEncodeSlots(Set.of("h264", "hevc", "av1")));
   private Set<String> hardwareEncodableVideoCodecFamilies = Set.of();
   private boolean healthy = true;
+  private final Set<ExecutionTargetId> targetsAskedForRoom = ConcurrentHashMap.newKeySet();
   private final Set<ExecutionTargetId> targetsThatMakeRoom = ConcurrentHashMap.newKeySet();
   private final AtomicReference<Runnable> beforeNextTerminalFailureRead = new AtomicReference<>();
   private final AtomicReference<Runnable> beforeNextDecisionEncoderRead = new AtomicReference<>();
@@ -509,7 +510,7 @@ public class FakeTranscodeExecutor implements ConnectedWorkers, JobAttemptContro
 
   @Override
   public boolean choosesPausesAndMakesRoom(ExecutionTargetId target) {
-    return targetsThatMakeRoom.contains(target);
+    return targetsAskedForRoom.contains(target);
   }
 
   /**
@@ -924,7 +925,16 @@ public class FakeTranscodeExecutor implements ConnectedWorkers, JobAttemptContro
    * for it.
    */
   public void makeRoomOn(ExecutionTargetId... targets) {
+    targetsAskedForRoom.addAll(List.of(targets));
     targetsThatMakeRoom.addAll(List.of(targets));
+  }
+
+  /**
+   * The targets' workers can make room themselves, but have no left variant to stop. The server
+   * asks them, and each refuses the start while it is full.
+   */
+  public void refuseRoomOn(ExecutionTargetId... targets) {
+    targetsAskedForRoom.addAll(List.of(targets));
   }
 
   /**
@@ -947,7 +957,7 @@ public class FakeTranscodeExecutor implements ConnectedWorkers, JobAttemptContro
 
   private EncoderInventory encoders(
       EncoderInventory.Scope scope, Predicate<ExecutionTargetId> runsTheJob) {
-    if (scope == EncoderInventory.Scope.MAKES_ROOM && targetsThatMakeRoom.isEmpty()) {
+    if (scope == EncoderInventory.Scope.MAKES_ROOM && targetsAskedForRoom.isEmpty()) {
       return new EncoderInventory(List.of(), List.of());
     }
 
@@ -955,7 +965,7 @@ public class FakeTranscodeExecutor implements ConnectedWorkers, JobAttemptContro
         switch (scope) {
           case VERIFIED -> _ -> true;
           case FREE_NOW -> target -> freeJobSlotsOn(target) > 0;
-          case MAKES_ROOM -> targetsThatMakeRoom::contains;
+          case MAKES_ROOM -> targetsAskedForRoom::contains;
         };
     var families =
         scope == EncoderInventory.Scope.FREE_NOW
@@ -1128,6 +1138,7 @@ public class FakeTranscodeExecutor implements ConnectedWorkers, JobAttemptContro
     startedRequests.clear();
     startedTargets.clear();
     startsRefusedAsFull.clear();
+    targetsAskedForRoom.clear();
     targetsThatMakeRoom.clear();
     encodersByTarget.clear();
     softwareEncodersByTarget.clear();
