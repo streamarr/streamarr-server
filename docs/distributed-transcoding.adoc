@@ -204,7 +204,7 @@ Only the server instance that started the job attempt describes it.
 |A number that grows with each description. It starts at 1 or higher, because the server counts over every job attempt of the stream session.
 
 |`purpose`
-|`NEEDED_VARIANT` for a variant that a player needs now, `LEFT_VARIANT` for the variant that the player has left and can return to.
+|`NEEDED_VARIANT` for a variant that a player needs and has not left, also before the player's first request. `LEFT_VARIANT` for the variant that the player has left and can return to.
 
 |`seek_waits_for_first_media_segment`
 |Whether a seek waits until the server has stored the first media segment of this job attempt.
@@ -213,7 +213,7 @@ Only the server instance that started the job attempt describes it.
 |The viewer's position on the stream session's timeline, which starts at zero. It is the end of the furthest media that the player has requested since its latest seek, or the reported position when that is further. An advancing position moves on in real time.
 
 |`requested_variant_runs`
-|On a left variant, whether the variant that its player requests now has a running job attempt.
+|On a left variant, whether the variant that its player requests now has a running job attempt. It becomes true only after a worker has reported `JobAttemptStarted` for that job attempt, because the worker can still refuse the start before. It becomes false again when the job attempt ends in any way, also with its worker session.
 |===
 
 The worker follows these rules:
@@ -225,7 +225,8 @@ The worker follows these rules:
 * It neither pauses nor stops a job attempt with a purpose that it does not know.
 * A start without a description runs a needed variant with an unknown position.
 
-The server sends another description when the purpose changes, when a seek starts or stops waiting, and when the viewer pauses, continues or seeks.
+The server sends another description when the purpose or `requested_variant_runs` changes, when a seek starts or stops waiting, and when the viewer pauses, continues or seeks.
+Only a video request or a relocation counts as a seek back. A player fetches earlier audio again when its viewer changes the audio track, so an audio request can only move the position forward.
 While a viewer plays, it also sends one when the viewer is more than 2 seconds further than the worker believes, or more than 8 seconds behind.
 A purpose can change while the start is on its way. The server then describes the job attempt again after the start on the same worker session.
 
@@ -243,12 +244,14 @@ It stops the same stream session's left variant first.
 It stops a left variant of another stream session only while `requested_variant_runs` is true for it, and it never stops a needed variant.
 The worker reports the stopped job attempt with `JobAttemptStopped` and the reason `MADE_ROOM`.
 The server that started that job attempt counts no failure and no recovery for it, and its stream session plays on.
+It ends the requests that it still holds for the left variant, and starts the variant again only when the player returns to it.
 A worker that finds no left variant to stop refuses the second start in the same way as the first.
 
 For a media segment request, the server may ask for room at any time.
 For an initialization request it asks only when the viewer has requested no media segment yet.
-A request waits at most `STREAMING_PRODUCER_STALL_THRESHOLD` plus one target segment duration, 16 seconds by default, counted from the first refusal.
-No later start or refusal makes that wait longer.
+A request waits at most `STREAMING_PRODUCER_STALL_THRESHOLD` plus one target segment duration, 16 seconds by default.
+The limit counts from the first refusal that a request of the variant sees, not from the moment when the refusal arrives.
+No later start or refusal makes that wait longer. A worker that confirms the start ends it, also when the job attempt fails right after.
 The request ends earlier, with `503 Service Unavailable`, once every worker has refused.
 
 A mutation that starts playback asks full workers in the same way, and waits for their answer within the same limit.
