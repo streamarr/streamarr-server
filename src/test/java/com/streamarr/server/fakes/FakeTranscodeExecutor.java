@@ -513,6 +513,12 @@ public class FakeTranscodeExecutor
     endingAfterNextLivenessCheck.add(new ProcessKey(sessionId, variantLabel));
   }
 
+  /** The job attempt that a worker runs, which the stream session can learn of only later. */
+  public Optional<UUID> runningJobAttempt(
+      StreamSessionRegistration registration, String variantLabel) {
+    return Optional.ofNullable(running.get(new RunningVariant(registration, variantLabel)));
+  }
+
   @Override
   public Optional<ExecutionTargetId> runningExecutionTarget(
       StreamSessionRegistration registration, String variantLabel) {

@@ -1,6 +1,7 @@
 package com.streamarr.server.services.streaming.delivery;
 
 import static com.streamarr.server.fixtures.MediaSegmentUploadFixture.publishedByRunningJobAttempt;
+import static com.streamarr.server.fixtures.MediaSegmentUploadFixture.reportProgressBefore;
 import static com.streamarr.server.fixtures.Registrations.reg;
 import static com.streamarr.server.fixtures.SegmentRequestFixture.earliestArrivingSegmentRequestBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultLadderSessionBuilder;
@@ -148,11 +149,14 @@ class SegmentDeliveryCoordinatorTest {
   // Stores the segment, credits a media segment to the job attempt that runs its variant, then
   // wakes the requests held on the variant, as a worker's upload does.
   private void upload(UUID sessionId, String segmentName, byte[] data) {
+    var publication =
+        runtimeRegistry
+            .findById(sessionId)
+            .flatMap(
+                session -> publishedByRunningJobAttempt(session, segmentName, transcodeExecutor));
+    publication.ifPresent(upload -> reportProgressBefore(upload, lifecycle));
     segmentStore.addSegment(reg(sessionId), segmentName, data);
-    runtimeRegistry
-        .findById(sessionId)
-        .flatMap(session -> publishedByRunningJobAttempt(session, segmentName, transcodeExecutor))
-        .ifPresent(publications::onMediaSegmentPublished);
+    publication.ifPresent(publications::onMediaSegmentPublished);
     heldRequests().wakeVariant(reg(sessionId), variantOf(segmentName));
   }
 
@@ -845,8 +849,10 @@ class SegmentDeliveryCoordinatorTest {
     runtimeRegistry.register(session);
     rig.lifecycle().startFirstListedVariant(session);
     var startsBefore = transcodeExecutor.getStartedRequests().size();
-    // A stored segment 0 takes the producer out of startup, so its 200 ms stall deadline runs on
-    // the system clock from the request's first look.
+    // The upload of segment 0 takes the producer out of startup, so its 200 ms stall deadline runs
+    // on the system clock from the request's first look.
+    publishedByRunningJobAttempt(session, "segment0.m4s", transcodeExecutor)
+        .ifPresent(upload -> reportProgressBefore(upload, rig.lifecycle()));
     segmentStore.addSegment(reg(sessionId), "segment0.m4s", new byte[] {1});
 
     var delivery =
@@ -3275,6 +3281,7 @@ class SegmentDeliveryCoordinatorTest {
         BoundedTask.start(() -> coordinator.deliver(reg(refusedId), copy, "segment0.m4s"))) {
       holding.awaitHeldStop();
       segmentStore.addSegment(reg(refusedId), "segment0.m4s", new byte[] {0});
+      heldRequests().wakeVariant(reg(refusedId), copy);
       gate.parkAfterNextUnlock();
       holding.releaseHeldStop();
       gate.awaitParked();

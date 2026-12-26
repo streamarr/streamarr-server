@@ -1,5 +1,6 @@
 package com.streamarr.server.services.streaming.streamsession;
 
+import static com.streamarr.server.fixtures.MediaSegmentUploadFixture.reportProgressBefore;
 import static com.streamarr.server.fixtures.Registrations.reg;
 import static com.streamarr.server.fixtures.SegmentRequestFixture.earliestArrivingSegmentRequestBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.abrSessionBuilder;
@@ -238,11 +239,12 @@ class ProducerLifecycleServiceTest {
     }
   }
 
-  // Stores the media segments as uploads of the variant's running job attempt do, which credits
-  // them to that job attempt.
+  // Stores the media segments as uploads of the variant's running job attempt do: its progress
+  // comes first, and the segments are credited to it.
   private void publishDefaultSegments(StreamSession session, int firstSegment, int lastSegment) {
-    storeDefaultSegments(session, firstSegment, lastSegment);
     var attemptId = session.getHandle().orElseThrow().attemptId();
+    reportProgressBefore(published(session, attemptId, firstSegment), lifecycle);
+    storeDefaultSegments(session, firstSegment, lastSegment);
     for (var index = firstSegment; index <= lastSegment; index++) {
       publications.onMediaSegmentPublished(published(session, attemptId, index));
     }
@@ -1999,12 +2001,12 @@ class ProducerLifecycleServiceTest {
       "Should bound a held request's wait by the time left before the tracked job attempt stalls")
   void shouldBoundHeldRequestsWaitByTimeLeftBeforeTrackedJobAttemptStalls() {
     var session = startedSession();
-    segmentStore.addSegment(session.getRegistration(), "segment0.m4s", new byte[] {1});
+    publishDefaultSegments(session, 0, 0);
     recover(session);
 
     clock.advance(Duration.ofSeconds(4));
 
-    // Segment 0 took the attempt out of startup, so the 10 s stall threshold applies.
+    // The upload of segment 0 took the attempt out of startup, so the 10 s stall threshold applies.
     assertThat(timeUntilStall(session)).isEqualTo(Duration.ofSeconds(6));
   }
 

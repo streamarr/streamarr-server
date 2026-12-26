@@ -1,6 +1,7 @@
 package com.streamarr.server.services.streaming.delivery;
 
 import static com.streamarr.server.fixtures.MediaSegmentUploadFixture.publishedByRunningJobAttempt;
+import static com.streamarr.server.fixtures.MediaSegmentUploadFixture.reportProgressBefore;
 import static com.streamarr.server.fixtures.Registrations.reg;
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultLadderSessionBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultSessionBuilder;
@@ -717,11 +718,14 @@ class AudioRenditionProducerDemandTest {
 
   private void uploadVideo(UUID sessionId, String variantLabel, int segmentIndex) {
     var segmentName = videoName(variantLabel, segmentIndex);
+    var publication =
+        runtimeRegistry
+            .findById(sessionId)
+            .flatMap(
+                session -> publishedByRunningJobAttempt(session, segmentName, transcodeExecutor));
+    publication.ifPresent(upload -> reportProgressBefore(upload, lifecycle));
     segmentStore.addSegment(reg(sessionId), segmentName, new byte[] {1});
-    runtimeRegistry
-        .findById(sessionId)
-        .flatMap(session -> publishedByRunningJobAttempt(session, segmentName, transcodeExecutor))
-        .ifPresent(publications::onMediaSegmentPublished);
+    publication.ifPresent(publications::onMediaSegmentPublished);
     transcodeExecutor.heldSegmentRequests().wakeVariant(reg(sessionId), variantLabel);
   }
 

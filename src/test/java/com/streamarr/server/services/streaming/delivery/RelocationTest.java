@@ -1,6 +1,7 @@
 package com.streamarr.server.services.streaming.delivery;
 
 import static com.streamarr.server.fixtures.MediaSegmentUploadFixture.publishedByRunningJobAttempt;
+import static com.streamarr.server.fixtures.MediaSegmentUploadFixture.reportProgressBefore;
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultLadderSessionBuilder;
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -263,11 +264,15 @@ class RelocationTest {
     finish(uploadByTheRunningJobAttempt(variantLabel, segmentIndex));
   }
 
+  // The data of the upload arrives, which reports the job attempt's progress.
   private MediaSegmentPublishedEvent uploadByTheRunningJobAttempt(
       String variantLabel, int segmentIndex) {
-    return publishedByRunningJobAttempt(
-            session, storedName(variantLabel, segmentIndex), transcodeExecutor)
-        .orElseThrow();
+    var upload =
+        publishedByRunningJobAttempt(
+                session, storedName(variantLabel, segmentIndex), transcodeExecutor)
+            .orElseThrow();
+    reportProgressBefore(upload, lifecycle);
+    return upload;
   }
 
   // Stores the media segment, credits it, then wakes the variant's held requests, as the end of a

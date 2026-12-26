@@ -1,6 +1,7 @@
 package com.streamarr.server.services.streaming.delivery;
 
 import static com.streamarr.server.fixtures.MediaSegmentUploadFixture.publishedByRunningJobAttempt;
+import static com.streamarr.server.fixtures.MediaSegmentUploadFixture.reportProgressBefore;
 import static com.streamarr.server.fixtures.PlaybackSessionFixture.playbackServiceBuilder;
 import static com.streamarr.server.fixtures.ProbeFixture.keyframesAt;
 import static com.streamarr.server.fixtures.Registrations.reg;
@@ -397,9 +398,10 @@ class HeldSegmentRequestIdleTimeTest {
   private void uploadVideo(int firstSegmentIndex, int lastSegmentIndex) {
     for (var index = firstSegmentIndex; index <= lastSegmentIndex; index++) {
       var segmentName = videoName(FIRST_VARIANT, index);
+      var publication = publishedByRunningJobAttempt(session, segmentName, worker);
+      publication.ifPresent(upload -> reportProgressBefore(upload, lifecycle));
       segmentStore.addSegment(reg(sessionId()), segmentName, new byte[] {1});
-      publishedByRunningJobAttempt(session, segmentName, worker)
-          .ifPresent(publications::onMediaSegmentPublished);
+      publication.ifPresent(publications::onMediaSegmentPublished);
       worker.heldSegmentRequests().wakeVariant(reg(sessionId()), FIRST_VARIANT);
     }
   }

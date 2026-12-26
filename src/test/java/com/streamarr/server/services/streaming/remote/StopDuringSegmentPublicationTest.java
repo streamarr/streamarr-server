@@ -22,6 +22,7 @@ import com.streamarr.server.fakes.FakeMediaFileContainerInfoRepository;
 import com.streamarr.server.fakes.FakeMediaFileRepository;
 import com.streamarr.server.fakes.FakePlaybackAuthorityGate;
 import com.streamarr.server.fakes.FakeRuntimeStreamSessionRegistry;
+import com.streamarr.server.fakes.MutableClock;
 import com.streamarr.server.fixtures.StoredSegments;
 import com.streamarr.server.fixtures.StreamSessionFolders;
 import com.streamarr.server.fixtures.StreamingRigFixture;
@@ -31,6 +32,7 @@ import com.streamarr.server.services.streaming.decision.QualityLadderService;
 import com.streamarr.server.services.streaming.decision.TranscodeDecisionService;
 import com.streamarr.server.services.streaming.delivery.SegmentDelivery;
 import com.streamarr.server.services.streaming.delivery.SegmentDeliveryCoordinator;
+import com.streamarr.server.services.streaming.events.JobAttemptProgressedEvent;
 import com.streamarr.server.services.streaming.events.MediaSegmentPublishedEvent;
 import com.streamarr.server.services.streaming.events.MediaSegmentStoredEvent;
 import com.streamarr.server.services.streaming.events.TerminalTranscodeFailureEvent;
@@ -38,6 +40,7 @@ import com.streamarr.server.services.streaming.local.LocalSegmentStore;
 import com.streamarr.server.services.streaming.remote.PausingSegmentStore.PublicationPause;
 import com.streamarr.server.services.streaming.remote.variant.RemoteTranscodeExecutor;
 import com.streamarr.server.services.streaming.segment.SegmentNames;
+import com.streamarr.server.services.streaming.streamsession.JobAttemptProgressListener;
 import com.streamarr.server.services.streaming.streamsession.StreamSessionService;
 import com.streamarr.server.support.BoundedTask;
 import com.streamarr.transcode.v1.EstablishWorkerSessionResponse;
@@ -76,6 +79,7 @@ class StopDuringSegmentPublicationTest {
 
   @TempDir private Path segmentFolder;
 
+  private final MutableClock clock = new MutableClock();
   private final CapturingEventPublisher events = new CapturingEventPublisher();
   private final SimpleMeterRegistry meters = new SimpleMeterRegistry();
   private final FakeRuntimeStreamSessionRegistry streamSessions =
@@ -106,10 +110,17 @@ class StopDuringSegmentPublicationTest {
             .segmentStore(store)
             .properties(properties)
             .runtimeRegistry(streamSessions)
+            .clock(clock)
             .heldRequests(listener.sessions().heldSegmentRequests())
             .eventPublisher(events)
             .build();
     delivery = rig.coordinator();
+    var progress = new JobAttemptProgressListener(rig.lifecycle());
+    events.whilePublishing(event -> {
+      if (event instanceof JobAttemptProgressedEvent progressed) {
+        progress.onJobAttemptProgressed(progressed);
+      }
+    });
     var mediaFiles = new FakeMediaFileRepository();
     mediaFile =
         mediaFiles.save(
@@ -210,6 +221,40 @@ class StopDuringSegmentPublicationTest {
 
       assertThat(StoredSegments.bytes(back.await(BOUND))).asString().isEqualTo("segment");
       assertThat(upload.await(BOUND).getCode()).isEqualTo(Status.Code.OK);
+    }
+  }
+
+  // The stall threshold is ten seconds. A new job attempt gets the six seconds of its first media
+  // segment on top.
+  @Test
+  @DisplayName(
+      "Should keep the startup allowance of the new job attempt when the media segment of an"
+          + " earlier one is stored after the viewer sought away and back")
+  void shouldKeepTheStartupAllowanceOfTheNewJobAttemptWhenAnEarlierOnesSegmentIsStoredLate()
+      throws Exception {
+    var worker = connectWorker(1);
+    var playing = startPlaying(worker);
+
+    try (var upload = startUploadThatStaysInTheStore(playing);
+        var _ = startWaitingRequest(playing, 100);
+        var back = startWaitingRequest(playing, 0)) {
+      reportStarted(worker, startedJobs(worker).getLast());
+      clock.advance(Duration.ofSeconds(5));
+      store.releasePublication();
+      assertThat(upload.await(BOUND).getCode()).isEqualTo(Status.Code.OK);
+      assertThat(back.await(BOUND)).isInstanceOf(SegmentDelivery.Ready.class);
+    }
+
+    try (var _ = startWaitingRequest(playing, 1)) {
+      clock.advance(Duration.ofSeconds(15));
+      try (var _ = startWaitingRequest(playing, 2)) {
+        assertThat(startSegments(worker)).containsExactly(0, 100, 0);
+      }
+
+      clock.advance(Duration.ofSeconds(1));
+      try (var _ = startWaitingRequest(playing, 3)) {
+        assertThat(startSegments(worker)).containsExactly(0, 100, 0, 1);
+      }
     }
   }
 
@@ -396,12 +441,16 @@ class StopDuringSegmentPublicationTest {
   private Playing startPlaying(ReportingWorker worker, UUID streamSessionId) {
     var registration = startStreamSession(streamSessionId).getRegistration();
     var job = startedJobs(worker).getLast();
+    reportStarted(worker, job);
+    return new Playing(worker, registration, job);
+  }
+
+  private static void reportStarted(ReportingWorker worker, VariantJob job) {
     worker.reportStarted(
         JobAttemptStarted.newBuilder()
             .setJobAttemptId(job.getJobAttemptId())
             .setEncoderBackend(SOFTWARE_ENCODER.getBackend())
             .build());
-    return new Playing(worker, registration, job);
   }
 
   private StreamSession startStreamSession(UUID streamSessionId) {

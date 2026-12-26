@@ -18,7 +18,6 @@ final class VariantDeliveryState {
   private UUID trackedAttemptId;
   private int runStart;
   private int frontier;
-  private int frontierAtRunStart;
   private Instant lastProgressAt = Instant.EPOCH;
   private boolean reportedProgress;
   private final Set<ExecutionTargetId> attemptedSinceProgress = new LinkedHashSet<>();
@@ -71,9 +70,9 @@ final class VariantDeliveryState {
 
   /** The moment the tracked job attempt counts as stalled unless it publishes again first. */
   Instant stallDeadline(Duration stallThreshold, Duration startupThreshold) {
-    // A job attempt that reports progress has started, even before it stores a segment.
-    var budget =
-        frontier > frontierAtRunStart || reportedProgress ? stallThreshold : startupThreshold;
+    // Only its own progress shows that a job attempt has started. A stored segment does not: the
+    // late upload of an earlier job attempt can have stored it.
+    var budget = reportedProgress ? stallThreshold : startupThreshold;
     return lastProgressAt.plus(budget);
   }
 
@@ -115,7 +114,6 @@ final class VariantDeliveryState {
     attemptedSinceProgress.add(target);
     trackAttempt(handle, now);
     frontier = Math.max(frontier, firstUnstoredSegment);
-    frontierAtRunStart = frontier;
   }
 
   void markRefused(ExecutionTargetId target) {
@@ -166,7 +164,6 @@ final class VariantDeliveryState {
     trackedAttemptId = handle.attemptId();
     runStart = handle.startSequenceNumber();
     frontier = runStart;
-    frontierAtRunStart = runStart;
     lastProgressAt = now;
     reportedProgress = false;
   }

@@ -1,6 +1,7 @@
 package com.streamarr.server.services.streaming.delivery;
 
 import static com.streamarr.server.fixtures.MediaSegmentUploadFixture.publishedByRunningJobAttempt;
+import static com.streamarr.server.fixtures.MediaSegmentUploadFixture.reportProgressBefore;
 import static com.streamarr.server.fixtures.ProbeFixture.audioStreamBuilder;
 import static com.streamarr.server.fixtures.Registrations.reg;
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultLadderSessionBuilder;
@@ -775,11 +776,14 @@ class PassedOverAudioSegmentTest {
 
   private void uploadVideo(UUID sessionId, int segmentIndex) {
     var segmentName = videoName(segmentIndex);
+    var publication =
+        runtimeRegistry
+            .findById(sessionId)
+            .flatMap(
+                session -> publishedByRunningJobAttempt(session, segmentName, transcodeExecutor));
+    publication.ifPresent(upload -> reportProgressBefore(upload, rig.lifecycle()));
     segmentStore.addSegment(reg(sessionId), segmentName, new byte[] {1});
-    runtimeRegistry
-        .findById(sessionId)
-        .flatMap(session -> publishedByRunningJobAttempt(session, segmentName, transcodeExecutor))
-        .ifPresent(rig.mediaSegmentPublications()::onMediaSegmentPublished);
+    publication.ifPresent(rig.mediaSegmentPublications()::onMediaSegmentPublished);
     transcodeExecutor.heldSegmentRequests().wakeVariant(reg(sessionId), VARIANT);
   }
 
