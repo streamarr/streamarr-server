@@ -9748,6 +9748,121 @@ class StreamSessionServiceTest {
     assertThat(withheldVariants()).isZero();
   }
 
+  @Test
+  @DisplayName(
+      "Should list the first-listed variant when the only variant that the upload budget keeps"
+          + " failed on its hardware encoder")
+  void shouldListTheFirstListedVariantWhenTheOnlyKeptVariantFailedOnItsHardwareEncoder() {
+    // 80% of 8 Mb/s leaves 1.4 Mb/s beside the active copy, which keeps only 360p, whose hardware
+    // encoder failed in this stream session.
+    var session = playFirstListedEncodeAfterTheLowestVariantsHardwareEncoderFailed();
+
+    setInternetUploadMegabitsPerSecond(8);
+
+    assertThat(listedVariants(session)).first().isEqualTo("480p/stream.m3u8");
+    assertThat(withheldVariants()).isZero();
+  }
+
+  @Test
+  @DisplayName(
+      "Should not start a variant again when its hardware encoder failed and the upload budget keeps"
+          + " only that variant in a served playlist")
+  void shouldNotStartAVariantAgainWhenItsHardwareEncoderFailedAndTheBudgetKeepsOnlyIt() {
+    // 80% of 8 Mb/s leaves 1.4 Mb/s beside the active copy, which keeps only 360p.
+    var session = playFirstListedEncodeAfterTheLowestVariantsHardwareEncoderFailed();
+    setInternetUploadMegabitsPerSecond(8);
+
+    listedVariants(session);
+
+    assertThat(transcodeExecutor.getStartedRequests())
+        .filteredOn(started -> started.registration().equals(session.getRegistration()))
+        .extracting(TranscodeRequest::variantLabel)
+        .containsExactly("480p", "360p");
+  }
+
+  @Test
+  @DisplayName(
+      "Should keep the running variant in the playlist when every variant that the upload budget"
+          + " keeps failed on its hardware encoder")
+  void shouldKeepTheRunningVariantInThePlaylistWhenEveryKeptVariantFailedOnItsHardwareEncoder() {
+    // The player switches to 720p. The hardware encoders of the left 480p and of 360p, which an
+    // initialization request started, fail before 720p's first segment stops both. 80% of 10 Mb/s
+    // then leaves 3 Mb/s beside the active copy, which keeps only 480p and 360p.
+    var session = playFirstListedEncodeBesideAnActiveCopy();
+    var registration = session.getRegistration();
+    producerLifecycle.prepareRequestedVariant(registration, "720p", "720p/segment1.m4s");
+    producerLifecycle.prepareRequestedVariant(registration, "360p", "360p/init.mp4");
+    transcodeExecutor.failHardwareEncoder(registration, "480p");
+    transcodeExecutor.failHardwareEncoder(registration, "360p");
+    segmentStore.addSegment(registration, "720p/segment1.m4s", new byte[] {1});
+    assertThat(coordinator.deliver(registration, "720p", "720p/segment1.m4s"))
+        .isInstanceOf(SegmentDelivery.Ready.class);
+    assertThat(session.getVariantHandles()).containsOnlyKeys("720p");
+
+    setInternetUploadMegabitsPerSecond(10);
+
+    assertThat(listedVariants(session))
+        .containsExactly(
+            "480p/stream.m3u8", "1080p/stream.m3u8", "720p/stream.m3u8", "360p/stream.m3u8");
+    assertThat(withheldVariants()).isZero();
+  }
+
+  // The player plays the encode's first-listed 480p beside a copy that counts at 5 Mb/s. Its
+  // initialization request started 360p, whose hardware encoder failed, and its next request of
+  // 480p stopped 360p.
+  private StreamSession playFirstListedEncodeAfterTheLowestVariantsHardwareEncoderFailed() {
+    var session = playFirstListedEncodeBesideAnActiveCopy();
+    var registration = session.getRegistration();
+    producerLifecycle.prepareRequestedVariant(registration, "360p", "360p/init.mp4");
+    transcodeExecutor.failHardwareEncoder(registration, "360p");
+    segmentStore.addSegment(registration, "480p/segment1.m4s", new byte[] {1});
+    assertThat(coordinator.deliver(registration, "480p", "480p/segment1.m4s"))
+        .isInstanceOf(SegmentDelivery.Ready.class);
+    assertThat(session.getVariantHandle("360p")).isEmpty();
+    return session;
+  }
+
+  @Test
+  @DisplayName(
+      "Should leave the copy out of a served playlist when the top variant that the upload budget"
+          + " keeps failed on its hardware encoder and a lower kept variant can start")
+  void shouldLeaveTheCopyOutWhenTheTopKeptVariantFailedOnItsHardwareEncoderAndALowerOneCanStart() {
+    var session = playALowerVariantAfterTheTopKeptVariantsHardwareEncoderFailed();
+
+    assertThat(listedVariants(session)).isNotEmpty().doesNotContain("stream.m3u8");
+  }
+
+  @Test
+  @DisplayName(
+      "Should start the next variant that the upload budget keeps for a served playlist when the"
+          + " top kept variant failed on its hardware encoder")
+  void shouldStartTheNextKeptVariantForAServedPlaylistWhenTheTopKeptVariantFailedOnItsEncoder() {
+    var session = playALowerVariantAfterTheTopKeptVariantsHardwareEncoderFailed();
+
+    listedVariants(session);
+
+    assertThat(transcodeExecutor.getStartedRequests())
+        .filteredOn(started -> started.registration().equals(session.getRegistration()))
+        .extracting(TranscodeRequest::variantLabel)
+        .containsExactly("720p", "480p");
+  }
+
+  // 80% of 11 Mb/s leaves 3.8 Mb/s beside the active copy. So the budget leaves this 5 Mb/s copy
+  // out, and creation starts 720p (3.125 Mb/s). Its hardware encoder fails, and the player's
+  // request of a stored 480p segment stops it.
+  private StreamSession playALowerVariantAfterTheTopKeptVariantsHardwareEncoderFailed() {
+    createSession(seedMediaFile().getId(), UUID.randomUUID(), defaultOptions());
+    setInternetUploadMegabitsPerSecond(11);
+    var session = createSession(seedMediaFile().getId(), UUID.randomUUID(), defaultOptions());
+    var registration = session.getRegistration();
+    transcodeExecutor.failHardwareEncoder(registration, "720p");
+    segmentStore.addSegment(registration, "480p/segment0.m4s", new byte[] {1});
+    assertThat(coordinator.deliver(registration, "480p", "480p/segment0.m4s"))
+        .isInstanceOf(SegmentDelivery.Ready.class);
+    assertThat(session.getVariantHandles()).isEmpty();
+    return session;
+  }
+
   @ParameterizedTest(name = "container bitrate {0} b/s")
   @ValueSource(longs = {0, 10_000_000})
   @DisplayName(

@@ -234,23 +234,29 @@ final class SessionVariants {
   }
 
   /**
-   * Starts the first variant that a served playlist lists, unless a listed one runs. Answers
-   * whether one runs afterward. Starts none while the stream session waits for its player or the
-   * first variant's job attempt waits for recovery (ADR 0104).
+   * Starts the first of the variants that a served playlist lists whose hardware encoder has not
+   * failed, unless a listed one runs, and answers whether one runs afterward. Starts none while the
+   * stream session waits for its player, or when that first variant waits for recovery (ADR 0104).
    */
-  boolean startTopListedUnlessOneRuns(VariantMedia top, List<String> listed) {
-    var session = top.session();
-    var running =
-        listed.stream().filter(label -> runsOrHasCompleted(top.sibling(label))).findFirst();
+  boolean startTopListedUnlessOneRuns(StreamSession session, List<VariantMedia> listed) {
+    var running = listed.stream().filter(this::runsOrHasCompleted).findFirst();
     if (running.isPresent()) {
       keepForPlaylist(running.get(), listed);
       return true;
     }
 
-    if (session.startsAtOrPastMediaEnd() || session.waitsForItsPlayer() || waitsForRecovery(top)) {
+    var top = listed.stream().filter(media -> !hasHardwareEncoderFailed(media)).findFirst();
+    if (session.startsAtOrPastMediaEnd()
+        || session.waitsForItsPlayer()
+        || top.isEmpty()
+        || waitsForRecovery(top.get())) {
       return false;
     }
 
+    return startForPlaylist(top.get());
+  }
+
+  private boolean startForPlaylist(VariantMedia top) {
     var index = top.currentSegment(switches.latest());
     var refusal = lifecycle(top).startForPlaylist(top, index);
     if (refusal.isPresent()) {
@@ -281,15 +287,21 @@ final class SessionVariants {
     return runs(media) || lifecycle(media).hasCompleted(media);
   }
 
+  private boolean hasHardwareEncoderFailed(VariantMedia media) {
+    return dispatch
+        .getJobAttemptControl()
+        .hasHardwareEncoderFailed(media.registration(), media.label());
+  }
+
   private boolean runs(VariantMedia media) {
     return dispatch.getJobAttemptControl().isRunning(media.registration(), media.label());
   }
 
   // A listed variant that runs, as after an initialization request, counts as started for the
   // playlist unless the player plays a listed variant (ADR 0104).
-  private void keepForPlaylist(String running, List<String> listed) {
-    if (listed.stream().noneMatch(switches::plays)) {
-      switches.holdPlaylistPlace(running);
+  private void keepForPlaylist(VariantMedia running, List<VariantMedia> listed) {
+    if (listed.stream().map(VariantMedia::label).noneMatch(switches::plays)) {
+      switches.holdPlaylistPlace(running.label());
     }
   }
 

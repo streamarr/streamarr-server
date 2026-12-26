@@ -397,21 +397,29 @@ public class ProducerLifecycleService {
         lookup ->
             runtimeRegistry
                 .find(registration)
-                .map(current -> media.of(current, listedVariants.getFirst()))
-                .flatMap(top ->
-                    lookup
-                        .find()
-                        .map(owner -> owner.startTopListedUnlessOneRuns(top, listedVariants)))
+                .flatMap(current -> {
+                  var listed =
+                      listedVariants.stream().map(label -> media.of(current, label)).toList();
+                  return lookup
+                      .find()
+                      .map(owner -> owner.startTopListedUnlessOneRuns(current, listed));
+                })
                 .orElse(false));
   }
 
   /**
    * Whether the variant can serve its player without waiting for room: its job attempt runs or has
-   * stored its last segment, or a worker job slot is free for its start.
+   * stored its last segment, or a worker job slot is free for its start. No variant starts after
+   * its hardware encoder failed.
    */
   boolean isPlayable(StreamSession session, String variantLabel) {
-    return runsOrHasCompleted(session.getRegistration(), variantLabel)
-        || !dispatch.shortage(VariantDispatcher.requirements(session, variantLabel)).any();
+    var registration = session.getRegistration();
+    if (runsOrHasCompleted(registration, variantLabel)) {
+      return true;
+    }
+
+    return !dispatch.getJobAttemptControl().hasHardwareEncoderFailed(registration, variantLabel)
+        && !dispatch.shortage(VariantDispatcher.requirements(session, variantLabel)).any();
   }
 
   private boolean runsOrHasCompleted(StreamSessionRegistration registration, String variantLabel) {
