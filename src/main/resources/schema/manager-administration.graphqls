@@ -150,12 +150,14 @@ union InviteProfileManagerError =
   | ManagerInvitationLimitReachedError
 
 """
-Ten invitations to manage the Profile already wait for an answer, so no invitation was made. One
-that is accepted, declined, canceled, replaced or invalidated, or that expires, makes room. Inviting
-an address that already has one waiting replaces it, and is never refused for this.
+No invitation was made, because of one of two limits. At most ten invitations to manage the Profile
+wait for an answer. One makes room when the Profile's managers no longer read it as waiting.
+Inviting an address that already has one waiting replaces it, and is never refused for this limit.
+An Account sends at most twenty invitations within 24 hours, for whichever Profiles and whatever
+became of them. The message says which limit it is.
 """
 type ManagerInvitationLimitReachedError implements MutationError {
-    "A sentence saying that ten invitations already wait."
+    "A sentence saying which limit is reached."
     message: String!
 }
 

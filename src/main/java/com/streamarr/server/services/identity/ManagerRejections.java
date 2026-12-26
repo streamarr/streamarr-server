@@ -14,7 +14,8 @@ public final class ManagerRejections {
           ProfileRejections.ManagersOnly,
           EmailRequired,
           EmailInvalid,
-          ManagerInvitationLimitReached {}
+          ManagerInvitationLimitReached,
+          TooManyInvitationsSent {}
 
   public sealed interface Cancel permits ManagerInvitationNotFound, InvitationNotPending {}
 
@@ -64,6 +65,9 @@ public final class ManagerRejections {
 
   /** As many invitations as one Profile may have already wait for an answer. */
   public record ManagerInvitationLimitReached() implements Invite {}
+
+  /** The Account sent as many invitations as it may within 24 hours, whatever became of them. */
+  public record TooManyInvitationsSent() implements Invite {}
 
   /** Eligible means the Account's own Personal Profile is an unrestricted Adult. */
   public record RecipientNotEligible() implements Accept, AdministrativelyGrant {}

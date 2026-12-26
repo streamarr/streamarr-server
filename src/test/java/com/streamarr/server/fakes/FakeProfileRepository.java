@@ -238,7 +238,7 @@ public class FakeProfileRepository extends FakeJpaRepository<Profile> implements
   }
 
   @Override
-  public boolean lockForInvitationTo(UUID profileId, String email) {
+  public boolean lockForInvitation(UUID profileId, UUID inviterAccountId, String email) {
     return findById(profileId).isPresent();
   }
 

@@ -110,6 +110,16 @@ public class ProfileManagerInvitationRepositoryCustomImpl
             .and(lower(PROFILE_MANAGER_INVITATION.RECIPIENT_EMAIL).ne(lower(val(email)))));
   }
 
+  @Override
+  public int countSentBySince(UUID inviterAccountId, Instant since) {
+    return dsl.fetchCount(
+        PROFILE_MANAGER_INVITATION,
+        PROFILE_MANAGER_INVITATION
+            .INVITER_ACCOUNT_ID
+            .eq(inviterAccountId)
+            .and(PROFILE_MANAGER_INVITATION.CREATED_ON.gt(since.atOffset(ZoneOffset.UTC))));
+  }
+
   private Optional<ChangedManagerInvitation> tryTransitionPending(
       Condition which, ProfileManagerInvitationStatus target, Instant now) {
     return onlyChanged(
