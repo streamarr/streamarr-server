@@ -91,13 +91,31 @@ public class JooqMediaFileContainerInfoRepository implements MediaFileContainerI
         ContradictoryDynamicRangeException.class
       })
   public Optional<PersistedProbeOutcome> findByMediaFileId(UUID mediaFileId) {
-    return dsl.selectFrom(MEDIA_FILE_CONTAINER_INFO)
-        .where(MEDIA_FILE_CONTAINER_INFO.MEDIA_FILE_ID.eq(mediaFileId))
-        .fetchOptional()
-        .map(this::toPersistedProbeOutcome);
+    // One statement, so the outcome keeps its own streams in a transaction with a weaker isolation.
+    var rows =
+        dsl.select(MEDIA_FILE_CONTAINER_INFO.fields())
+            .select(MEDIA_FILE_STREAM_INFO.fields())
+            .from(MEDIA_FILE_CONTAINER_INFO)
+            .leftJoin(MEDIA_FILE_STREAM_INFO)
+            .on(MEDIA_FILE_STREAM_INFO.MEDIA_FILE_ID.eq(MEDIA_FILE_CONTAINER_INFO.MEDIA_FILE_ID))
+            .where(MEDIA_FILE_CONTAINER_INFO.MEDIA_FILE_ID.eq(mediaFileId))
+            .orderBy(MEDIA_FILE_STREAM_INFO.STREAM_INDEX)
+            .fetch();
+    if (rows.isEmpty()) {
+      return Optional.empty();
+    }
+
+    var streams =
+        rows.into(MEDIA_FILE_STREAM_INFO).stream()
+            .filter(stream -> stream.getStreamIndex() != null)
+            .map(JooqMediaFileContainerInfoRepository::toStreamInfo)
+            .toList();
+    return Optional.of(
+        toPersistedProbeOutcome(rows.getFirst().into(MEDIA_FILE_CONTAINER_INFO), streams));
   }
 
-  private PersistedProbeOutcome toPersistedProbeOutcome(MediaFileContainerInfoRecord row) {
+  private PersistedProbeOutcome toPersistedProbeOutcome(
+      MediaFileContainerInfoRecord row, List<StreamInfo> streams) {
     return PersistedProbeOutcome.builder()
         .snapshot(
             new SourceFileSnapshot(
@@ -105,11 +123,11 @@ public class JooqMediaFileContainerInfoRepository implements MediaFileContainerI
                 Instant.ofEpochSecond(
                     row.getSourceModifiedEpochSecond(), row.getSourceModifiedNanos())))
         .probeVersion(row.getProbeVersion())
-        .outcome(toProbeOutcome(row))
+        .outcome(toProbeOutcome(row, streams))
         .build();
   }
 
-  private ProbeOutcome toProbeOutcome(MediaFileContainerInfoRecord row) {
+  private ProbeOutcome toProbeOutcome(MediaFileContainerInfoRecord row, List<StreamInfo> streams) {
     if (row.getProbeError() != null) {
       return new ProbeOutcome.Failure(ProbeError.valueOf(row.getProbeError()));
     }
@@ -117,7 +135,7 @@ public class JooqMediaFileContainerInfoRepository implements MediaFileContainerI
     var mediaFileId = row.getMediaFileId();
     return ProbeOutcome.Success.builder()
         .container(toContainer(row))
-        .streams(findStreams(mediaFileId))
+        .streams(streams)
         .keyframes(findKeyframeKnowledge(mediaFileId).orElseThrow())
         .streamTitlesOmitted(Optional.ofNullable(row.getStreamTitlesOmitted()))
         .chosenVideoStream(ChosenVideoStreamRow.read(row))
@@ -136,14 +154,6 @@ public class JooqMediaFileContainerInfoRepository implements MediaFileContainerI
                 .getOrDefault(mediaFileId, new ChapterKnowledge.NotReported()))
         .majorBrand(Optional.ofNullable(row.getMajorBrand()))
         .build();
-  }
-
-  private List<StreamInfo> findStreams(UUID mediaFileId) {
-    return dsl.selectFrom(MEDIA_FILE_STREAM_INFO)
-        .where(MEDIA_FILE_STREAM_INFO.MEDIA_FILE_ID.eq(mediaFileId))
-        .orderBy(MEDIA_FILE_STREAM_INFO.STREAM_INDEX)
-        .fetch()
-        .map(JooqMediaFileContainerInfoRepository::toStreamInfo);
   }
 
   // A malformed measurement leaves the copy on its unmeasured cost, and the outcome stays usable.
@@ -373,9 +383,7 @@ public class JooqMediaFileContainerInfoRepository implements MediaFileContainerI
   }
 
   @Override
-  // A read changes nothing, so a malformed row must not mark the caller's transaction
-  // rollback-only.
-  @Transactional(readOnly = true, noRollbackFor = MalformedKeyframePositionsException.class)
+  @Transactional(readOnly = true)
   public Optional<KeyframeKnowledge> findKeyframeKnowledge(UUID mediaFileId) {
     return dsl.select(
             MEDIA_FILE_CONTAINER_INFO.KEYFRAME_STATUS,
@@ -505,9 +513,7 @@ public class JooqMediaFileContainerInfoRepository implements MediaFileContainerI
   }
 
   @Override
-  // A read changes nothing, so a malformed row must not mark the caller's transaction
-  // rollback-only.
-  @Transactional(readOnly = true, noRollbackFor = MalformedStreamMeasurementException.class)
+  @Transactional(readOnly = true)
   public Optional<StreamMeasurements> findStreamMeasurements(UUID mediaFileId) {
     var measurement = MEDIA_FILE_STREAM_MEASUREMENT;
     var rows =

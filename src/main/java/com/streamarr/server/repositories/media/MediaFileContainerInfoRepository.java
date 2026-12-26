@@ -20,9 +20,9 @@ import java.util.UUID;
 public interface MediaFileContainerInfoRepository {
 
   /**
-   * Reads the stored outcome with its streams, keyframes, chapters and measurement from one
-   * snapshot. A malformed measurement reads as none. Undecodable keyframe positions and a
-   * contradictory dynamic range throw without rollback-only.
+   * Reads the complete outcome, from one snapshot unless the caller's transaction is weaker. A
+   * malformed measurement reads as none. Undecodable keyframe positions and a contradictory dynamic
+   * range throw without rollback-only.
    */
   Optional<PersistedProbeOutcome> findByMediaFileId(UUID mediaFileId);
 
@@ -76,7 +76,7 @@ public interface MediaFileContainerInfoRepository {
 
   /**
    * Reads the stored outcome's keyframe knowledge. Undecodable positions throw {@link
-   * com.streamarr.server.exceptions.MalformedKeyframePositionsException} without rollback-only.
+   * com.streamarr.server.exceptions.MalformedKeyframePositionsException}.
    */
   Optional<KeyframeKnowledge> findKeyframeKnowledge(UUID mediaFileId);
 
@@ -90,7 +90,7 @@ public interface MediaFileContainerInfoRepository {
   /**
    * Reads the measurement while its snapshot, positions and version match the stored outcome. An
    * undecodable stream throws {@link
-   * com.streamarr.server.exceptions.MalformedStreamMeasurementException} without rollback-only.
+   * com.streamarr.server.exceptions.MalformedStreamMeasurementException}.
    */
   Optional<StreamMeasurements> findStreamMeasurements(UUID mediaFileId);
 

@@ -24,8 +24,8 @@ order. All 102 pass with the detach.
 ## Probe outcomes have no entity
 
 jOOQ wrote the tables, and each read turned the entities into a record. Reading with jOOQ
-removed four classes and changed no result. Speed is no reason to repeat this elsewhere: a
-read runs five statements instead of four and is at most 0.17 ms faster.
+removed four classes and changed no result. Speed is no reason to repeat this elsewhere,
+because a read runs as many statements as before.
 
 ## Before you move another table
 
@@ -34,6 +34,8 @@ read runs five statements instead of four and is at most 0.17 ms faster.
 - **Close test gaps first.** The probe tests missed nine of 112 columns, because their
   fixtures stored 0, false or null there.
 - **Keep one snapshot.** A read of several statements needs one REPEATABLE READ transaction.
+  Inside a caller's transaction, the caller's isolation applies instead. So read what one
+  statement read before, such as an entity graph, in one statement again.
 - **Let the caller commit.** An exception that leaves a `@Transactional` repository method
   marks the caller's transaction for rollback. List it in `noRollbackFor` if a service
   catches it.
