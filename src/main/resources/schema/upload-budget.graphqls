@@ -7,10 +7,12 @@ upload speed together. A stream session counts at the average bitrate of what it
 once the bitrate scan has run, otherwise its probed average, and an encoded variant at its target average. A
 stream session that its client attests it reached over the local network never counts, and neither does a
 suspended one. Of a playback session's non-suspended stream sessions, the server counts only the one with the
-highest average. The budget never refuses playback, never changes direct play and never forces an encode. It
-only leaves variants out of an HLS stream session's multivariant playlist when they would take the counted
-stream sessions over the share. The playlist always keeps its lowest variant. The check runs when the playlist
-is served and reserves nothing, so the budget is a soft cap.
+highest average. The budget never refuses playback and never changes direct play. It leaves variants out of an
+HLS stream session's multivariant playlist when they would take the counted stream sessions over the share. The
+playlist always keeps its lowest variant. In Auto, when a new stream session copies the video without encoded
+lower variants and the copy does not fit, an encode plays instead, unless none can start. In Original and in a
+fixed quality, the copy plays. The server checks the budget when a stream session starts and when it serves a
+playlist, and reserves nothing, so the budget is a soft cap.
 """
 type UploadBudgetSetting {
     "The internet upload speed in megabits per second, or null while the upload budget is off."

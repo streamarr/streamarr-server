@@ -32,6 +32,14 @@ public class StreamSession extends RunningJobAttempts {
   @NonNull private final Path sourcePath;
   private final MediaProbe mediaProbe;
   @NonNull @Builder.Default private final Optional<Duration> fixedMediaEnd = Optional.empty();
+
+  /**
+   * The upload budget that a copy exceeded, so that this encode plays in its place (ADR 0104).
+   * Empty for every other stream session.
+   */
+  @NonNull @Builder.Default
+  private final Optional<UploadBudgetCause> uploadBudgetCause = Optional.empty();
+
   // Null for a direct-play stream session, which starts no job attempt.
   private final TranscodeDecision transcodeDecision;
   private final StreamingOptions options;
@@ -121,6 +129,7 @@ public class StreamSession extends RunningJobAttempts {
         .mediaProbe(mediaProbe)
         .startPosition(getStartPosition())
         .fixedMediaEnd(fixedMediaEnd)
+        .uploadBudgetCause(uploadBudgetCause)
         .delivery(
             switch (delivery) {
               case HLS -> new StreamSessionFacts.Hls(transcodeDecision, variants);
@@ -160,18 +169,13 @@ public class StreamSession extends RunningJobAttempts {
         .orElse(VideoRange.SDR);
   }
 
-  /** The image subtitle track that the stream session draws into the video, if any. */
-  public Optional<BurnedInSubtitle> getBurnedInSubtitle() {
-    return facts().burnedInSubtitle();
-  }
-
   /**
    * The position of the image subtitle track that the stream session draws into the video, as
    * {@link MediaProbe#subtitleTrackAt} counts it; empty when the stream session draws none.
    */
   public OptionalInt getBurnedInSubtitleTrackPosition() {
     var subtitleTracks = mediaProbe.subtitleTracksInStreamOrder();
-    return getBurnedInSubtitle().stream()
+    return facts().burnedInSubtitle().stream()
         .flatMapToInt(burnedIn ->
             IntStream.range(0, subtitleTracks.size())
                 .filter(position -> subtitleTracks.get(position).index() == burnedIn.streamIndex()))

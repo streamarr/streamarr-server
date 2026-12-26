@@ -6,6 +6,7 @@ import com.streamarr.server.domain.streaming.AudioStreamProperties;
 import com.streamarr.server.domain.streaming.ChosenVideoStream;
 import com.streamarr.server.domain.streaming.CompatibleBase;
 import com.streamarr.server.domain.streaming.DolbyVision;
+import com.streamarr.server.domain.streaming.DolbyVisionConfiguration;
 import com.streamarr.server.domain.streaming.Fraction;
 import com.streamarr.server.domain.streaming.FrameRateRule;
 import com.streamarr.server.domain.streaming.KeyframeKnowledge;
@@ -15,6 +16,7 @@ import com.streamarr.server.domain.streaming.KeyframePositionSource;
 import com.streamarr.server.domain.streaming.KeyframePositions;
 import com.streamarr.server.domain.streaming.KeyframesUnavailableReason;
 import com.streamarr.server.domain.streaming.MediaProbe;
+import com.streamarr.server.domain.streaming.PictureSize;
 import com.streamarr.server.domain.streaming.Presence;
 import com.streamarr.server.domain.streaming.ProbeContainer;
 import com.streamarr.server.domain.streaming.ProbeOutcome;
@@ -159,6 +161,80 @@ public class ProbeFixture {
         .build();
   }
 
+  /** An 8-bit SDR H.264 High source at level 5.1 and 24 fps that probe version 5 described. */
+  public static MediaProbe.MediaProbeBuilder probeVersion5At24(PictureSize decodedSize) {
+    return defaultProbeBuilder()
+        .width(decodedSize.width())
+        .height(decodedSize.height())
+        .videoPlaybackFacts(
+            Optional.of(
+                VideoPlaybackFactsFixture.sdrH264FactsBuilder()
+                    .streamIndex(0)
+                    .frameRateRule(VideoPlaybackFactsFixture.declaredRateRule(new Fraction(24, 1)))
+                    .videoProperties(
+                        Optional.of(
+                            VideoPlaybackFactsFixture.h264HighPropertiesBuilder()
+                                .codecLevel(OptionalInt.of(51))
+                                .build()))
+                    .build()));
+  }
+
+  /** A 3840x1920 HEVC source at 49 Mb/s and 24 fps. Its probe names no codec profile. */
+  public static MediaProbe.MediaProbeBuilder wideUhdHevcProbe() {
+    return defaultProbeBuilder()
+        .videoCodec("hevc")
+        .width(3840)
+        .height(1920)
+        .bitrate(49_000_000L)
+        .videoPlaybackFacts(
+            Optional.of(
+                VideoPlaybackFactsFixture.sdrH264FactsBuilder()
+                    .streamIndex(0)
+                    .codecFamily(Optional.of(ProbedCodecFamily.HEVC))
+                    .codecString(Optional.of("hvc1.1.6.L150.90"))
+                    .frameRateRule(VideoPlaybackFactsFixture.declaredRateRule(new Fraction(24, 1)))
+                    .build()));
+  }
+
+  /** The HDR10 source with a Dolby Vision profile 8.1 record at level 6. */
+  public static MediaProbe profile81HevcProbe() {
+    return hevcMain10Probe(
+        new VideoDynamicRange(
+            CompatibleBase.PQ,
+            Presence.ABSENT,
+            new DolbyVision.Present(
+                Optional.of(
+                    DolbyVisionConfiguration.builder()
+                        .profile(OptionalInt.of(8))
+                        .level(OptionalInt.of(6))
+                        .baseLayerCompatibilityId(OptionalInt.of(1))
+                        .baseLayer(true)
+                        .rpu(true)
+                        .build()),
+                Presence.PRESENT)));
+  }
+
+  /** A 26 s video with a keyframe every 6.5 s, beside a stereo AAC track with the given end. */
+  public static MediaProbe.MediaProbeBuilder probeWithAudioEnd(Optional<Duration> end) {
+    return defaultProbeBuilder()
+        .duration(Duration.ofSeconds(26))
+        .keyframes(keyframesAtMillis(0, 6_500, 13_000, 19_500))
+        .streams(
+            List.of(
+                videoStreamBuilder(defaultProbeBuilder().build())
+                    .endTime(Optional.of(Duration.ofSeconds(26)))
+                    .build(),
+                StreamInfo.builder()
+                    .index(1)
+                    .codecType("audio")
+                    .codec(Optional.of("aac"))
+                    .codecString(Optional.of("mp4a.40.2"))
+                    .channels(OptionalInt.of(2))
+                    .sampleRate(OptionalInt.of(48_000))
+                    .endTime(end)
+                    .build()));
+  }
+
   /**
    * A probe outcome whose {@link ProbeOutcome.Success#mediaProbe()} reads back the given probe. A
    * probe that names its chosen video stream reads back as a probe version 4 outcome.
@@ -238,6 +314,11 @@ public class ProbeFixture {
             .source(KeyframePositionSource.CONTAINER_INDEX)
             .keyframes(keyframes)
             .build());
+  }
+
+  /** Keyframes at these times in milliseconds, in a millisecond time base. */
+  public static KeyframeKnowledge keyframesAtMillis(long... times) {
+    return keyframesAt(Arrays.stream(times).mapToObj(Duration::ofMillis).toArray(Duration[]::new));
   }
 
   /** Keyframes that all present before zero, so none opens a segment of the media. */

@@ -26,6 +26,14 @@ public class InMemoryStreamSessionRegistry implements RuntimeStreamSessionRegist
   }
 
   @Override
+  public void replace(@NonNull StreamSession session) {
+    sessions.computeIfPresent(
+        session.getStreamSessionId(),
+        (_, registered) ->
+            registered.getRegistration().equals(session.getRegistration()) ? session : registered);
+  }
+
+  @Override
   public StreamSessionAccess access(
       @NonNull UUID sessionId,
       @NonNull Predicate<StreamSession> admitsRequest,

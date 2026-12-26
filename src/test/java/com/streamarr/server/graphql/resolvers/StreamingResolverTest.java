@@ -84,6 +84,7 @@ import com.streamarr.server.domain.streaming.SubtitleRendition;
 import com.streamarr.server.domain.streaming.TranscodeDecision;
 import com.streamarr.server.domain.streaming.TranscodeFailure;
 import com.streamarr.server.domain.streaming.TranscodeMode;
+import com.streamarr.server.domain.streaming.UploadBudgetCause;
 import com.streamarr.server.domain.streaming.UploadBudgetUse;
 import com.streamarr.server.domain.streaming.VideoCapabilityEntry;
 import com.streamarr.server.domain.streaming.VideoCapabilityEntryRefusal;
@@ -3613,18 +3614,7 @@ class StreamingResolverTest {
       "Should name HDR_NOT_KEPT when a fixed quality with the HDR choice starts an HDR source in"
           + " SDR")
   void shouldNameHdrNotKeptWhenAFixedQualityWithTheHdrChoiceStartsAnHdrSourceInSdr() {
-    var session = buildSessionDeciding(UUID.randomUUID(), fullTranscodeDecision("h264"));
-    var pqFacts =
-        VideoPlaybackFactsFixture.sdrH264FactsBuilder()
-            .dynamicRange(VideoPlaybackFactsFixture.rangeWithoutEnhancement(CompatibleBase.PQ))
-            .build();
-    STUB_SERVICE.setNextResult(
-        sessionBuilderLike(session)
-            .mediaProbe(
-                session.getMediaProbe().toBuilder()
-                    .videoPlaybackFacts(Optional.of(pqFacts))
-                    .build())
-            .build());
+    STUB_SERVICE.setNextResult(pqSourceSessionBuilder(fullTranscodeDecision("h264")).build());
 
     var created =
         dgsQueryExecutor.executeAndGetDocumentContext(
@@ -3637,6 +3627,7 @@ class StreamingResolverTest {
               ) {
                 playbackSession {
                   playbackChoice formatChange
+                  formatChangeCause { internetUploadMegabitsPerSecond }
                   currentFormatAttempt {
                     ... on ReadyPlaybackFormatAttempt {
                       streamSession { ... on HlsStreamSession { videoRange } }
@@ -3657,6 +3648,55 @@ class StreamingResolverTest {
         .isEqualTo("SDR");
     assertThat(created.read(CREATED_PLAYBACK + ".formatChange", String.class))
         .isEqualTo("HDR_NOT_KEPT");
+    assertThat(created.read(CREATED_PLAYBACK + ".formatChangeCause", Object.class)).isNull();
+  }
+
+  @Test
+  @DisplayName(
+      "Should give the upload speed as the cause of HDR_NOT_KEPT when the viewer reads a playback"
+          + " session whose HDR copy exceeded the upload budget")
+  void
+      shouldGiveTheUploadSpeedAsTheCauseWhenTheViewerReadsAPlaybackWhoseHdrCopyExceededTheBudget() {
+    var encodeInPlaceOfACopy =
+        fullTranscodeDecision("h264").toBuilder()
+            .reasons(List.of(DecisionReason.BITRATE_ABOVE_UPLOAD_BUDGET))
+            .build();
+    STUB_SERVICE.setNextResult(
+        pqSourceSessionBuilder(encodeInPlaceOfACopy)
+            .uploadBudgetCause(Optional.of(new UploadBudgetCause(40)))
+            .build());
+    var playbackSessionId =
+        startPlaybackReadingChoices(VideoQuality.AUTO).read(CREATED_PLAYBACK + ".id", String.class);
+
+    var read =
+        dgsQueryExecutor.executeAndGetDocumentContext(
+            """
+            {
+              playbackSession(id: "%s") {
+                formatChange formatChangeCause { internetUploadMegabitsPerSecond }
+              }
+            }
+            """
+                .formatted(playbackSessionId));
+
+    assertThat(read.read("data.playbackSession.formatChange", String.class))
+        .isEqualTo("HDR_NOT_KEPT");
+    assertThat(
+            read.read(
+                "data.playbackSession.formatChangeCause.internetUploadMegabitsPerSecond",
+                Integer.class))
+        .isEqualTo(40);
+  }
+
+  private StreamSession.StreamSessionBuilder pqSourceSessionBuilder(TranscodeDecision decision) {
+    var session = buildSessionDeciding(UUID.randomUUID(), decision);
+    var pqFacts =
+        VideoPlaybackFactsFixture.sdrH264FactsBuilder()
+            .dynamicRange(VideoPlaybackFactsFixture.rangeWithoutEnhancement(CompatibleBase.PQ))
+            .build();
+    var pqSource =
+        session.getMediaProbe().toBuilder().videoPlaybackFacts(Optional.of(pqFacts)).build();
+    return sessionBuilderLike(session).mediaProbe(pqSource);
   }
 
   @Test
@@ -6154,6 +6194,7 @@ class StreamingResolverTest {
               .sourcePath(nextResult.getSourcePath())
               .mediaProbe(nextResult.getMediaProbe())
               .fixedMediaEnd(nextResult.getFixedMediaEnd())
+              .uploadBudgetCause(nextResult.getUploadBudgetCause())
               .transcodeDecision(nextResult.getTranscodeDecision())
               .delivery(nextResult.getDelivery())
               .sourceContainer(nextResult.getSourceContainer().orElse(null))
@@ -6208,6 +6249,11 @@ class StreamingResolverTest {
     public boolean evictSessionIfLastAccessedBefore(
         StreamSessionRegistration registration, Instant cutoff, PlaybackSessionClose close) {
       throw new UnsupportedOperationException();
+    }
+
+    @Override
+    public boolean hasConnectedWorker() {
+      return true;
     }
 
     @Override
@@ -6303,6 +6349,16 @@ class StreamingResolverTest {
     @Override
     public String topKeptVariant(StreamSession session) {
       return firstListedVariant(session);
+    }
+
+    @Override
+    public Optional<UploadBudgetCause> exceededBy(StreamSession session) {
+      return Optional.empty();
+    }
+
+    @Override
+    public boolean countsLess(StreamSession encode, StreamSession copy) {
+      return false;
     }
 
     @Override

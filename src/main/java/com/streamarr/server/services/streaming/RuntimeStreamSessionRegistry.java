@@ -24,6 +24,13 @@ public interface RuntimeStreamSessionRegistry {
   boolean register(StreamSession session);
 
   /**
+   * Puts a stream session in the place of the registered one of the same start, unless that start
+   * has ended, in one step with every removal. Only for a start that has not answered yet, because
+   * a change to the former object is lost.
+   */
+  void replace(StreamSession session);
+
+  /**
    * Looks a stream session up and, when it admits the request, moves its last access forward. Both
    * are one step with every removal, so a request that finds the stream session counts for it.
    */

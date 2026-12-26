@@ -4,9 +4,11 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatNullPointerException;
 
 import com.streamarr.server.domain.streaming.EncodeFormat;
+import com.streamarr.server.domain.streaming.UploadBudgetCause;
 import com.streamarr.server.domain.streaming.VideoQuality;
 import com.streamarr.server.domain.streaming.VideoRange;
 import com.streamarr.server.services.streaming.CreateStreamSessionRejection;
+import java.util.Optional;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Named;
@@ -56,7 +58,9 @@ class FormatRecoveryPolicyTest {
       PlaybackSessionFailure reason, PlaybackSessionFailure expected) {
     var failed =
         new FailedFormatAttempt(
-            reason, new FailedFormatAttempt.Encode("hevc", EncodeFormat.hdr(VideoRange.PQ)));
+            reason,
+            new FailedFormatAttempt.Encode(
+                "hevc", EncodeFormat.hdr(VideoRange.PQ), Optional.empty()));
 
     var next = policy.after(PlayingChoice.requested(VideoQuality.AUTO), failed, 4);
 
@@ -96,6 +100,28 @@ class FormatRecoveryPolicyTest {
                 new PlaybackSessionFailure.FixedFormatFailed(PlaybackFormatFailure.DECODE_ERROR)),
             spentBudget),
         Arguments.of(Named.of("a spent budget", spentBudget), spentBudget));
+  }
+
+  @Test
+  @DisplayName(
+      "Should clear the upload budget as the cause when a failed copy's format change replaces"
+          + " HDR_NOT_KEPT")
+  void shouldClearTheUploadBudgetAsTheCauseWhenAFailedCopysFormatChangeReplacesHdrNotKept() {
+    var hdrNotKept =
+        new PlayingChoice(
+            VideoQuality.HIGH_720P,
+            Optional.of(PlaybackFormatChange.HDR_NOT_KEPT),
+            Optional.of(new UploadBudgetCause(40)));
+    var failed = new FailedFormatAttempt(DECODE_ERROR, new FailedFormatAttempt.Copy());
+
+    var next = policy.after(hdrNotKept, failed, 1);
+
+    var copyFailed =
+        new PlayingChoice(
+            VideoQuality.HIGH_720P,
+            Optional.of(PlaybackFormatChange.COPY_FAILED),
+            Optional.empty());
+    assertThat(next).isEqualTo(NextFormatAttempt.Another.encoding(copyFailed));
   }
 
   // ADR 0100: only a PQ or HLG encode that software could not continue encodes again in a fixed
@@ -144,7 +170,8 @@ class FormatRecoveryPolicyTest {
                 "a PQ encode that the player rejected",
                 new FailedFormatAttempt(
                     DECODE_ERROR,
-                    new FailedFormatAttempt.Encode("av1", EncodeFormat.hdr(VideoRange.PQ)))),
+                    new FailedFormatAttempt.Encode(
+                        "av1", EncodeFormat.hdr(VideoRange.PQ), Optional.empty()))),
             new NextFormatAttempt.Fail(DECODE_ERROR)));
   }
 
@@ -173,6 +200,6 @@ class FormatRecoveryPolicyTest {
   private static FailedFormatAttempt.EncodeWithoutSoftwareContinuation withoutSoftwareContinuation(
       EncodeFormat format) {
     return new FailedFormatAttempt.EncodeWithoutSoftwareContinuation(
-        new FailedFormatAttempt.Encode("av1", format));
+        new FailedFormatAttempt.Encode("av1", format, Optional.empty()));
   }
 }

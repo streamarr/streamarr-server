@@ -29,6 +29,7 @@ import com.streamarr.server.services.streaming.events.PlaybackSessionChangedEven
 import com.streamarr.server.services.streaming.events.ProducedRangeMayHaveMovedEvent;
 import com.streamarr.server.services.streaming.events.RequestedVariantChangedEvent;
 import com.streamarr.server.services.streaming.events.RequestedVariantHardwareEncoderFailedEvent;
+import com.streamarr.server.services.streaming.events.RequestedVariantWithoutAWorkerEvent;
 import com.streamarr.server.services.streaming.events.ShortCopyEndedNormallyEvent;
 import com.streamarr.server.services.streaming.events.TerminalTranscodeFailureEvent;
 import com.streamarr.server.services.streaming.events.VariantRecoveryExhaustedEvent;
@@ -748,8 +749,8 @@ public class PlaybackSessionService implements AutoCloseable {
   }
 
   /**
-   * Fails the playback session without another format attempt, which would fail the same way. The
-   * copy alone follows a lower variant's failure (ADR 0086). A format attempt on the plain grid
+   * Fails the playback session, as another format attempt would fail the same way. A copy can
+   * follow a lower variant (ADR 0086) or an encode that replaced it (ADR 0104), and the plain grid
    * follows a segment over the cap on the segment list (ADR 0037).
    */
   @EventListener
@@ -821,18 +822,37 @@ public class PlaybackSessionService implements AutoCloseable {
   }
 
   /**
-   * Plays the copy alone after a lower variant beside it failed on every worker that can run it
-   * (ADR 0086). The exhausted recovery of any other variant changes nothing.
+   * Plays the copy alone, or another encode when the upload budget holds no copy, after a lower
+   * variant failed on every worker that can run it (ADR 0086). The exhausted recovery of any other
+   * variant changes nothing.
    */
   @EventListener
   public void onVariantRecoveryExhausted(@NonNull VariantRecoveryExhaustedEvent event) {
     var registration = event.registration();
     var label = event.variantLabel();
-    if (streamingService
+    streamingService
         .findSession(registration)
         .flatMap(session -> session.facts().lowerVariantEncodeOf(label))
-        .isPresent()) {
-      handleJobFailure(label, new StreamSessionFailure.LowerVariantFailed(registration));
+        .map(encode -> new StreamSessionFailure.LowerVariantFailed(registration, encode))
+        .ifPresent(failure -> handleJobFailure(label, failure));
+  }
+
+  /**
+   * Plays the copy when no worker runs the encode that replaced it to meet the upload budget (ADR
+   * 0104). Without a connected worker the copy could not start either, so a later request tries
+   * again. The missing worker of any other variant changes nothing.
+   */
+  @EventListener
+  public void onRequestedVariantWithoutAWorker(@NonNull RequestedVariantWithoutAWorkerEvent event) {
+    var registration = event.registration();
+    var replacedACopy =
+        streamingService
+            .findSession(registration)
+            .flatMap(StreamSession::getUploadBudgetCause)
+            .isPresent();
+    if (replacedACopy && streamingService.hasConnectedWorker()) {
+      handleJobFailure(
+          event.variantLabel(), new StreamSessionFailure.NoWorkerRunsTheEncode(registration));
     }
   }
 

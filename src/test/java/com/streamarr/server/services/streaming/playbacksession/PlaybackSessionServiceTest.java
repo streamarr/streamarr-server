@@ -6818,6 +6818,11 @@ class PlaybackSessionServiceTest {
     }
 
     @Override
+    public boolean hasConnectedWorker() {
+      return true;
+    }
+
+    @Override
     public Collection<StreamSession> getAllSessions() {
       return List.copyOf(sessions.values());
     }

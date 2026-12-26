@@ -1,12 +1,17 @@
 package com.streamarr.server.services.streaming.playlist;
 
 import com.streamarr.server.domain.streaming.StreamSession;
+import com.streamarr.server.domain.streaming.UploadBudgetCause;
 import com.streamarr.server.domain.streaming.UploadBudgetUse;
+import java.util.Optional;
 import java.util.OptionalLong;
 import java.util.Set;
 import java.util.UUID;
 
-/** The server's upload budget: what counts against it, and what it leaves out of a playlist. */
+/**
+ * The server's upload budget: what counts against it, what it leaves out of a playlist, and whether
+ * a stream session fits it (ADR 0104).
+ */
 public interface UploadBudget {
 
   /**
@@ -22,6 +27,18 @@ public interface UploadBudget {
    * (ADR 0089).
    */
   String topKeptVariant(StreamSession session);
+
+  /**
+   * The budget that the stream session exceeds now: it counts, and its first-listed variant
+   * averages more than the streams' share leaves beside the other playback sessions (ADR 0104).
+   */
+  Optional<UploadBudgetCause> exceededBy(StreamSession session);
+
+  /**
+   * Whether the top variant that the budget keeps of the {@code encode} averages less than the
+   * {@code copy}. Otherwise the encode would only take more of the upload than the copy.
+   */
+  boolean countsLess(StreamSession encode, StreamSession copy);
 
   /** Whether the stream session counts against the budget now, and why it does not. */
   UploadBudgetUse useOf(StreamSession session);

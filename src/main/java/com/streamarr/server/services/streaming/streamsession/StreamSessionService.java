@@ -8,6 +8,7 @@ import com.streamarr.server.domain.streaming.StreamInfo;
 import com.streamarr.server.domain.streaming.StreamSession;
 import com.streamarr.server.domain.streaming.StreamSessionRegistration;
 import com.streamarr.server.domain.streaming.TranscodeDecision;
+import com.streamarr.server.domain.streaming.UploadBudgetCause;
 import com.streamarr.server.exceptions.AuthenticationRequiredException;
 import com.streamarr.server.exceptions.AuthorizationUnavailableException;
 import com.streamarr.server.exceptions.NoFreeJobSlotException;
@@ -27,6 +28,7 @@ import com.streamarr.server.services.streaming.RuntimeStreamSessionRegistry;
 import com.streamarr.server.services.streaming.SegmentStore;
 import com.streamarr.server.services.streaming.SessionDeliveryCleanup;
 import com.streamarr.server.services.streaming.StreamSessionAccess;
+import com.streamarr.server.services.streaming.StreamUrlLimit;
 import com.streamarr.server.services.streaming.StreamingService;
 import com.streamarr.server.services.streaming.UnservedSegments;
 import com.streamarr.server.services.streaming.decision.QualityLadderService;
@@ -44,7 +46,9 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.function.Consumer;
+import java.util.function.Function;
 import java.util.function.Supplier;
+import java.util.function.UnaryOperator;
 import lombok.Builder;
 import lombok.NonNull;
 import lombok.extern.slf4j.Slf4j;
@@ -62,6 +66,7 @@ public class StreamSessionService implements StreamingService {
   private final SessionDeliveryCleanup deliveryCoordinator;
   private final UnservedSegments unservedSegments;
   private final UploadBudget uploadBudget;
+  private final StreamUrlLimit streamUrlLimit;
   private final SessionMedia.Chooser sessionMedia;
   private final StartDecider startDecider;
 
@@ -83,6 +88,7 @@ public class StreamSessionService implements StreamingService {
       @NonNull ServerSettingsService serverSettings,
       @NonNull UnservedSegments unservedSegments,
       @NonNull UploadBudget uploadBudget,
+      @NonNull StreamUrlLimit streamUrlLimit,
       @NonNull SessionMedia.Chooser sessionMedia) {
     this.mediaFileRepository = mediaFileRepository;
     this.segmentStore = segmentStore;
@@ -94,6 +100,7 @@ public class StreamSessionService implements StreamingService {
     this.deliveryCoordinator = deliveryCoordinator;
     this.unservedSegments = unservedSegments;
     this.uploadBudget = uploadBudget;
+    this.streamUrlLimit = streamUrlLimit;
     this.sessionMedia = sessionMedia;
     this.startDecider =
         StartDecider.builder()
@@ -153,7 +160,10 @@ public class StreamSessionService implements StreamingService {
       Supplier<StreamSession.StreamSessionBuilder> newSession) {
     return switch (decision) {
       case StartDecision.DirectPlay plan -> startDirectPlay(newSession.get(), plan);
-      case StartDecision.Hls plan -> startHls(newSession.get(), plan);
+      case StartDecision.Hls plan ->
+          startHls(
+              hlsSessionOf(newSession.get(), plan), this::startTheTopVariantThatTheBudgetKeeps);
+      case StartDecision.LoneAutoCopy lone -> startLoneAutoCopy(lone, newSession);
       case StartDecision.Refused(var rejection) -> Outcome.rejected(rejection);
       case StartDecision.NeedsRoom(var busy, var askAgain) ->
           carryOut(
@@ -169,32 +179,48 @@ public class StreamSessionService implements StreamingService {
         : StartDecision.StopResult.NOTHING_STOPPED;
   }
 
+  private Outcome<StreamSession, CreateStreamSessionRejection> startLoneAutoCopy(
+      StartDecision.LoneAutoCopy lone, Supplier<StreamSession.StreamSessionBuilder> newSession) {
+    Function<UploadBudgetCause, Optional<StreamSession>> encodeInItsPlace =
+        exceeded ->
+            lone.encodeInItsPlace()
+                .get()
+                .map(encode ->
+                    hlsSessionOf(
+                        newSession.get().uploadBudgetCause(Optional.of(exceeded)), encode));
+    return startHls(
+        hlsSessionOf(newSession.get(), lone.copy()),
+        copy -> startWithinTheBudget(copy, encodeInItsPlace));
+  }
+
+  private static StreamSession hlsSessionOf(
+      StreamSession.StreamSessionBuilder builder, StartDecision.Hls plan) {
+    return builder
+        .mediaProbe(plan.source())
+        .fixedMediaEnd(plan.fixedMediaEnd())
+        .transcodeDecision(plan.transcodeDecision())
+        .variants(plan.variants())
+        .variantEncoders(plan.variantEncoders())
+        .build();
+  }
+
+  // The first start runs once the stream session is registered. It answers the stream session that
+  // plays.
   private Outcome<StreamSession, CreateStreamSessionRejection> startHls(
-      @NonNull StreamSession.StreamSessionBuilder builder, @NonNull StartDecision.Hls plan) {
-    var decision = plan.transcodeDecision();
-    var variants = plan.variants();
-    var session =
-        builder
-            .mediaProbe(plan.source())
-            .fixedMediaEnd(plan.fixedMediaEnd())
-            .transcodeDecision(decision)
-            .variants(variants)
-            .variantEncoders(plan.variantEncoders())
-            .build();
-    var registration = session.getRegistration();
-    var sessionId = registration.streamSessionId();
-    var mediaFileId = session.getMediaFileId();
-    if (session.getNormalEnd().isPresent()) {
-      producerLifecycle.register(session);
-      return Outcome.accepted(session);
+      StreamSession planned, UnaryOperator<StreamSession> firstStart) {
+    if (planned.getNormalEnd().isPresent()) {
+      producerLifecycle.register(planned);
+      return Outcome.accepted(planned);
     }
 
-    startAtTheStartSegment(session);
+    startAtTheStartSegment(planned);
     // A refused stream session ID must leave its earlier stream session's state and producers
     // alone.
-    producerLifecycle.register(session);
+    producerLifecycle.register(planned);
+    var registration = planned.getRegistration();
+    StreamSession started;
     try {
-      session = startTheTopVariantThatTheBudgetKeeps(session);
+      started = firstStart.apply(planned);
     } catch (NoFreeJobSlotException _) {
       // Another start took the room after this decision, so nothing was dispatched.
       discardRefusedStartup(registration);
@@ -203,14 +229,14 @@ public class StreamSessionService implements StreamingService {
       rollbackFailedStartup(registration, startupFailure);
       throw startupFailure;
     }
+
     log.info(
         "Created streaming session {} for media file {} (mode: {}, variants: {})",
-        sessionId,
-        mediaFileId,
-        decision.transcodeMode(),
-        variants.size());
-
-    return Outcome.accepted(session);
+        started.getStreamSessionId(),
+        started.getMediaFileId(),
+        started.getTranscodeDecision().transcodeMode(),
+        started.getVariants().size());
+    return Outcome.accepted(started);
   }
 
   // When the upload budget leaves out the first-listed variant, the top variant that it keeps holds
@@ -236,12 +262,36 @@ public class StreamSessionService implements StreamingService {
     }
   }
 
+  // Two copies that start at once each count the other. The copy plays over the budget when no
+  // encode can start or counts less (ADR 0104). An encode's stream URL names each variant, so it
+  // is longer than the copy's.
+  private StreamSession startWithinTheBudget(
+      StreamSession copy, Function<UploadBudgetCause, Optional<StreamSession>> encodeInItsPlace) {
+    return uploadBudget
+        .exceededBy(copy)
+        .flatMap(encodeInItsPlace)
+        .filter(encode -> uploadBudget.countsLess(encode, copy))
+        .filter(streamUrlLimit::admits)
+        .filter(this::tryStartInPlaceOfItsCopy)
+        .orElseGet(() -> startTheTopVariantThatTheBudgetKeeps(copy));
+  }
+
+  private boolean tryStartInPlaceOfItsCopy(StreamSession encode) {
+    startAtTheStartSegment(encode);
+    return producerLifecycle.tryStartInPlaceOfItsCopy(encode, uploadBudget.topKeptVariant(encode));
+  }
+
   @Override
   public Optional<Duration> copiedAudioEnd(
       CreateStreamSessionCommand command,
       MediaProbe source,
       Optional<StreamInfo> selectedSubtitle) {
     return startDecider.copiedAudioEnd(command, source, selectedSubtitle);
+  }
+
+  @Override
+  public boolean hasConnectedWorker() {
+    return startDecider.hasConnectedWorker();
   }
 
   @Override
@@ -320,6 +370,7 @@ public class StreamSessionService implements StreamingService {
         .options(command.options())
         .startPosition(command.startPosition().orElse(null))
         .networkRoute(command.networkRoute())
+        .uploadBudgetCause(command.uploadBudgetCause())
         .createdAt(Instant.now());
   }
 

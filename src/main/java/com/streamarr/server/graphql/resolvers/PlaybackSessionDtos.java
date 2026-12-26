@@ -95,6 +95,13 @@ public class PlaybackSessionDtos {
         .requestedChoice(details.requestedChoice().name())
         .playbackChoice(details.playbackChoice().name())
         .formatChange(details.formatChange().map(Enum::name).orElse(null))
+        .formatChangeCause(
+            details
+                .formatChangeCause()
+                .map(budget ->
+                    new PlaybackSessionDto.UploadBudgetCause(
+                        budget.internetUploadMegabitsPerSecond()))
+                .orElse(null))
         .offeredChoices(details.offeredChoices().stream().map(Enum::name).toList())
         .imageSubtitleTracks(
             details.imageSubtitleTracks().stream()
