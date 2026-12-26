@@ -12,28 +12,40 @@ import java.util.UUID;
 public final class UploadBudgetFixture {
 
   /** The default: no upload budget bounds a playlist, and no stream session counts. */
-  public static final UploadBudget OFF =
-      new UploadBudget() {
-        @Override
-        public Set<String> withholdFromPlaylist(StreamSession session) {
-          return Set.of();
-        }
-
-        @Override
-        public String topKeptVariant(StreamSession session) {
-          return firstListedVariant(session);
-        }
-
-        @Override
-        public UploadBudgetUse useOf(StreamSession session) {
-          return UploadBudgetUse.BUDGET_OFF;
-        }
-
-        @Override
-        public OptionalLong countedBitrate(UUID playbackSessionId) {
-          return OptionalLong.empty();
-        }
-      };
+  public static final UploadBudget OFF = new Off();
 
   private UploadBudgetFixture() {}
+
+  /** A budget that leaves every variant above this one out when a stream session is created. */
+  public static UploadBudget keepingAtMost(String variantLabel) {
+    return new Off() {
+      @Override
+      public String topKeptVariant(StreamSession session) {
+        return variantLabel;
+      }
+    };
+  }
+
+  private static class Off implements UploadBudget {
+
+    @Override
+    public Set<String> withholdFromPlaylist(StreamSession session) {
+      return Set.of();
+    }
+
+    @Override
+    public String topKeptVariant(StreamSession session) {
+      return firstListedVariant(session);
+    }
+
+    @Override
+    public UploadBudgetUse useOf(StreamSession session) {
+      return UploadBudgetUse.BUDGET_OFF;
+    }
+
+    @Override
+    public OptionalLong countedBitrate(UUID playbackSessionId) {
+      return OptionalLong.empty();
+    }
+  }
 }

@@ -163,12 +163,14 @@ final class SessionVariants {
   }
 
   // Only the upload budget starts a new stream session at a variant other than the first-listed
-  // one. That variant holds the playlist's place, so a request of another variant can take it.
+  // one. That variant holds the playlist's place, so a request of another variant can take it, and
+  // it holds it before its start, so that a refused start can ask full workers for room (ADR 0089).
   void startFirst(VariantMedia media) {
-    lifecycle(media).startFirst(media);
     if (!media.label().equals(VariantMedia.firstListed(media.session()))) {
       switches.holdPlaylistPlace(media.label());
     }
+
+    lifecycle(media).startFirst(media);
   }
 
   /**
