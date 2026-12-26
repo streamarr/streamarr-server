@@ -299,6 +299,7 @@ The server reads the Profile's ceiling and the title's rating before each delive
 
 * When a new rating hides a title that the Profile saw, `libraryItemUpdated` and `recentlyAddedMediaChanged` deliver one change with `RemovedFromList`, and the `item` of the `LibraryItemChange` is null.
 * When a new rating shows a title, the same subscriptions deliver it. The `placement` is its edge when the list that the arguments name holds it.
+* `recentlyAddedMediaChanged` does both only for a title that has something to play.
 * `libraryItemCountChanged` delivers to such a Profile only when the counts of its visible titles changed.
 The ceiling of that moment decides what is visible, so a new ceiling alone delivers no notice.
 A Profile that gets a ceiling while a socket is open, and had none before, receives the next notice in any case, because the server kept no counts for it until then.

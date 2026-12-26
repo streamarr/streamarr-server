@@ -74,8 +74,9 @@ clients do not reconstruct filters from a partially selected entity.
   the value. The change carries an error. Preserve the change's entity and membership
   until shared query recovery succeeds.
 - Leaving a filtered view does not evict the entity. Only deletion receipts do.
-- `item` is null when the server has no fields to give: after a failed read, or when a later
-  commit has already deleted the movie or series. Null alone never says that the item was
+- `item` is null when the server has no fields to give: after a failed read, when a later
+  commit has already deleted the movie or series, or when a new rating hides it from the
+  selected Profile. Null alone never says that the item was
   deleted. `libraryItemRemoved` does.
 - Compare keys as **ascending ASCII strings**, even for a descending sort. Do not use
   locale-aware comparison. Keys include the ID tie-breaker and encode null placement.
