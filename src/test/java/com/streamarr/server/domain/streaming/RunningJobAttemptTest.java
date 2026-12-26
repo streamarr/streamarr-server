@@ -57,22 +57,27 @@ class RunningJobAttemptTest {
   @Test
   @DisplayName(
       "Should count exactly the media segments of each next job attempt when uploads of the one"
-          + " before end while it starts")
+          + " before end while it starts and after it")
   void shouldCountExactlyTheMediaSegmentsOfEachNextJobAttemptWhenUploadsOfTheOneBeforeEnd()
       throws Exception {
     var before = new AtomicReference<>(accept(10));
     var uploading = new CountDownLatch(1);
 
-    try (var _ = BoundedTask.start(() -> storeSegment12UntilInterrupted(before, uploading))) {
+    try (var uploads =
+        BoundedTask.start(() -> {
+          storeSegment12UntilInterrupted(before, uploading);
+          owner.mediaSegmentStored(before.get().attemptId(), 12);
+        })) {
       assertThat(uploading.await(BOUND.toSeconds(), TimeUnit.SECONDS)).isTrue();
       for (var start = 0; start < RACING_STARTS; start++) {
-        var next = accept(10);
-        owner.mediaSegmentStored(next.attemptId(), 10);
-
-        assertThat(owner.hasStored(10)).as("stored by the job attempt itself").isTrue();
-        assertThat(owner.hasStored(12)).as("stored only by the one before").isFalse();
-        before.set(next);
+        before.set(startWhichStoresOnlySegment10());
       }
+
+      startWhichStoresOnlySegment10();
+      // The interrupt follows the last start, so the last upload comes after it for sure.
+      uploads.interrupt();
+      uploads.await(BOUND);
+      assertThatOnlySegment10Counts();
     }
   }
 
@@ -140,6 +145,18 @@ class RunningJobAttemptTest {
       owner.mediaSegmentStored(uploader.get().attemptId(), 12);
       uploading.countDown();
     }
+  }
+
+  private TranscodeHandle startWhichStoresOnlySegment10() {
+    var started = accept(10);
+    owner.mediaSegmentStored(started.attemptId(), 10);
+    assertThatOnlySegment10Counts();
+    return started;
+  }
+
+  private void assertThatOnlySegment10Counts() {
+    assertThat(owner.hasStored(10)).as("stored by the job attempt itself").isTrue();
+    assertThat(owner.hasStored(12)).as("stored only by the one before").isFalse();
   }
 
   private static RunningJobAttempt ownerOfANewVariant() {
