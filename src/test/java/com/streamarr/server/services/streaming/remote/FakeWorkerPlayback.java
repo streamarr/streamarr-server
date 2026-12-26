@@ -285,7 +285,7 @@ final class FakeWorkerPlayback {
 
   void report(StreamSession session, int positionSeconds, PlaybackState state) {
     streamSessions.updatePlaybackState(session.getRegistration(), positionSeconds, state);
-    rig.viewerReports()
+    rig.jobAttemptDescriptions()
         .onStreamSessionTimelineReported(
             new StreamSessionTimelineReportedEvent(session.getRegistration()));
   }

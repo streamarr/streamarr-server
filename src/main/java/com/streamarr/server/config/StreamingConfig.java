@@ -32,6 +32,7 @@ import com.streamarr.server.services.streaming.probe.PlaybackProbeService;
 import com.streamarr.server.services.streaming.signed.SignedDecisionsService;
 import com.streamarr.server.services.streaming.signed.StreamRequestSizeLimit;
 import com.streamarr.server.services.streaming.streamsession.HardwareEncoderFailureListener;
+import com.streamarr.server.services.streaming.streamsession.JobAttemptDescriptionListener;
 import com.streamarr.server.services.streaming.streamsession.JobAttemptPauser;
 import com.streamarr.server.services.streaming.streamsession.JobAttemptProgressListener;
 import com.streamarr.server.services.streaming.streamsession.LearnedStreamEndListener;
@@ -39,7 +40,6 @@ import com.streamarr.server.services.streaming.streamsession.MediaSegmentPublica
 import com.streamarr.server.services.streaming.streamsession.ProducerLifecycleService;
 import com.streamarr.server.services.streaming.streamsession.ShortCopyListener;
 import com.streamarr.server.services.streaming.streamsession.StreamSessionService;
-import com.streamarr.server.services.streaming.streamsession.ViewerReportListener;
 import com.streamarr.server.services.streaming.subtitle.SessionMediaChooser;
 import io.micrometer.core.instrument.MeterRegistry;
 import java.nio.file.Path;
@@ -152,9 +152,9 @@ public class StreamingConfig {
   }
 
   @Bean
-  public ViewerReportListener viewerReportListener(
+  public JobAttemptDescriptionListener jobAttemptDescriptionListener(
       ProducerLifecycleService producerLifecycleService) {
-    return new ViewerReportListener(producerLifecycleService);
+    return new JobAttemptDescriptionListener(producerLifecycleService);
   }
 
   @Bean

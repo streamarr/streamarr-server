@@ -16,11 +16,11 @@ import com.streamarr.server.services.streaming.delivery.AnsweredWithoutSegmentMe
 import com.streamarr.server.services.streaming.delivery.HeldSegmentRequests;
 import com.streamarr.server.services.streaming.delivery.PassedOverAudioSegments;
 import com.streamarr.server.services.streaming.delivery.SegmentDeliveryCoordinator;
+import com.streamarr.server.services.streaming.streamsession.JobAttemptDescriptionListener;
 import com.streamarr.server.services.streaming.streamsession.JobAttemptPauser;
 import com.streamarr.server.services.streaming.streamsession.JobAttemptProgressListener;
 import com.streamarr.server.services.streaming.streamsession.MediaSegmentPublicationListener;
 import com.streamarr.server.services.streaming.streamsession.ProducerLifecycleService;
-import com.streamarr.server.services.streaming.streamsession.ViewerReportListener;
 import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.time.Clock;
@@ -98,7 +98,7 @@ public final class StreamingRigFixture {
         .jobAttemptProgress(new JobAttemptProgressListener(lifecycle))
         .passedOverAudioSegments(passedOverAudioSegments)
         .jobAttemptPauser(jobAttemptPauser)
-        .viewerReports(new ViewerReportListener(lifecycle, Runnable::run))
+        .jobAttemptDescriptions(new JobAttemptDescriptionListener(lifecycle, Runnable::run))
         .build();
   }
 
@@ -126,5 +126,5 @@ public final class StreamingRigFixture {
       JobAttemptProgressListener jobAttemptProgress,
       PassedOverAudioSegments passedOverAudioSegments,
       JobAttemptPauser jobAttemptPauser,
-      ViewerReportListener viewerReports) {}
+      JobAttemptDescriptionListener jobAttemptDescriptions) {}
 }

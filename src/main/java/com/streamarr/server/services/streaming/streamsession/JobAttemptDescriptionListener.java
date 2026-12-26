@@ -13,20 +13,20 @@ import org.springframework.context.event.EventListener;
  * Describes a stream session's job attempts again after its player reported a position. The report
  * holds a database transaction open, so another thread writes to the worker.
  */
-public class ViewerReportListener implements AutoCloseable {
+public class JobAttemptDescriptionListener implements AutoCloseable {
 
   private final ProducerLifecycleService producerLifecycle;
   private final Executor executor;
   private final Optional<ExecutorService> owned;
 
-  public ViewerReportListener(@NonNull ProducerLifecycleService producerLifecycle) {
+  public JobAttemptDescriptionListener(@NonNull ProducerLifecycleService producerLifecycle) {
     this.producerLifecycle = producerLifecycle;
     var threads = Executors.newVirtualThreadPerTaskExecutor();
     executor = threads;
     owned = Optional.of(threads);
   }
 
-  public ViewerReportListener(
+  public JobAttemptDescriptionListener(
       @NonNull ProducerLifecycleService producerLifecycle, @NonNull Executor executor) {
     this.producerLifecycle = producerLifecycle;
     this.executor = executor;
