@@ -146,16 +146,12 @@ class JobAttemptDescriptionTest {
     var left = startedJobs(worker).getLast();
     var other = playback.connectDescribedWorker(1);
     var starts = new StartedJobAttempts(other);
-    try (var _ = playback.requesting(session, "1080p/segment1.m4s");
-        var upload = playback.startStoring(starts.next(), "segment1.m4s")) {
-      var saidThatItEnded =
-          latchFor(
-              worker, () -> requestedVariantRuns(worker, left).equals(List.of(false, true, false)));
-
+    // A waiting request would send the description itself, or stop the left variant to make room.
+    playback.requesting(session, "1080p/segment1.m4s").close();
+    try (var upload = playback.startStoring(starts.next(), "segment1.m4s")) {
       end.accept(other, startedJobs(other).getLast());
 
-      // The request that the end wakes can be the one that sends the description.
-      assertOpens(saidThatItEnded);
+      assertThat(requestedVariantRuns(worker, left)).containsExactly(false, true, false);
       assertThat(upload.isDone()).as("the store has answered").isFalse();
       playback.finishStoring();
     }
