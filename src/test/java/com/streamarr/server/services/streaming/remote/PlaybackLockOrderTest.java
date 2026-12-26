@@ -57,7 +57,6 @@ class PlaybackLockOrderTest {
 
   private final CallbackClock lifecycleClock = new CallbackClock();
   private final CallbackClock playbackClock = new CallbackClock();
-  private final CallbackClock pauseClock = new CallbackClock();
   private final FailingMutexes mutexes = new FailingMutexes();
   private final MeterRegistry meters = new SimpleMeterRegistry();
   private final FakeSegmentStore store = new FakeSegmentStore();
@@ -82,7 +81,6 @@ class PlaybackLockOrderTest {
           .sessionMutex(mutexes)
           .meterRegistry(meters)
           .clock(lifecycleClock)
-          .jobAttemptPauserClock(pauseClock)
           .build()
           .lifecycle();
   private final Viewer viewer;
@@ -147,19 +145,11 @@ class PlaybackLockOrderTest {
         server.playback.access(viewer.playback());
       }
     },
-    PAUSES {
+    STREAM_SESSION_AND_WORKER_SESSIONS {
       @Override
       void whileHeld(PlaybackLockOrderTest server, Viewer viewer, Runnable action) {
-        server.pauseClock.beforeNextRead(action);
-        server.lifecycle.segmentRequestWaits(viewer.request());
-      }
-    },
-    STREAM_SESSION_AND_PAUSES {
-      @Override
-      void whileHeld(PlaybackLockOrderTest server, Viewer viewer, Runnable action) {
-        server.pauseClock.beforeNextRead(action);
-        server.lifecycle.prepareRequestedVariant(
-            viewer.registration(), "480p", "480p/segment1.m4s");
+        STREAM_SESSION.whileHeld(
+            server, viewer, () -> WORKER_SESSIONS.whileHeld(server, viewer, action));
       }
     },
     WORKER_SESSIONS {
@@ -190,7 +180,7 @@ class PlaybackLockOrderTest {
       }
 
       @Override
-      boolean tookEffect(State after, long pauseLockTaken) {
+      boolean tookEffect(State after) {
         return !after.streamSessionRegistered();
       }
     },
@@ -201,19 +191,8 @@ class PlaybackLockOrderTest {
       }
 
       @Override
-      boolean tookEffect(State after, long pauseLockTaken) {
+      boolean tookEffect(State after) {
         return !after.playbackSessionOpen();
-      }
-    },
-    PAUSES {
-      @Override
-      void take(PlaybackLockOrderTest server, Viewer viewer) {
-        server.lifecycle.segmentRequestEnded(viewer.request());
-      }
-
-      @Override
-      boolean tookEffect(State after, long pauseLockTaken) {
-        return pauseLockTaken == 1;
       }
     },
     WORKER_SESSIONS {
@@ -223,21 +202,21 @@ class PlaybackLockOrderTest {
       }
 
       @Override
-      boolean tookEffect(State after, long pauseLockTaken) {
+      boolean tookEffect(State after) {
         return !after.jobAttemptRunning();
       }
     };
 
     abstract void take(PlaybackLockOrderTest server, Viewer viewer);
 
-    abstract boolean tookEffect(State after, long pauseLockTaken);
+    abstract boolean tookEffect(State after);
 
     Held asHeld() {
       return Held.valueOf(name());
     }
   }
 
-  /** What a test can see of a viewer without the pause lock, which has a count of its own. */
+  /** What a test can see of a viewer. */
   private record State(
       boolean streamSessionRegistered, boolean playbackSessionOpen, boolean jobAttemptRunning) {
 
@@ -258,7 +237,6 @@ class PlaybackLockOrderTest {
     private final Wanted wanted;
     private final Viewer watching;
     private Throwable failure;
-    private long pauseLockTaken;
     private long workerSessionsLockTaken;
 
     private Attempt(Wanted wanted, String circumstances, Viewer watching) {
@@ -269,22 +247,18 @@ class PlaybackLockOrderTest {
 
     @Override
     public void run() {
-      var pausesBefore = waitsFor("pause_lock_wait");
-      var workerSessionsBefore = waitsFor("worker_sessions_lock_wait");
+      var workerSessionsBefore = workerSessionsLockWaits();
       failure = catchThrowable(() -> wanted.take(PlaybackLockOrderTest.this, watching));
-      pauseLockTaken = waitsFor("pause_lock_wait") - pausesBefore;
-      workerSessionsLockTaken = waitsFor("worker_sessions_lock_wait") - workerSessionsBefore;
+      workerSessionsLockTaken = workerSessionsLockWaits() - workerSessionsBefore;
     }
 
-    private long waitsFor(String lock) {
-      return meters.get("streamarr.streaming." + lock).timer().count();
+    private long workerSessionsLockWaits() {
+      return meters.get("streamarr.streaming.worker_sessions_lock_wait").timer().count();
     }
 
     private void assertTaken() {
       assertThat(failure).as("failure to take %s", name).isNull();
-      assertThat(wanted.tookEffect(stateOf(watching), pauseLockTaken))
-          .as("effect of taking %s", name)
-          .isTrue();
+      assertThat(wanted.tookEffect(stateOf(watching))).as("effect of taking %s", name).isTrue();
     }
 
     private void assertRefused() {
@@ -295,7 +269,6 @@ class PlaybackLockOrderTest {
       assertThat(stateOf(watching))
           .as("viewer after the refusal of %s", name)
           .isEqualTo(State.WATCHING);
-      assertThat(pauseLockTaken).as("pause locks taken by the refused %s", name).isZero();
       assertThat(workerSessionsLockTaken)
           .as("worker sessions locks taken by the refused %s", name)
           .isZero();
@@ -381,17 +354,11 @@ class PlaybackLockOrderTest {
     "STREAM_SESSION, STREAM_SESSION",
     "PLAYBACK_SESSION, STREAM_SESSION",
     "PLAYBACK_SESSION, PLAYBACK_SESSION",
-    "PLAYBACK_SESSION, PAUSES",
     "PLAYBACK_SESSION, WORKER_SESSIONS",
-    "PAUSES, STREAM_SESSION",
-    "PAUSES, PLAYBACK_SESSION",
-    "PAUSES, WORKER_SESSIONS",
-    "STREAM_SESSION_AND_PAUSES, STREAM_SESSION",
-    "STREAM_SESSION_AND_PAUSES, PLAYBACK_SESSION",
-    "STREAM_SESSION_AND_PAUSES, WORKER_SESSIONS",
     "WORKER_SESSIONS, STREAM_SESSION",
     "WORKER_SESSIONS, PLAYBACK_SESSION",
-    "WORKER_SESSIONS, PAUSES"
+    "STREAM_SESSION_AND_WORKER_SESSIONS, STREAM_SESSION",
+    "STREAM_SESSION_AND_WORKER_SESSIONS, PLAYBACK_SESSION"
   })
   @DisplayName(
       "Should refuse another lock without waiting for it and change nothing when the held lock"
@@ -417,11 +384,7 @@ class PlaybackLockOrderTest {
   }
 
   @ParameterizedTest(name = "{1} inside {0}")
-  @CsvSource({
-    "STREAM_SESSION, PLAYBACK_SESSION",
-    "STREAM_SESSION, PAUSES",
-    "STREAM_SESSION, WORKER_SESSIONS"
-  })
+  @CsvSource({"STREAM_SESSION, PLAYBACK_SESSION", "STREAM_SESSION, WORKER_SESSIONS"})
   @DisplayName("Should take another lock when the thread holds only a session mutex")
   void shouldTakeAnotherLockWhenTheThreadHoldsOnlyASessionMutex(Held held, Wanted wanted) {
     var attempt = new Attempt(wanted, "inside " + held, other);
@@ -435,10 +398,8 @@ class PlaybackLockOrderTest {
   @CsvSource({
     "STREAM_SESSION, STREAM_SESSION",
     "PLAYBACK_SESSION, PLAYBACK_SESSION",
-    "PAUSES, PAUSES",
-    "STREAM_SESSION_AND_PAUSES, PAUSES",
-    "STREAM_SESSION_AND_PAUSES, STREAM_SESSION",
-    "WORKER_SESSIONS, WORKER_SESSIONS"
+    "WORKER_SESSIONS, WORKER_SESSIONS",
+    "STREAM_SESSION_AND_WORKER_SESSIONS, STREAM_SESSION"
   })
   @DisplayName("Should take a lock again when the thread already holds it")
   void shouldTakeALockAgainWhenTheThreadAlreadyHoldsIt(Held held, Wanted wanted) {
@@ -451,10 +412,9 @@ class PlaybackLockOrderTest {
 
   @ParameterizedTest(name = "{2} inside {1} inside {0}")
   @CsvSource({
-    "PLAYBACK_SESSION, PLAYBACK_SESSION, PAUSES",
-    "PAUSES, PAUSES, WORKER_SESSIONS",
-    "WORKER_SESSIONS, WORKER_SESSIONS, PAUSES",
-    "STREAM_SESSION_AND_PAUSES, STREAM_SESSION, WORKER_SESSIONS"
+    "PLAYBACK_SESSION, PLAYBACK_SESSION, WORKER_SESSIONS",
+    "WORKER_SESSIONS, WORKER_SESSIONS, PLAYBACK_SESSION",
+    "STREAM_SESSION_AND_WORKER_SESSIONS, STREAM_SESSION, PLAYBACK_SESSION"
   })
   @DisplayName("Should still refuse another lock when the thread took a lock again that it holds")
   void shouldStillRefuseAnotherLockWhenTheThreadTookALockAgainThatItHolds(

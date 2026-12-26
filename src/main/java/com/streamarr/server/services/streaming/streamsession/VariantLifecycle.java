@@ -107,12 +107,7 @@ abstract sealed class VariantLifecycle permits CopyVariantLifecycle, EncodeVaria
   private boolean retire(VariantMedia media, UUID attemptId) {
     // Only a recovery of this job attempt would read it.
     jobAttemptControl().takeStopToMakeRoom(media.registration(), attemptId);
-    if (!media.runningJobAttempt().removeIfCurrent(attemptId)) {
-      return false;
-    }
-
-    media.changed();
-    return true;
+    return media.runningJobAttempt().removeIfCurrent(attemptId);
   }
 
   // As after the server's own stop of a left variant, no request starts it again until the player
@@ -148,12 +143,7 @@ abstract sealed class VariantLifecycle permits CopyVariantLifecycle, EncodeVaria
     }
 
     jobAttemptControl().stopVariant(media.registration(), media.label(), attemptId);
-    if (!media.runningJobAttempt().markFailed(attemptId)) {
-      return false;
-    }
-
-    media.changed();
-    return true;
+    return media.runningJobAttempt().markFailed(attemptId);
   }
 
   private VariantDeliveryState tracking() {
@@ -289,7 +279,6 @@ abstract sealed class VariantLifecycle permits CopyVariantLifecycle, EncodeVaria
 
     dispatch.start(media, index);
     registry().touch(media.registration(), Instant.now());
-    media.changed();
     log.info("Relocated variant {} of session {} to segment {}", media.label(), media.id(), index);
     return true;
   }
@@ -448,7 +437,6 @@ abstract sealed class VariantLifecycle permits CopyVariantLifecycle, EncodeVaria
       if (startMakingRoomOn(worker, media, index).isEmpty()) {
         waitForRoom.refused(clock.instant());
         positionedBy = request.segment();
-        media.changed();
         log.info(
             "Asked full worker {} to make room for session {} variant {} at segment {}",
             worker.value(),
@@ -710,7 +698,6 @@ abstract sealed class VariantLifecycle permits CopyVariantLifecycle, EncodeVaria
       return refusal;
     }
 
-    media.changed();
     var accepted = media.handle().orElseThrow();
     delivery.trackReplacement(target, accepted, attempt.firstUnstored(), clock.instant());
     log.info(

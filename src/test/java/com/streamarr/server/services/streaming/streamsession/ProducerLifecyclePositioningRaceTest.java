@@ -1,6 +1,5 @@
 package com.streamarr.server.services.streaming.streamsession;
 
-import static com.streamarr.server.fixtures.JobAttemptPauserFixture.jobAttemptPauserBuilder;
 import static com.streamarr.server.fixtures.MediaSegmentUploadFixture.publishedByRunningJobAttempt;
 import static com.streamarr.server.fixtures.SegmentRequestFixture.earliestArrivingSegmentRequestBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultSessionBuilder;
@@ -45,13 +44,6 @@ class ProducerLifecyclePositioningRaceTest {
     segmentStore = new FakeSegmentStore();
     runtimeRegistry = new FakeRuntimeStreamSessionRegistry();
     raceGate = new PositioningRaceGate();
-    var jobAttemptPauser =
-        jobAttemptPauserBuilder()
-            .jobAttemptControl(transcodeExecutor)
-            .pauseCommands(transcodeExecutor)
-            .runtimeRegistry(runtimeRegistry)
-            .properties(StreamingProperties.builder().build())
-            .build();
     lifecycle =
         ProducerLifecycleService.builder()
             .connectedWorkers(transcodeExecutor)
@@ -66,9 +58,8 @@ class ProducerLifecyclePositioningRaceTest {
                     .build())
             .runtimeRegistry(runtimeRegistry)
             .sessionMutex(raceGate.mutexFactory())
-            .jobAttemptPauser(jobAttemptPauser)
             .build();
-    publications = new MediaSegmentPublicationListener(runtimeRegistry, jobAttemptPauser);
+    publications = new MediaSegmentPublicationListener(runtimeRegistry);
   }
 
   @Test

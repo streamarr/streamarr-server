@@ -1,7 +1,6 @@
 package com.streamarr.server.services.streaming.streamsession;
 
 import static com.tngtech.archunit.base.DescribedPredicate.describe;
-import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.methods;
 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses;
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -85,20 +84,6 @@ class RunningJobAttemptArchitectureTest {
                   access ->
                       namesEveryVariant(access.getTarget()) && !LOOKUPS.contains(Call.of(access))))
           .because("one owner for each variant holds its running job attempt");
-
-  // A method that returns nothing answers no question.
-  @ArchTest
-  static final ArchRule thePauseDecisionsAnswerNoQuestion =
-      methods()
-          .that()
-          .areDeclaredIn(JobAttemptPauser.class)
-          .and()
-          .areNotPrivate()
-          .and()
-          .doNotHaveName("builder")
-          .should()
-          .haveRawReturnType(void.class)
-          .because("the owner of a job attempt answers what the job attempt has stored");
 
   @ParameterizedTest
   @ValueSource(

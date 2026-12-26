@@ -35,7 +35,6 @@ import com.streamarr.server.domain.streaming.KeyframePositionSource;
 import com.streamarr.server.domain.streaming.KeyframePositions;
 import com.streamarr.server.domain.streaming.KeyframesUnavailableReason;
 import com.streamarr.server.domain.streaming.MediaProbe;
-import com.streamarr.server.domain.streaming.PlaybackState;
 import com.streamarr.server.domain.streaming.QualityVariant;
 import com.streamarr.server.domain.streaming.SessionAudioDelivery;
 import com.streamarr.server.domain.streaming.SourceEndedEarly;
@@ -51,6 +50,8 @@ import com.streamarr.server.domain.streaming.TranscodeMode;
 import com.streamarr.server.domain.streaming.TranscodeRequest;
 import com.streamarr.server.domain.streaming.TranscodeStatus;
 import com.streamarr.server.domain.streaming.VariantEncoder;
+import com.streamarr.server.domain.streaming.ViewerPosition;
+import com.streamarr.server.domain.streaming.ViewerStatus;
 import com.streamarr.server.exceptions.PlaybackLockOrderException;
 import com.streamarr.server.exceptions.SessionNotFoundException;
 import com.streamarr.server.exceptions.TranscodeException;
@@ -58,7 +59,6 @@ import com.streamarr.server.fakes.CapturingEventPublisher;
 import com.streamarr.server.fakes.FakeRuntimeStreamSessionRegistry;
 import com.streamarr.server.fakes.FakeSegmentStore;
 import com.streamarr.server.fakes.FakeTranscodeExecutor;
-import com.streamarr.server.fakes.FakeTranscodeExecutor.HeldBack;
 import com.streamarr.server.fakes.MutableClock;
 import com.streamarr.server.fixtures.ProbeFixture;
 import com.streamarr.server.fixtures.StoredSegments;
@@ -78,9 +78,6 @@ import com.streamarr.server.services.streaming.playlist.HlsPlaylistService;
 import com.streamarr.server.services.streaming.segment.SegmentNames;
 import com.streamarr.server.support.BoundedTask;
 import com.streamarr.server.support.HangingCleanup;
-import io.micrometer.core.instrument.Clock;
-import io.micrometer.core.instrument.simple.SimpleConfig;
-import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayDeque;
@@ -94,7 +91,6 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
-import java.util.concurrent.atomic.AtomicReference;
 import java.util.concurrent.locks.ReentrantLock;
 import java.util.function.BiConsumer;
 import java.util.function.Consumer;
@@ -137,8 +133,6 @@ class ProducerLifecycleServiceTest {
   private SegmentDeliveryCoordinator coordinator;
   private MutableClock clock;
   private final CapturingEventPublisher events = new CapturingEventPublisher();
-  private final ParkingMeterClock meterClock = new ParkingMeterClock();
-  private SimpleMeterRegistry meters;
 
   @BeforeEach
   void setUp() {
@@ -146,10 +140,8 @@ class ProducerLifecycleServiceTest {
     transcodeExecutor = new FakeTranscodeExecutor();
     segmentStore = new FakeSegmentStore();
     runtimeRegistry = new FakeRuntimeStreamSessionRegistry();
-    meters = new SimpleMeterRegistry(SimpleConfig.DEFAULT, meterClock);
     var rig =
         StreamingRigFixture.streamingRigBuilder()
-            .meterRegistry(meters)
             .transcodeExecutor(transcodeExecutor)
             .segmentStore(segmentStore)
             .properties(
@@ -158,7 +150,6 @@ class ProducerLifecycleServiceTest {
                     .sessionTimeout(Duration.ofSeconds(60))
                     .build())
             .clock(clock)
-            .jobAttemptPauserClock(clock)
             .runtimeRegistry(runtimeRegistry)
             .eventPublisher(events)
             .build();
@@ -1183,159 +1174,30 @@ class ProducerLifecycleServiceTest {
 
   @Test
   @DisplayName(
-      "Should keep a newer request's position when an older request relocates the variant, so the"
-          + " pauser credits no media the viewer passed")
-  void shouldKeepANewerRequestsPositionWhenAnOlderRequestRelocatesTheVariant() {
-    var steady = startedSession();
-    publishDefaultSegments(steady, 1, 9);
-    lifecycle.prepareRequestedVariant(
-        steady.getRegistration(), StreamSession.defaultVariant(), "segment0.m4s");
-    var relocated = startedSession();
-    var sessionId = relocated.getStreamSessionId();
-    publishDefaultSegments(relocated, 21, 31);
+      "Should keep the position of a newer request when an older request relocates the variant")
+  void shouldKeepThePositionOfANewerRequestWhenAnOlderRequestRelocatesTheVariant() {
+    var session = startedSession();
+    publishDefaultSegments(session, 21, 31);
     var older =
         lifecycle.prepareRequestedVariant(
-            reg(sessionId), StreamSession.defaultVariant(), "segment20.m4s");
+            session.getRegistration(), StreamSession.defaultVariant(), "segment20.m4s");
     lifecycle.prepareRequestedVariant(
-        reg(sessionId), StreamSession.defaultVariant(), "segment30.m4s");
+        session.getRegistration(), StreamSession.defaultVariant(), "segment30.m4s");
+
     recover(older);
-    publishDefaultSegments(relocated, 20, 31);
-    lifecycle.segmentRequestEnded(older);
-    publishDefaultSegments(relocated, 32, 32);
-    var seeking = startedSession();
 
-    recoverAt(seeking.getStreamSessionId(), StreamSession.defaultVariant(), "segment100.m4s");
-
-    assertThat(transcodeExecutor.yields().getLast().jobAttemptIds())
-        .containsExactly(steady.getHandle().orElseThrow().attemptId());
+    assertThat(viewerStatusOf(session))
+        .returns(true, ViewerStatus::seekWaits)
+        .returns(
+            Optional.of(new ViewerPosition(Duration.ofSeconds(186), true)),
+            ViewerStatus::viewerPosition);
   }
 
   @Test
   @DisplayName(
-      "Should count only the job attempts that a yield newly names when a later yield names one"
-          + " again")
-  void shouldCountOnlyTheJobAttemptsThatAYieldNewlyNamesWhenALaterYieldNamesOneAgain() {
-    var steady = startedSession();
-    publishDefaultSegments(steady, 1, 9);
-    lifecycle.prepareRequestedVariant(
-        steady.getRegistration(), StreamSession.defaultVariant(), "segment0.m4s");
-    recoverAt(
-        startedSession().getStreamSessionId(), StreamSession.defaultVariant(), "segment100.m4s");
-    var secondSteady = startedSession();
-    publishDefaultSegments(secondSteady, 1, 9);
-    lifecycle.prepareRequestedVariant(
-        secondSteady.getRegistration(), StreamSession.defaultVariant(), "segment0.m4s");
-
-    recoverAt(
-        startedSession().getStreamSessionId(), StreamSession.defaultVariant(), "segment200.m4s");
-
-    assertThat(transcodeExecutor.yields().getLast().jobAttemptIds())
-        .containsExactlyInAnyOrder(
-            steady.getHandle().orElseThrow().attemptId(),
-            secondSteady.getHandle().orElseThrow().attemptId());
-    assertThat(transcodeExecutor.yields()).hasSize(2);
-    assertThat(meters.counter("streamarr.streaming.seek_yielded_job_attempts").count())
-        .isEqualTo(2);
-  }
-
-  @Test
-  @DisplayName(
-      "Should keep the farthest of the newer requests' positions when an older request relocates"
-          + " the variant")
-  void shouldKeepTheFarthestOfTheNewerRequestsPositionsWhenAnOlderRequestRelocatesTheVariant() {
-    var steady = startedSession();
-    publishDefaultSegments(steady, 1, 9);
-    lifecycle.prepareRequestedVariant(
-        steady.getRegistration(), StreamSession.defaultVariant(), "segment0.m4s");
-    var relocated = startedSession();
-    var sessionId = relocated.getStreamSessionId();
-    publishDefaultSegments(relocated, 21, 31);
-    var older =
-        lifecycle.prepareRequestedVariant(
-            reg(sessionId), StreamSession.defaultVariant(), "segment20.m4s");
-    lifecycle.prepareRequestedVariant(
-        reg(sessionId), StreamSession.defaultVariant(), "segment31.m4s");
-    lifecycle.prepareRequestedVariant(
-        reg(sessionId), StreamSession.defaultVariant(), "segment25.m4s");
-    recover(older);
-    publishDefaultSegments(relocated, 20, 31);
-    lifecycle.segmentRequestEnded(older);
-    publishDefaultSegments(relocated, 32, 32);
-    var seeking = startedSession();
-
-    recoverAt(seeking.getStreamSessionId(), StreamSession.defaultVariant(), "segment100.m4s");
-
-    assertThat(transcodeExecutor.yields().getLast().jobAttemptIds())
-        .containsExactly(steady.getHandle().orElseThrow().attemptId());
-  }
-
-  // The player was at 300 s, segment 50, and seeks back to segment 10. The report has the system's
-  // time, so the server's clock goes on from there.
-  @Test
-  @DisplayName(
-      "Should name the job attempt of a player that seeks back when its last timeline report is from"
-          + " before that seek")
-  void shouldNameTheJobAttemptOfAPlayerThatSeeksBackWhenItsLastReportIsFromBeforeThatSeek() {
-    var steady = startedSession();
-    recoverAt(steady.getStreamSessionId(), StreamSession.defaultVariant(), "segment50.m4s");
-    steady.updatePlaybackState(300, PlaybackState.PAUSED);
-    var reportedAt = steady.getLatestTimelineReport().orElseThrow().reportedAt();
-    clock.advance(Duration.between(clock.instant(), reportedAt.plusSeconds(1)));
-    var seekBack =
-        lifecycle.prepareRequestedVariant(
-            steady.getRegistration(), StreamSession.defaultVariant(), "segment10.m4s");
-    recover(seekBack);
-    publishDefaultSegments(steady, 10, 19);
-    lifecycle.segmentRequestEnded(seekBack);
-    var seeking = startedSession();
-
-    recoverAt(seeking.getStreamSessionId(), StreamSession.defaultVariant(), "segment100.m4s");
-
-    assertThat(transcodeExecutor.yields().getLast().jobAttemptIds())
-        .containsExactly(steady.getHandle().orElseThrow().attemptId());
-  }
-
-  @Test
-  @DisplayName(
-      "Should not credit a job attempt with media when an earlier job attempt's upload stores it"
-          + " after the job attempt started")
-  void
-      shouldNotCreditAJobAttemptWithMediaWhenAnEarlierJobAttemptsUploadStoresItAfterTheJobAttemptStarted() {
-    var steady = startedSession();
-    publishDefaultSegments(steady, 1, 9);
-    lifecycle.prepareRequestedVariant(
-        steady.getRegistration(), StreamSession.defaultVariant(), "segment0.m4s");
-    var replaced = startedSession();
-    var sessionId = replaced.getStreamSessionId();
-    var earlierAttempt = replaced.getHandle().orElseThrow().attemptId();
-    publishDefaultSegments(replaced, 21, 40);
-    var seek =
-        lifecycle.prepareRequestedVariant(
-            reg(sessionId), StreamSession.defaultVariant(), "segment20.m4s");
-    recover(seek);
-    publishDefaultSegments(replaced, 20, 20);
-    lifecycle.segmentRequestEnded(seek);
-    storeDefaultSegments(replaced, 41, 41);
-    publications.onMediaSegmentPublished(published(replaced, earlierAttempt, 41));
-    var seeking = startedSession();
-
-    recoverAt(seeking.getStreamSessionId(), StreamSession.defaultVariant(), "segment100.m4s");
-
-    assertThat(replaced.getHandle().orElseThrow().attemptId()).isNotEqualTo(earlierAttempt);
-    assertThat(transcodeExecutor.yields().getLast().jobAttemptIds())
-        .containsExactly(steady.getHandle().orElseThrow().attemptId());
-  }
-
-  @Test
-  @DisplayName(
-      "Should keep a restarted stream session's seek pending when a request from before the restart"
-          + " for the same segment ends")
-  void
-      shouldKeepARestartedStreamSessionsSeekPendingWhenARequestFromBeforeTheRestartForTheSameSegmentEnds() {
-    var steady = startedSession();
-    publishDefaultSegments(steady, 1, 9);
-    lifecycle.prepareRequestedVariant(
-        steady.getRegistration(), StreamSession.defaultVariant(), "segment0.m4s");
+      "Should say that a restarted stream session's seek still waits when a request from before the"
+          + " restart for the same segment ends")
+  void shouldSayThatTheRestartsSeekStillWaitsWhenARequestFromBeforeTheRestartEnds() {
     var ended = startedSession();
     var earlier =
         lifecycle.prepareRequestedVariant(
@@ -1353,169 +1215,11 @@ class ProducerLifecycleServiceTest {
 
     lifecycle.segmentRequestEnded(earlier);
 
-    assertThat(transcodeExecutor.yields().getLast().jobAttemptIds())
-        .containsExactly(steady.getHandle().orElseThrow().attemptId());
+    assertThat(viewerStatusOf(restarted).seekWaits()).isTrue();
   }
 
-  @Test
-  @DisplayName(
-      "Should name a restarted stream session's job attempt for a seek when a late upload arrived"
-          + " between its end and its restart")
-  void
-      shouldNameARestartedStreamSessionsJobAttemptForASeekWhenALateUploadArrivedBetweenItsEndAndItsRestart() {
-    var ended = startedSession();
-    var sessionId = ended.getStreamSessionId();
-    var lateUpload = published(ended, ended.getHandle().orElseThrow().attemptId(), 5);
-    end(ended);
-    publications.onMediaSegmentPublished(lateUpload);
-    var restarted =
-        defaultSessionBuilder()
-            .registration(StreamSessionRegistration.forStartOf(sessionId))
-            .build();
-    lifecycle.register(restarted);
-    lifecycle.startFirstListedVariant(restarted);
-    publishDefaultSegments(restarted, 1, 9);
-    lifecycle.prepareRequestedVariant(
-        restarted.getRegistration(), StreamSession.defaultVariant(), "segment0.m4s");
-    var seeking = startedSession();
-
-    recoverAt(seeking.getStreamSessionId(), StreamSession.defaultVariant(), "segment100.m4s");
-
-    assertThat(transcodeExecutor.yields().getLast().jobAttemptIds())
-        .containsExactly(restarted.getHandle().orElseThrow().attemptId());
-  }
-
-  @Test
-  @DisplayName(
-      "Should hold back a restarted stream session's job attempt and name it for a seek when an"
-          + " upload from before the restart is announced after it")
-  void
-      shouldHoldBackARestartedStreamSessionsJobAttemptAndNameItForASeekWhenAnUploadFromBeforeTheRestartIsAnnouncedAfterIt() {
-    var ended = startedSession();
-    var sessionId = ended.getStreamSessionId();
-    var lateUpload = published(ended, ended.getHandle().orElseThrow().attemptId(), 5);
-    end(ended);
-    var restarted =
-        defaultSessionBuilder()
-            .registration(StreamSessionRegistration.forStartOf(sessionId))
-            .build();
-    lifecycle.register(restarted);
-    publications.onMediaSegmentPublished(lateUpload);
-    lifecycle.startFirstListedVariant(restarted);
-    lifecycle.prepareRequestedVariant(
-        restarted.getRegistration(), StreamSession.defaultVariant(), "segment0.m4s");
-    publishDefaultSegments(restarted, 0, 11);
-    var seeking = startedSession();
-
-    recoverAt(seeking.getStreamSessionId(), StreamSession.defaultVariant(), "segment100.m4s");
-
-    // Segments 1 to 11 hold 66 s, and a hold ends when the viewer is 30 s behind.
-    var attemptId = restarted.getHandle().orElseThrow().attemptId();
-    assertThat(transcodeExecutor.holdBacks())
-        .containsExactly(
-            new HeldBack(ExecutionTargetId.LOCAL, Map.of(attemptId, Duration.ofSeconds(36))));
-    assertThat(transcodeExecutor.yields().getLast().jobAttemptIds()).containsExactly(attemptId);
-  }
-
-  @Test
-  @DisplayName(
-      "Should keep a restarted stream session's job attempt held back when an upload from before"
-          + " the restart is about to take the pause lock while the restart goes on")
-  void
-      shouldKeepARestartedStreamSessionsJobAttemptHeldBackWhenAnUploadFromBeforeTheRestartIsAboutToTakeThePauseLock()
-          throws Exception {
-    var ended = startedSession();
-    var lateUpload = published(ended, ended.getHandle().orElseThrow().attemptId(), 5);
-    var restartIsHeldBack = new CountDownLatch(1);
-    meterClock.parkNextReaderUntil(restartIsHeldBack);
-
-    try (var announcement =
-        BoundedTask.start(() -> publications.onMediaSegmentPublished(lateUpload))) {
-      meterClock.awaitParkedReader();
-      var restarted = restartedAheadOfItsViewer(ended);
-      restartIsHeldBack.countDown();
-      announcement.await(BOUND);
-
-      assertThat(transcodeExecutor.holdBacks())
-          .containsExactly(heldBackFor(restarted, Duration.ofSeconds(36)));
-    }
-  }
-
-  @Test
-  @DisplayName(
-      "Should send no other hold for a restarted stream session's job attempt when an upload from"
-          + " before the restart is announced after the hold ended")
-  void
-      shouldSendNoOtherHoldForARestartedStreamSessionsJobAttemptWhenAnUploadFromBeforeTheRestartIsAnnouncedAfterTheHoldEnded() {
-    var ended = startedSession();
-    var lateUpload = published(ended, ended.getHandle().orElseThrow().attemptId(), 5);
-    var restarted = restartedAheadOfItsViewer(ended);
-    clock.advance(Duration.ofSeconds(37));
-
-    publications.onMediaSegmentPublished(lateUpload);
-
-    assertThat(transcodeExecutor.holdBacks())
-        .containsExactly(heldBackFor(restarted, Duration.ofSeconds(36)));
-  }
-
-  // The viewer is at segment 0. Segments 1 to 11 hold 66 s, and a hold ends when 30 s are left.
-  private StreamSession restartedAheadOfItsViewer(StreamSession session) {
-    end(session);
-    var restarted =
-        defaultSessionBuilder()
-            .registration(StreamSessionRegistration.forStartOf(session.getStreamSessionId()))
-            .build();
-    lifecycle.register(restarted);
-    lifecycle.startFirstListedVariant(restarted);
-    lifecycle.prepareRequestedVariant(
-        restarted.getRegistration(), StreamSession.defaultVariant(), "segment0.m4s");
-    publishDefaultSegments(restarted, 0, 11);
-    return restarted;
-  }
-
-  private static HeldBack heldBackFor(StreamSession session, Duration releaseAfter) {
-    var attemptId = session.getHandle().orElseThrow().attemptId();
-    return new HeldBack(ExecutionTargetId.LOCAL, Map.of(attemptId, releaseAfter));
-  }
-
-  /**
-   * Parks the next thread that reads a meter's time. A thread that needs the pause lock reads it
-   * just before it waits for the lock.
-   */
-  private static final class ParkingMeterClock implements Clock {
-
-    private final AtomicReference<CountDownLatch> nextReaderWaitsFor = new AtomicReference<>();
-    private final CountDownLatch readerParked = new CountDownLatch(1);
-
-    private void parkNextReaderUntil(CountDownLatch latch) {
-      nextReaderWaitsFor.set(latch);
-    }
-
-    private void awaitParkedReader() throws InterruptedException {
-      assertThat(readerParked.await(BOUND.toSeconds(), TimeUnit.SECONDS))
-          .as("a thread must read the meter's time")
-          .isTrue();
-    }
-
-    @Override
-    public long wallTime() {
-      return Clock.SYSTEM.wallTime();
-    }
-
-    @Override
-    public long monotonicTime() {
-      Optional.ofNullable(nextReaderWaitsFor.getAndSet(null)).ifPresent(this::parkUntil);
-      return Clock.SYSTEM.monotonicTime();
-    }
-
-    private void parkUntil(CountDownLatch latch) {
-      readerParked.countDown();
-      try {
-        latch.await();
-      } catch (InterruptedException _) {
-        Thread.currentThread().interrupt();
-      }
-    }
+  private ViewerStatus viewerStatusOf(StreamSession session) {
+    return transcodeExecutor.viewerStatus(session.getHandle().orElseThrow().attemptId());
   }
 
   private void end(StreamSession session) {
@@ -2782,14 +2486,22 @@ class ProducerLifecycleServiceTest {
       "Should fail the recovery and start no second job attempt when a step after a worker accepted"
           + " the replacement fails")
   void shouldFailTheRecoveryAndStartNoSecondJobAttemptWhenAStepAfterAnAcceptedReplacementFails() {
+    var failure = new TranscodeException("Cannot read the time of the accepted replacement");
+    clock =
+        new MutableClock() {
+          @Override
+          public Instant instant() {
+            if (!transcodeExecutor.getStartedTargets().isEmpty()) {
+              throw failure;
+            }
+
+            return super.instant();
+          }
+        };
+    lifecycle = lifecycleWith(new MutexFactory<>());
     var session = startedSession();
     transcodeExecutor.setExecutionTargets(List.of(ExecutionTargetId.LOCAL, LIBX264_WORKER));
     transcodeExecutor.markDead(session.getStreamSessionId());
-    var failure = new TranscodeException("Cannot read the worker of the accepted replacement");
-    transcodeExecutor.runBeforeNextRunningExecutionTargetRead(() -> {
-      assertThat(transcodeExecutor.getStartedTargets()).containsExactly(ExecutionTargetId.LOCAL);
-      throw failure;
-    });
 
     assertThatThrownBy(() -> recover(session)).isSameAs(failure);
 

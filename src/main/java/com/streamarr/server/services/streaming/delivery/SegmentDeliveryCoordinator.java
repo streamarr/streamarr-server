@@ -122,15 +122,11 @@ public class SegmentDeliveryCoordinator implements SessionDeliveryCleanup {
 
     var recovery = producerLifecycle.recoverResolved(request);
     var examined = recovery.examined();
-    // The pauser reconsiders a variant's holds when a request of it waits, so the demand must name
-    // the variant recovery examined by then (ADR 0043).
-    held.examined(examined);
     var terminal = terminalDelivery(recovery.result(), examined);
     if (terminal.isPresent()) {
       return new Pass(examined, Optional.of(completed(examined, terminal.get(), held)));
     }
 
-    producerLifecycle.segmentRequestWaits(examined);
     if (!tryAwait(wake, examined) || heldRequests.isShuttingDown()) {
       return new Pass(examined, Optional.of(new SegmentDelivery.Cancelled()));
     }

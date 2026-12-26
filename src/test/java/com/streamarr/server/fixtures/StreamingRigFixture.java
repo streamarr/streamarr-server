@@ -1,6 +1,5 @@
 package com.streamarr.server.fixtures;
 
-import com.streamarr.server.config.StreamingConfig;
 import com.streamarr.server.domain.streaming.StreamSessionRegistration;
 import com.streamarr.server.fakes.CapturingEventPublisher;
 import com.streamarr.server.properties.StreamingProperties;
@@ -8,7 +7,6 @@ import com.streamarr.server.services.concurrency.MutexFactory;
 import com.streamarr.server.services.concurrency.NanoClock;
 import com.streamarr.server.services.streaming.ConnectedWorkers;
 import com.streamarr.server.services.streaming.JobAttemptControl;
-import com.streamarr.server.services.streaming.JobAttemptPauseCommands;
 import com.streamarr.server.services.streaming.RuntimeStreamSessionRegistry;
 import com.streamarr.server.services.streaming.SegmentStore;
 import com.streamarr.server.services.streaming.UnservedSegments;
@@ -16,7 +14,6 @@ import com.streamarr.server.services.streaming.delivery.AnsweredWithoutSegmentMe
 import com.streamarr.server.services.streaming.delivery.HeldSegmentRequests;
 import com.streamarr.server.services.streaming.delivery.PassedOverAudioSegments;
 import com.streamarr.server.services.streaming.delivery.SegmentDeliveryCoordinator;
-import com.streamarr.server.services.streaming.streamsession.JobAttemptPauser;
 import com.streamarr.server.services.streaming.streamsession.JobAttemptProgressListener;
 import com.streamarr.server.services.streaming.streamsession.MediaSegmentPublicationListener;
 import com.streamarr.server.services.streaming.streamsession.ProducerLifecycleService;
@@ -35,12 +32,10 @@ public final class StreamingRigFixture {
   public static StreamingRig streamingRig(
       ConnectedWorkers connectedWorkers,
       JobAttemptControl jobAttemptControl,
-      JobAttemptPauseCommands pauseCommands,
       SegmentStore segmentStore,
       StreamingProperties properties,
       RuntimeStreamSessionRegistry runtimeRegistry,
       Clock clock,
-      Clock jobAttemptPauserClock,
       NanoClock nanoClock,
       HeldSegmentRequests heldRequests,
       MutexFactory<StreamSessionRegistration> sessionMutex,
@@ -49,20 +44,6 @@ public final class StreamingRigFixture {
     var meters = meterRegistry == null ? new SimpleMeterRegistry() : meterRegistry;
     var unservedSegments = UnservedSegmentsFixture.unservedSegmentsCountingInto(meters);
     var held = heldRequests == null ? new HeldSegmentRequests(meters) : heldRequests;
-    var jobAttemptPauser =
-        jobAttemptPauserClock == null
-            ? new StreamingConfig()
-                .jobAttemptPauser(
-                    jobAttemptControl, pauseCommands, properties, runtimeRegistry, held, meters)
-            : JobAttemptPauser.builder()
-                .jobAttemptControl(jobAttemptControl)
-                .pauseCommands(pauseCommands)
-                .runtimeRegistry(runtimeRegistry)
-                .properties(properties)
-                .heldRequests(held)
-                .meterRegistry(meters)
-                .clock(jobAttemptPauserClock)
-                .build();
     var lifecycle =
         ProducerLifecycleService.builder()
             .connectedWorkers(connectedWorkers)
@@ -73,7 +54,6 @@ public final class StreamingRigFixture {
             .eventPublisher(eventPublisher == null ? new CapturingEventPublisher() : eventPublisher)
             .sessionMutex(sessionMutex == null ? new MutexFactory<>() : sessionMutex)
             .clock(clock == null ? Clock.systemUTC() : clock)
-            .jobAttemptPauser(jobAttemptPauser)
             .unservedSegments(unservedSegments)
             .build();
     var passedOverAudioSegments = new PassedOverAudioSegments(runtimeRegistry);
@@ -93,23 +73,19 @@ public final class StreamingRigFixture {
         .lifecycle(lifecycle)
         .coordinator(coordinator)
         .unservedSegments(unservedSegments)
-        .mediaSegmentPublications(
-            new MediaSegmentPublicationListener(runtimeRegistry, jobAttemptPauser))
+        .mediaSegmentPublications(new MediaSegmentPublicationListener(runtimeRegistry))
         .jobAttemptProgress(new JobAttemptProgressListener(lifecycle))
         .passedOverAudioSegments(passedOverAudioSegments)
-        .jobAttemptPauser(jobAttemptPauser)
         .viewerStatusListener(new ViewerStatusListener(lifecycle, Runnable::run))
         .build();
   }
 
   public static class StreamingRigBuilder {
 
-    /** One executor that serves the three interfaces, as the server's does. */
-    public <E extends ConnectedWorkers & JobAttemptControl & JobAttemptPauseCommands>
-        StreamingRigBuilder transcodeExecutor(E transcodeExecutor) {
-      return connectedWorkers(transcodeExecutor)
-          .jobAttemptControl(transcodeExecutor)
-          .pauseCommands(transcodeExecutor);
+    /** One executor that serves both interfaces, as the server's does. */
+    public <E extends ConnectedWorkers & JobAttemptControl> StreamingRigBuilder transcodeExecutor(
+        E transcodeExecutor) {
+      return connectedWorkers(transcodeExecutor).jobAttemptControl(transcodeExecutor);
     }
   }
 
@@ -125,6 +101,5 @@ public final class StreamingRigFixture {
       MediaSegmentPublicationListener mediaSegmentPublications,
       JobAttemptProgressListener jobAttemptProgress,
       PassedOverAudioSegments passedOverAudioSegments,
-      JobAttemptPauser jobAttemptPauser,
       ViewerStatusListener viewerStatusListener) {}
 }

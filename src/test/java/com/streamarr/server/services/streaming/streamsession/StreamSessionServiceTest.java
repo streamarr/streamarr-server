@@ -94,7 +94,6 @@ import com.streamarr.server.domain.streaming.KeyframePositions;
 import com.streamarr.server.domain.streaming.MediaProbe;
 import com.streamarr.server.domain.streaming.PictureSize;
 import com.streamarr.server.domain.streaming.PlannedVideoOutput;
-import com.streamarr.server.domain.streaming.PlaybackState;
 import com.streamarr.server.domain.streaming.Presence;
 import com.streamarr.server.domain.streaming.ProbeContainer;
 import com.streamarr.server.domain.streaming.ProbeOutcome;
@@ -7595,12 +7594,9 @@ class StreamSessionServiceTest {
         .hasMessage("Simulated transcode startup failure");
   }
 
-  // The worker holds the job attempt back, because it stored far more than its viewer has played.
   @Test
-  @DisplayName(
-      "Should release the job attempt that a worker holds back when the look-up after its accepted"
-          + " startup fails")
-  void shouldReleaseTheJobAttemptThatAWorkerHoldsBackWhenTheLookUpAfterItsAcceptedStartupFails() {
+  @DisplayName("Should stop the job attempt when the look-up after its accepted startup fails")
+  void shouldStopTheJobAttemptWhenTheLookUpAfterItsAcceptedStartupFails() {
     var registry = new FailingLookUpAfterAcceptedStartup();
     service = serviceWith(transcodeExecutor, registry);
     var command =
@@ -7613,9 +7609,8 @@ class StreamSessionServiceTest {
     assertThatThrownBy(() -> service.createSession(command))
         .hasMessage("Simulated registry look-up failure");
 
-    assertThat(transcodeExecutor.holdBacks())
-        .extracting(sent -> sent.releaseAfterByJobAttempt().keySet())
-        .containsExactly(Set.of(registry.failedAttemptId), Set.of());
+    assertThat(transcodeExecutor.getStartedRequests()).hasSize(1);
+    assertThat(transcodeExecutor.getRunningCount()).isZero();
   }
 
   @Test
@@ -8270,22 +8265,18 @@ class StreamSessionServiceTest {
 
       var session = found.get();
       failedAttemptId = session.getHandle().orElseThrow().attemptId();
-      session.updatePlaybackState(0, PlaybackState.PAUSED);
-      for (var index = 0; index < 15; index++) {
-        uploadByTheFailedStart(session.getRegistration(), index);
-      }
-
+      uploadByTheFailedStart(session.getRegistration());
       throw new IllegalStateException("Simulated registry look-up failure");
     }
 
-    private void uploadByTheFailedStart(StreamSessionRegistration registration, int index) {
-      segmentStore.addSegment(registration, "segment" + index + ".m4s", new byte[] {1});
+    private void uploadByTheFailedStart(StreamSessionRegistration registration) {
+      segmentStore.addSegment(registration, "segment0.m4s", new byte[] {1});
       publications.onMediaSegmentPublished(
           MediaSegmentPublishedEvent.builder()
               .registration(registration)
               .jobAttemptId(failedAttemptId)
               .variantLabel(StreamSession.defaultVariant())
-              .segmentIndex(index)
+              .segmentIndex(0)
               .executionTarget(ExecutionTargetId.LOCAL)
               .build());
     }

@@ -55,7 +55,6 @@ public class ProducerLifecycleService {
   private final RuntimeStreamSessionRegistry runtimeRegistry;
   private final MutexFactory<StreamSessionRegistration> sessionMutex;
   private final ApplicationEventPublisher eventPublisher;
-  private final JobAttemptPauser jobAttemptPauser;
   private final UnservedSegments unservedSegments;
   private final Clock clock;
   private final ViewerStatusPublisher viewerStatusPublisher;
@@ -75,16 +74,14 @@ public class ProducerLifecycleService {
       RuntimeStreamSessionRegistry runtimeRegistry,
       MutexFactory<StreamSessionRegistration> sessionMutex,
       @NonNull ApplicationEventPublisher eventPublisher,
-      @NonNull JobAttemptPauser jobAttemptPauser,
       @NonNull UnservedSegments unservedSegments,
       Clock clock) {
     this.runtimeRegistry = runtimeRegistry;
     this.sessionMutex = sessionMutex;
     this.eventPublisher = eventPublisher;
-    this.jobAttemptPauser = jobAttemptPauser;
     this.unservedSegments = unservedSegments;
     this.clock = clock == null ? Clock.systemUTC() : clock;
-    this.media = new VariantMedia.Source(segmentStore, properties, jobAttemptPauser);
+    this.media = new VariantMedia.Source(segmentStore, properties);
     this.timeBetweenAccesses = properties.sessionTimeout().dividedBy(2);
     var requests = new VariantJobRequests(session -> MediaSegmentTimelines.of(session, properties));
     this.viewerStatusPublisher =
@@ -580,7 +577,6 @@ public class ProducerLifecycleService {
       return;
     }
 
-    jobAttemptPauser.mediaSegmentRequested(request.registration(), index);
     viewerStatusPublisher.mediaRequested(request, found.get().endOf(request.segmentName()));
     var owner = lookup.find();
     if (owner.isEmpty()) {
@@ -756,20 +752,11 @@ public class ProducerLifecycleService {
     return owner.stopLeft(media.of(current, requestedVariant(current)), search);
   }
 
-  /** The request waits for its segment, so no seek pauses the job attempt that produces it. */
-  public void segmentRequestWaits(SegmentRequest waiting) {
-    runtimeRegistry
-        .find(waiting.registration())
-        .ifPresent(
-            session -> jobAttemptPauser.segmentRequestWaits(session, waiting.variantLabel()));
-  }
-
   /**
    * Ends the seek that the request started. Called once for each segment request when it ends, with
    * its segment, without it or with a failure.
    */
   public void segmentRequestEnded(@NonNull SegmentRequest ended) {
-    jobAttemptPauser.segmentRequestEnded(ended);
     viewerStatusPublisher.requestEnded(ended);
     viewerStatusPublisher.sendUpdates(ended.registration());
   }
@@ -835,10 +822,6 @@ public class ProducerLifecycleService {
     dispatch.getJobAttemptControl().stop(registration);
     stopKeepingLeftVariant(registration);
     session.suspendActiveVariants();
-    session
-        .getVariantHandles()
-        .keySet()
-        .forEach(label -> jobAttemptPauser.variantChanged(session, label));
     return true;
   }
 
@@ -887,9 +870,6 @@ public class ProducerLifecycleService {
     try {
       dispatch.getJobAttemptControl().stopAndForgetFailures(registration);
     } finally {
-      // Seek state belongs to the stopped attempts. Delivery cleanup can outlive this
-      // registration.
-      jobAttemptPauser.forgetSession(registration);
       viewerStatusPublisher.forget(registration);
     }
   }

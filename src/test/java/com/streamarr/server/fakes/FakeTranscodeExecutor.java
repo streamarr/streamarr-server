@@ -9,6 +9,7 @@ import com.streamarr.server.domain.streaming.TranscodeFailure;
 import com.streamarr.server.domain.streaming.TranscodeHandle;
 import com.streamarr.server.domain.streaming.TranscodeRequest;
 import com.streamarr.server.domain.streaming.TranscodeStatus;
+import com.streamarr.server.domain.streaming.ViewerStatus;
 import com.streamarr.server.domain.streaming.ViewerStatusSource;
 import com.streamarr.server.domain.streaming.WorkerVerifiedEncoder;
 import com.streamarr.server.exceptions.NoFreeJobSlotException;
@@ -79,6 +80,7 @@ public class FakeTranscodeExecutor
   private final List<ExecutionTargetId> startedTargets =
       Collections.synchronizedList(new ArrayList<>());
   private final List<String> stoppedVariants = Collections.synchronizedList(new ArrayList<>());
+  private final Map<UUID, List<ViewerStatus>> viewerStatuses = new ConcurrentHashMap<>();
   private final List<Yield> yields = Collections.synchronizedList(new ArrayList<>());
   private final List<HeldBack> holdBacks = Collections.synchronizedList(new ArrayList<>());
   private final Set<ExecutionTargetId> refusingTargets = ConcurrentHashMap.newKeySet();
@@ -118,6 +120,7 @@ public class FakeTranscodeExecutor
   private final AtomicReference<Runnable> beforeNextTerminalFailureRead = new AtomicReference<>();
   private final AtomicReference<Runnable> beforeNextDecisionEncoderRead = new AtomicReference<>();
   private final AtomicReference<Runnable> duringNextStreamSessionEnd = new AtomicReference<>();
+  private final AtomicReference<RuntimeException> nextViewerStatusFailure = new AtomicReference<>();
   private final AtomicReference<RuntimeException> nextYieldFailure = new AtomicReference<>();
   private final AtomicReference<WorkerChange> workerChangeAroundNextVerifiedFamiliesRead =
       new AtomicReference<>();
@@ -151,7 +154,38 @@ public class FakeTranscodeExecutor
 
   @Override
   public void sendViewerStatus(UUID jobAttemptId, ViewerStatusSource source) {
-    // Its workers do not use the viewer's status.
+    Optional.ofNullable(nextViewerStatusFailure.getAndSet(null))
+        .ifPresent(failure -> {
+          throw failure;
+        });
+    if (running.containsValue(jobAttemptId)) {
+      tellViewerStatus(jobAttemptId, source);
+    }
+  }
+
+  private void tellViewerStatus(UUID jobAttemptId, ViewerStatusSource source) {
+    viewerStatuses.compute(
+        jobAttemptId,
+        (_, told) ->
+            Stream.concat(
+                    Stream.ofNullable(told).flatMap(List::stream),
+                    source.takeUpdateFor(jobAttemptId).stream())
+                .toList());
+  }
+
+  /** What the workers know of the job attempt's viewer. A job attempt's start tells it first. */
+  public ViewerStatus viewerStatus(UUID jobAttemptId) {
+    return viewerStatuses(jobAttemptId).getLast();
+  }
+
+  /** Every viewer status that the job attempt's worker got, oldest first. */
+  public List<ViewerStatus> viewerStatuses(UUID jobAttemptId) {
+    return viewerStatuses.getOrDefault(jobAttemptId, List.of());
+  }
+
+  /** Fails the next viewer status once, before any worker gets it. */
+  public void failNextViewerStatus(RuntimeException failure) {
+    nextViewerStatusFailure.set(failure);
   }
 
   // The first target, in failover order, that runs the pinned encoder or advertises an encoder the
@@ -241,6 +275,7 @@ public class FakeTranscodeExecutor
     }
 
     started.add(new ProcessKey(request.registration().streamSessionId(), request.variantLabel()));
+    tellViewerStatus(request.attemptId(), request.viewerStatusSource());
     startedRequests.add(request);
     var handle =
         new TranscodeHandle(

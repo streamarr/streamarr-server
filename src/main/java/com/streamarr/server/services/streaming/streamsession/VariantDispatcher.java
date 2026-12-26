@@ -114,12 +114,10 @@ final class VariantDispatcher {
   }
 
   void seekStarted(VariantMedia media, SegmentRequest starting) {
-    media.seekStarted(starting);
     viewerStatusPublisher.seekStarted(starting, media.endOf(starting.segmentName()));
   }
 
   private static void install(VariantMedia media, TranscodeHandle accepted) {
-    media.jobAttemptStarted(accepted);
     media.session().installAcceptedAttempt(media.label(), accepted);
   }
 }

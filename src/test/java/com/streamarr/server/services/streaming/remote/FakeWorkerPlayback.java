@@ -121,7 +121,6 @@ final class FakeWorkerPlayback {
             .runtimeRegistry(streamSessions)
             .heldRequests(listener.sessions().heldSegmentRequests())
             .clock(clock)
-            .jobAttemptPauserClock(clock)
             .nanoClock(this::readAsAWaitBegins)
             .build();
     viewerStatusListener = viewerStatus.apply(rig);
@@ -158,6 +157,11 @@ final class FakeWorkerPlayback {
 
   MutableClock clock() {
     return clock;
+  }
+
+  /** The disk with the media segments of every stream session. */
+  PausingSegmentStore disk() {
+    return store;
   }
 
   /**
