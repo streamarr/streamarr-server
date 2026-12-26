@@ -9,6 +9,7 @@ import static com.streamarr.server.services.streaming.playbacksession.LowerVaria
 import static com.streamarr.server.services.streaming.playbacksession.LowerVariantPlayback.encoder;
 import static com.streamarr.server.services.streaming.playbacksession.LowerVariantPlayback.h264Nvenc;
 import static com.streamarr.server.services.streaming.playbacksession.LowerVariantPlayback.hevc;
+import static com.streamarr.server.services.streaming.playbacksession.LowerVariantPlayback.hevcNvenc;
 import static com.streamarr.server.services.streaming.playbacksession.LowerVariantPlayback.sessionOf;
 import static com.streamarr.server.services.streaming.playbacksession.LowerVariantPlayback.terminalFailure;
 import static com.streamarr.server.services.streaming.playbacksession.LowerVariantPlayback.withAnImageTrack;
@@ -35,6 +36,7 @@ import com.streamarr.server.fakes.FakeTranscodeExecutor;
 import com.streamarr.server.services.mutation.Outcome;
 import com.streamarr.server.services.streaming.delivery.SegmentDelivery;
 import com.streamarr.server.services.streaming.events.CopiedStreamsWithoutSamplesEvent;
+import com.streamarr.server.services.streaming.events.RequestedVariantHardwareEncoderFailedEvent;
 import com.streamarr.server.services.streaming.events.RequestedVariantWithoutAWorkerEvent;
 import com.streamarr.server.services.streaming.events.TerminalTranscodeFailureEvent;
 import java.time.Duration;
@@ -197,6 +199,82 @@ class CopyOverTheUploadBudgetTest {
     assertThat(sessionOf(sdr).getVideoRange()).isEqualTo(VideoRange.SDR);
     assertThat(sdr.formatChange()).contains(PlaybackFormatChange.HDR_NOT_KEPT);
     assertThat(sdr.formatChangeCause()).isEmpty();
+  }
+
+  // The worker that connects lets the HDR copy list PQ lower variants. The copy alone is over the
+  // changed budget too.
+  @Test
+  @DisplayName(
+      "Should keep the first cause of HDR_NOT_KEPT when a lower variant of the HDR copy fails before"
+          + " its adoption and SDR plays on")
+  void shouldKeepTheFirstCauseOfHdrNotKeptWhenALowerVariantOfTheHdrCopyFailsBeforeItsAdoption() {
+    server.getProbes().setDefaultProbe(hevc(CompatibleBase.PQ));
+    var encode = accepted(playback.start(command));
+    server.letTheWorkerEncodeOnlyWith(hevcNvenc(), encoder("h264", "libx264"));
+    server.setInternetUploadMegabitsPerSecond(12);
+    failEachPqEncodeAsItStarts(server);
+
+    playback.onCopiedStreamsWithoutSamples(copiedAudioWithoutSamplesIn(encode));
+
+    var sdr = server.snapshotOf(encode, command);
+    assertThat(sdr.decisions())
+        .extracting(decision -> decision.video().output().videoRange())
+        .containsExactly(VideoRange.SDR, VideoRange.PQ, VideoRange.SDR);
+    assertThat(sessionOf(sdr).getUploadBudgetCause()).contains(new UploadBudgetCause(12));
+    assertThat(sdr.formatChange()).contains(PlaybackFormatChange.HDR_NOT_KEPT);
+    assertThat(sdr.formatChangeCause()).contains(new UploadBudgetCause(11));
+  }
+
+  @Test
+  @DisplayName(
+      "Should take back HDR_NOT_KEPT and its cause only once the copy alone plays when a lower"
+          + " variant of the HDR copy fails before its adoption")
+  void shouldTakeBackHdrNotKeptOnlyOnceTheCopyAlonePlaysWhenALowerVariantFailsBeforeAdoption() {
+    var queueing = new LowerVariantPlayback(laterFormatAttempts::add);
+    queueing.startAPlaybackThatLeavesNoRoomForTheNextCopy();
+    queueing.getProbes().setDefaultProbe(hevc(CompatibleBase.PQ));
+    var viewer = queueing.startAuto(clientThatPlaysEveryRange());
+    var encode = accepted(queueing.getPlayback().start(viewer));
+    queueing.letTheWorkerEncodeOnlyWith(hevcNvenc(), encoder("h264", "libx264"));
+    failEachPqEncodeAsItStarts(queueing);
+    queueing.getPlayback().onCopiedStreamsWithoutSamples(copiedAudioWithoutSamplesIn(encode));
+
+    laterFormatAttempts.remove().run();
+    var beforeTheCopyAlone = queueing.snapshotOf(encode, viewer);
+    queueing.setInternetUploadMegabitsPerSecond(500);
+    runEachLaterFormatAttempt();
+
+    var copyAlone = queueing.snapshotOf(encode, viewer);
+    assertThat(beforeTheCopyAlone.currentFormatAttempt())
+        .isInstanceOf(PlaybackFormatAttempt.Pending.class);
+    assertThat(beforeTheCopyAlone.formatChange()).contains(PlaybackFormatChange.HDR_NOT_KEPT);
+    assertThat(beforeTheCopyAlone.formatChangeCause()).contains(new UploadBudgetCause(11));
+    assertACopyPlays(copyAlone);
+    assertThat(sessionOf(copyAlone).getVideoRange()).isEqualTo(VideoRange.PQ);
+    assertThat(copyAlone.formatChange()).isEmpty();
+    assertThat(copyAlone.formatChangeCause()).isEmpty();
+  }
+
+  // No software encoder continues the PQ encode, so the burned-in subtitle plays in SDR again.
+  @Test
+  @DisplayName(
+      "Should keep HDR_NOT_KEPT and its cause when the hardware encoder of an HDR encode fails"
+          + " before its adoption and SDR plays on")
+  void shouldKeepHdrNotKeptAndItsCauseWhenTheHardwareEncoderOfHdrFailsBeforeItsAdoption() {
+    var burnedIn = burnASubtitleInOverTheBudget();
+    server.letTheWorkerEncodeOnlyWith(
+        hevcNvenc(), encoder("h264", "libx264", Set.of(VideoEncodeFeature.BURN_IN_PGS)));
+    failEachPqEncodeAsItStarts(server);
+
+    playback.onCopiedStreamsWithoutSamples(copiedAudioWithoutSamplesIn(burnedIn));
+
+    var sdr = server.snapshotOf(burnedIn, command);
+    assertThat(sdr.decisions())
+        .extracting(decision -> decision.video().output().videoRange())
+        .containsExactly(VideoRange.SDR, VideoRange.SDR, VideoRange.PQ, VideoRange.SDR);
+    assertThat(sessionOf(sdr).getUploadBudgetCause()).isEmpty();
+    assertThat(sdr.formatChange()).contains(PlaybackFormatChange.HDR_NOT_KEPT);
+    assertThat(sdr.formatChangeCause()).contains(new UploadBudgetCause(11));
   }
 
   // The server chooses the encode's encoder after it found the copy over the budget.
@@ -1413,6 +1491,22 @@ class CopyOverTheUploadBudgetTest {
     var variant = server.runningVariants(registration).getFirst();
     server.getWorkers().failHardwareEncoder(registration, variant);
     server.getRig().coordinator().deliver(registration, variant, variant + "/segment0.m4s");
+  }
+
+  // The worker reports each failure before the playback session adopts the stream session.
+  private static void failEachPqEncodeAsItStarts(LowerVariantPlayback server) {
+    server
+        .getWorkers()
+        .afterEachStart(started -> {
+          var decision = started.transcodeDecision();
+          if (!decision.transcodeMode().copiesVideo() && decision.videoRange() == VideoRange.PQ) {
+            server
+                .getPlayback()
+                .onRequestedVariantHardwareEncoderFailed(
+                    new RequestedVariantHardwareEncoderFailedEvent(
+                        started.registration(), started.variantLabel()));
+          }
+        });
   }
 
   private static String startedVariantOf(PlaybackSessionSnapshot encode) {

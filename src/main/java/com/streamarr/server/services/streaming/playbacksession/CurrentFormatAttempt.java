@@ -75,6 +75,11 @@ sealed interface CurrentFormatAttempt {
           .build();
     }
 
+    /** A worker's failure replaces its stream session as soon as the playback session adopts it. */
+    boolean isReplacedOnceAdopted() {
+      return hardwareEncoderFailed || failedLowerVariant.isPresent();
+    }
+
     /**
      * Why playback ends when it did not start. The client plays the format that the refused
      * continuation before it gave up, so the client's declaration is not the reason (ADR 0100).
