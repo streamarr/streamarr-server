@@ -94,6 +94,32 @@ class StoppedToMakeRoomTest {
     }
   }
 
+  @Test
+  @DisplayName(
+      "Should start the variant again and deliver the late media segment when the worker made room"
+          + " while the server stored that segment")
+  void shouldStartAgainAndDeliverTheLateSegmentWhenTheWorkerMadeRoomWhileTheServerStoredIt()
+      throws Exception {
+    var session = playback.playing480p(worker);
+    var left = next("480p");
+    try (var upload = playback.startStoring(left, "segment1.m4s");
+        var _ = playback.requesting(session, "1080p/segment1.m4s")) {
+      next("1080p");
+      worker.reportStoppedToMakeRoom(left.jobAttemptId());
+
+      try (var returning = playback.requesting(session, "480p/segment1.m4s")) {
+        next("480p");
+        assertThat(upload.isDone()).as("the store has answered").isFalse();
+        playback.finishStoring();
+
+        assertThat(returning.await(BOUND)).isInstanceOf(SegmentDelivery.Ready.class);
+        assertThat(upload.await(BOUND).isOk()).isTrue();
+      }
+    }
+
+    assertThat(playback.takeStopToMakeRoom(session, left)).isEmpty();
+  }
+
   // The worker chose the left variant before it learned that the player had returned to it.
   @Test
   @DisplayName(

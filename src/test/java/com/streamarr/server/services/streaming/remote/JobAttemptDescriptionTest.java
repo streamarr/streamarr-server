@@ -131,6 +131,28 @@ class JobAttemptDescriptionTest {
     assertThat(requestedVariantRuns(worker, left)).containsExactly(false, true, false);
   }
 
+  @ParameterizedTest(name = "{0}")
+  @MethodSource("endsOfAJobAttempt")
+  @DisplayName(
+      "Should say that the requested variant no longer runs when its job attempt ends while the"
+          + " server still stores its media segment")
+  void shouldSayThatTheRequestedVariantNoLongerRunsWhenItsJobAttemptEndsDuringAnUpload(
+      BiConsumer<ReportingWorker, VariantJob> end) throws Exception {
+    var worker = playback.connectDescribedWorker(1);
+    var session = playback.playing480p(worker);
+    var left = startedJobs(worker).getLast();
+    var other = playback.connectDescribedWorker(1);
+    var starts = new StartedJobAttempts(other);
+    try (var _ = playback.requesting(session, "1080p/segment1.m4s");
+        var upload = playback.startStoring(starts.next(), "segment1.m4s")) {
+      end.accept(other, startedJobs(other).getLast());
+
+      assertThat(requestedVariantRuns(worker, left)).startsWith(false, true, false);
+      assertThat(upload.isDone()).as("the store has answered").isFalse();
+      playback.finishStoring();
+    }
+  }
+
   private static List<Named<BiConsumer<ReportingWorker, VariantJob>>> endsOfAJobAttempt() {
     return List.of(
         Named.of("the worker disconnects", (worker, _) -> worker.disconnect()),
