@@ -5,7 +5,11 @@ import static com.streamarr.transcode.v1.JobAttemptFailure.JOB_ATTEMPT_FAILURE_T
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.streamarr.server.services.streaming.delivery.SegmentDelivery;
+import com.streamarr.server.services.streaming.remote.StartedJobAttempts.Started;
+import com.streamarr.server.support.BoundedTask;
 import java.time.Duration;
+import java.util.ArrayList;
+import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
@@ -141,6 +145,38 @@ class WaitForRoomTest {
       replacement.store("segment0.m4s");
 
       assertThat(request.await(BOUND)).isInstanceOf(SegmentDelivery.Ready.class);
+    }
+  }
+
+  // A seek replaces the job attempt while its worker's report waits for the session mutex.
+  @Test
+  @DisplayName(
+      "Should end the request 16 s after the first refusal when the start of a replaced job attempt"
+          + " is confirmed during the wait")
+  void shouldEndTheRequestAfterTheLongestWaitWhenTheStartOfAReplacedJobAttemptIsConfirmed()
+      throws Exception {
+    var session = playback.watching480p();
+    var replaced = starts.next();
+    var seeks = new ArrayList<BoundedTask<SegmentDelivery>>();
+    var waiting = new AtomicReference<Started>();
+    playback.beforeTheNextConfirmedStartIsHandled(() -> {
+      seeks.add(playback.requesting(session, "480p/segment100.m4s"));
+      starts.next().refuse();
+      waiting.set(starts.next());
+    });
+
+    replaced.reportStarted();
+
+    try (var seek = seeks.getFirst()) {
+      playback.clock().advance(LONGEST_WAIT.minusSeconds(1));
+      waiting.get().refuse();
+      var unanswered = starts.next();
+      playback.clock().advance(Duration.ofSeconds(1));
+      playback.wake(session);
+
+      assertThat(seek.await(BOUND)).isInstanceOf(SegmentDelivery.Unrecoverable.class);
+      assertThat(starts.stopped())
+          .containsExactlyInAnyOrder(replaced.jobAttemptId(), unanswered.jobAttemptId());
     }
   }
 
