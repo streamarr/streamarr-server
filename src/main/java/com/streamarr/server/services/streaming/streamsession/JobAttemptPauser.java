@@ -468,7 +468,7 @@ public class JobAttemptPauser {
   }
 
   // The worker comes from the job attempt's own uploads, not from jobAttemptControl, so that no
-  // request waits for a worker connection that is busy publishing a segment. A job attempt that has
+  // request waits while a dispatch or a stop is sent to a slow worker. A job attempt that has
   // uploaded nothing has no own lead to name it for.
   private Optional<ExecutionTargetId> uploadTarget(
       StreamSession session, String variantLabel, TranscodeHandle handle) {

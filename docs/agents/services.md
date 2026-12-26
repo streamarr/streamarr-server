@@ -55,7 +55,8 @@ takes a lock in any other order. A thread may always take a lock again that it h
 - A dispatch or a stop can hold the `WorkerSessions` monitor while it sends its command to
   a slow worker. Learn what you need from `WorkerSessions` before you take the pause lock.
 - No start, stop or end of a job attempt waits for a segment publication. Keep file work
-  out of `ActiveJobAttempt`'s transition lock. An upload takes its own lock before any other.
+  out of `ActiveJobAttempt`'s transition lock. Of the job attempt's locks, an upload takes its
+  own first.
 - Under the playback session's lock, only change memory. `PlaybackSession` returns a
   `NextStep`, which `PlaybackSessionService.carryOut` does after the lock is free.
 - No single lock guards `KnownFailures`. Replace the record in one `compute` of its map.
