@@ -15,6 +15,7 @@ import static com.streamarr.transcode.v1.PreemptionPolicy.PREEMPTION_POLICY_NEVE
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import com.streamarr.server.domain.streaming.StreamSession;
 import com.streamarr.server.exceptions.PlaybackSessionClosedException;
 import com.streamarr.server.exceptions.TranscodeException;
 import com.streamarr.server.properties.StreamingProperties;
@@ -75,6 +76,31 @@ class NewViewerOnFullWorkersTest {
       asked.reportStarted();
 
       accepted(start.await(BOUND));
+    }
+  }
+
+  // The copy starts in place of the lower variant, so the player can request it first.
+  @Test
+  @DisplayName(
+      "Should ask the full worker to make room for the copy when it has no place for the lower"
+          + " variant that the upload budget keeps")
+  void shouldAskTheFullWorkerToMakeRoomForTheCopyWhenItHasNoPlaceForTheKeptLowerVariant()
+      throws Exception {
+    var starts = new StartedJobAttempts(playback.connectWorkerChoosingPauses(1));
+    playback.watching480p();
+    starts.next();
+    NewViewers.ofACopyAboveLowerVariants(playback, keepingAtMost("480p")).startOnAFreePlace();
+    var copy = starts.next();
+    assertThat(copy.variantLabel()).isEqualTo(StreamSession.defaultVariant());
+
+    try (var request = playback.startRequest(copy, "init.mp4")) {
+      copy.refuseCopy();
+      var asked = starts.next();
+
+      assertThat(asked.variantLabel()).isEqualTo(StreamSession.defaultVariant());
+      assertThat(asked.preemptionPolicy()).isEqualTo(PREEMPTION_POLICY_LEFT_VARIANT);
+      asked.store("init.mp4");
+      assertThat(request.await(BOUND)).isInstanceOf(SegmentDelivery.Ready.class);
     }
   }
 
