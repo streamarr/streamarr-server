@@ -173,9 +173,9 @@ class JobAttemptDescriptionTest {
 
   @Test
   @DisplayName(
-      "Should describe the variant as left after its start when the player switches while the start"
-          + " is on its way")
-  void shouldDescribeTheVariantAsLeftAfterItsStartWhenThePlayerSwitchesDuringTheStart()
+      "Should describe the variant as left after its start when the player's switch waits until that"
+          + " start is sent")
+  void shouldDescribeTheVariantAsLeftAfterItsStartWhenTheSwitchWaitsForThatStart()
       throws Exception {
     var connection = new PausingTransport();
     var worker = playback.connectDescribedWorker(2, connection);
@@ -186,6 +186,7 @@ class JobAttemptDescriptionTest {
       connection.awaitPausedCommand();
       try (var switching = playback.startRequest(session, "1080p/segment100.m4s")) {
         await().atMost(BOUND).until(switching::isWaiting);
+        assertThat(startedJobs(worker)).as("the switch starts nothing yet").hasSize(1);
         connection.release();
         await().atMost(BOUND).until(switching::isAwaitingALatchWithDeadline);
 
@@ -230,6 +231,36 @@ class JobAttemptDescriptionTest {
 
       slowConnection.release();
       assertThat(seek.await(BOUND)).isInstanceOf(SegmentDelivery.Ready.class);
+    }
+  }
+
+  // A worker ignores revision 0, and applies only a revision higher than its last one.
+  @Test
+  @DisplayName(
+      "Should count revisions up from a positive one when a stream session has several job"
+          + " attempts")
+  void shouldCountRevisionsUpFromAPositiveOneWhenAStreamSessionHasSeveralJobAttempts()
+      throws Exception {
+    var worker = playback.connectDescribedWorker(2);
+    var session = playback.playing480p(worker);
+    var first = startedJobs(worker).getLast();
+
+    try (var _ = playback.requesting(session, "1080p/segment1.m4s")) {
+      var second = startedJobs(worker).getLast();
+      reportStarted(worker, second);
+
+      assertThat(
+              List.of(
+                  descriptionsOf(worker, first).getFirst(),
+                  descriptionsOf(worker, second).getFirst()))
+          .as("the start commands")
+          .extracting(JobAttemptDescription::getRevision)
+          .allSatisfy(revision -> assertThat(revision).isPositive());
+      assertThat(everyDescription(worker))
+          .extracting(JobAttemptDescription::getRevision)
+          .isSorted()
+          .doesNotHaveDuplicates();
+      assertThat(descriptionsOf(worker, first)).hasSizeGreaterThan(1);
     }
   }
 
@@ -607,6 +638,19 @@ class JobAttemptDescriptionTest {
                   Stream.of(command.getDescribeJobAttempt())
                       .filter(again -> again.getJobAttemptId().equals(job.getJobAttemptId()))
                       .map(DescribeJobAttemptCommand::getDescription);
+              default -> Stream.empty();
+            })
+        .toList();
+  }
+
+  /** What the server said about every job attempt, in the order in which the worker got it. */
+  private static List<JobAttemptDescription> everyDescription(ReportingWorker worker) {
+    return worker.commands().stream()
+        .flatMap(command ->
+            switch (command.getCommandCase()) {
+              case START_VARIANT -> Stream.of(command.getStartVariant().getDescription());
+              case DESCRIBE_JOB_ATTEMPT ->
+                  Stream.of(command.getDescribeJobAttempt().getDescription());
               default -> Stream.empty();
             })
         .toList();

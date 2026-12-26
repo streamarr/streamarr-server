@@ -4,7 +4,6 @@ import static com.streamarr.server.services.streaming.remote.FakeWorkerPlayback.
 import static com.streamarr.server.services.streaming.remote.FakeWorkerPlayback.reportFailed;
 import static com.streamarr.server.services.streaming.remote.FakeWorkerPlayback.startedJobs;
 import static com.streamarr.server.services.streaming.remote.FakeWorkerPlayback.stoppedJobAttempts;
-import static com.streamarr.server.services.streaming.remote.FakeWorkerPlayback.store;
 import static com.streamarr.transcode.v1.JobAttemptFailure.JOB_ATTEMPT_FAILURE_TRANSCODE_FAILED;
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -88,12 +87,14 @@ class SecondStartTest {
     var worker = playback.connectDescribedWorker(1);
     var session = playback.playing480p(worker);
     loseThePlaceOf(startedJobs(worker).getLast(), worker);
+    var starts = new StartedJobAttempts(worker);
 
     try (var request = playback.requesting(session, "480p/segment1.m4s")) {
-      var asked = startedJobs(worker).getLast();
-      assertThat(streamSessionOf(asked)).isEqualTo(streamSessionOf(startedJobs(worker).getFirst()));
+      var asked = starts.next();
+      assertThat(asked.streamSessionId()).isEqualTo(session.getStreamSessionId());
+      assertThat(asked.mayStopALeftVariant()).isTrue();
 
-      store(worker, asked, "segment1.m4s");
+      asked.store("segment1.m4s");
       assertThat(request.await(BOUND)).isInstanceOf(SegmentDelivery.Ready.class);
     }
   }
@@ -182,9 +183,12 @@ class SecondStartTest {
     var own = startedJobs(worker).getLast();
     try (var _ = switching(playback.playing480p(worker))) {
       loseThePlaceOf(own, worker);
+      var starts = new StartedJobAttempts(worker);
 
       try (var _ = playback.requesting(session, "480p/segment1.m4s")) {
-        assertThat(streamSessionOf(startedJobs(worker).getLast())).isEqualTo(streamSessionOf(own));
+        var asked = starts.next();
+        assertThat(asked.streamSessionId()).isEqualTo(session.getStreamSessionId());
+        assertThat(asked.mayStopALeftVariant()).isTrue();
         assertThat(stoppedJobAttempts(worker)).isEmpty();
       }
     }
@@ -215,16 +219,18 @@ class SecondStartTest {
           + " attempt")
   void shouldAskAFullWorkerToMakeRoomWhenAStreamSessionThatStartedAgainHasNoJobAttempt()
       throws Exception {
-    var worker = playback.connectDescribedWorker(1);
+    var starts = new StartedJobAttempts(playback.connectDescribedWorker(1));
     playback.watching480p();
+    starts.next();
     var session = playback.startedAgain();
 
     try (var request = playback.requesting(session, "480p/segment0.m4s")) {
-      var asked = startedJobs(worker).getLast();
-      store(worker, asked, "segment0.m4s");
+      var asked = starts.next();
+      assertThat(asked.mayStopALeftVariant()).isTrue();
+      asked.store("segment0.m4s");
 
       assertThat(request.await(BOUND)).isInstanceOf(SegmentDelivery.Ready.class);
-      assertThat(startedJobs(worker)).hasSize(2);
+      assertThat(starts.notHandedOutIds()).isEmpty();
     }
   }
 
@@ -236,10 +242,6 @@ class SecondStartTest {
   private void loseThePlaceOf(VariantJob job, ReportingWorker worker) {
     reportFailed(worker, job, JOB_ATTEMPT_FAILURE_TRANSCODE_FAILED);
     playback.watching480p();
-  }
-
-  private static Object streamSessionOf(VariantJob job) {
-    return job.getStreamSessionId();
   }
 
   private static String nameOf(String request) {

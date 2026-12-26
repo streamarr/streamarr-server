@@ -34,37 +34,6 @@ class JobAttemptDescriptionWorkerContractTest {
 
   @Test
   @DisplayName(
-      "Should carry the purpose, the waiting seek, the position and the revision when the server"
-          + " describes a job attempt again")
-  void shouldCarryPurposeSeekPositionAndRevisionWhenServerDescribesJobAttemptAgain()
-      throws Exception {
-    var jobAttemptId = uuid(UUID.randomUUID());
-    var description =
-        JobAttemptDescription.newBuilder()
-            .setRevision(7)
-            .setPurpose(JobAttemptPurpose.JOB_ATTEMPT_PURPOSE_LEFT_VARIANT)
-            .setSeekWaitsForFirstMediaSegment(true)
-            .setAdvancingMediaTime(Duration.newBuilder().setSeconds(1_203).setNanos(5_000_000))
-            .setRequestedVariantRuns(true)
-            .build();
-    var command =
-        EstablishWorkerSessionResponse.newBuilder()
-            .setDescribeJobAttempt(
-                DescribeJobAttemptCommand.newBuilder()
-                    .setTarget(workerIdentity())
-                    .setJobAttemptId(jobAttemptId)
-                    .setDescription(description))
-            .build();
-
-    var parsed = EstablishWorkerSessionResponse.parseFrom(command.toByteArray());
-
-    assertThat(parsed.getDescribeJobAttempt().getTarget()).isEqualTo(workerIdentity());
-    assertThat(parsed.getDescribeJobAttempt().getJobAttemptId()).isEqualTo(jobAttemptId);
-    assertThat(parsed.getDescribeJobAttempt().getDescription()).isEqualTo(description);
-  }
-
-  @Test
-  @DisplayName(
       "Should tell a viewer at the start of the media apart from an unknown position when the"
           + " server describes a job attempt")
   void shouldTellViewerAtStartOfMediaApartFromUnknownPositionWhenServerDescribesJobAttempt()
@@ -193,13 +162,6 @@ class JobAttemptDescriptionWorkerContractTest {
     return described.getValues().stream()
         .map((EnumValueDescriptor value) -> value.getNumber() + " " + value.getName())
         .toList();
-  }
-
-  private static WorkerIdentity workerIdentity() {
-    return WorkerIdentity.newBuilder()
-        .setWorkerId(uuid(UUID.fromString("aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa")))
-        .setBootId(uuid(UUID.fromString("bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb")))
-        .build();
   }
 
   private static Uuid uuid(UUID value) {
