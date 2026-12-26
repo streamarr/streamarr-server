@@ -166,6 +166,10 @@ abstract class AbstractManagerListsIntegrationTest extends AbstractIntegrationTe
 
   /** The inviter invites whoever has the address to manage Alex. Answers the invitation's id. */
   final String invite(TestIdentity inviter, String address) {
+    return invite(inviter, alex, address);
+  }
+
+  final String invite(TestIdentity inviter, Profile profile, String address) {
     return done(
             inviter,
             "inviteProfileManager",
@@ -173,7 +177,7 @@ abstract class AbstractManagerListsIntegrationTest extends AbstractIntegrationTe
             mutation { inviteProfileManager(input: {profileId: "%s", recipientEmail: "%s"}) {
               issued { invitation { id } } userErrors { __typename } } }
             """
-                .formatted(alex.getId(), address))
+                .formatted(profile.getId(), address))
         .at("/issued/invitation/id")
         .asString();
   }
@@ -236,6 +240,34 @@ abstract class AbstractManagerListsIntegrationTest extends AbstractIntegrationTe
           accountId userErrors { __typename } } }
         """
             .formatted(doomed.account().getId()));
+  }
+
+  /** The ServerAdmin deletes the Account, and the new manager manages its Personal Profile. */
+  final void deleteAccountKeepingProfile(
+      TestIdentity serverAdmin, TestIdentity doomed, TestIdentity newManager) {
+    done(
+        serverAdmin,
+        "administrativelyDeleteAccount",
+        """
+        mutation { administrativelyDeleteAccount(input: {accountId: "%s",
+          profileCleanup: PRESERVE_PROFILE, replacementManagerAccountId: "%s",
+          reason: "retired"}) { accountId userErrors { __typename } } }
+        """
+            .formatted(doomed.account().getId(), newManager.account().getId()));
+  }
+
+  /** The ServerAdmin moves Alex to the Household of the Account, which then manages it. */
+  final void transferProfile(TestIdentity serverAdmin, TestIdentity destination) {
+    done(
+        serverAdmin,
+        "transferProfile",
+        """
+        mutation { transferProfile(input: {profileId: "%s", destinationHouseholdId: "%s",
+          profileManagerAccountId: "%s", reason: "moved out"}) {
+          profile { id } userErrors { __typename } } }
+        """
+            .formatted(
+                alex.getId(), destination.household().getId(), destination.account().getId()));
   }
 
   /** Runs the mutation, just reauthenticated, and answers its payload, which refuses nothing. */

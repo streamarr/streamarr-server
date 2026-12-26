@@ -227,9 +227,8 @@ public class ProfileLifecycleService {
 
   private void invalidateProfileBoundArtifacts(UUID profileId, String reason, Instant now) {
     accountInvitationRepository.invalidatePendingByProfileId(profileId, reason, now);
-    managerInvitationLifecycle.invalidatePendingByProfileId(profileId, reason, now);
-    // Read after any wait above, so a share request whose time ran out meanwhile is stored as
-    // expired.
+    // Read after any wait above, so what ran out meanwhile is stored as expired.
+    managerInvitationLifecycle.invalidatePendingByProfileId(profileId, reason, clock.instant());
     shareLifecycle.invalidatePendingByProfileId(profileId, reason, clock.instant());
   }
 

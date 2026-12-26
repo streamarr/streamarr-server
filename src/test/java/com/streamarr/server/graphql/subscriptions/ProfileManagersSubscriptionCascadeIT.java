@@ -76,15 +76,7 @@ class ProfileManagersSubscriptionCascadeIT extends AbstractManagerListsIntegrati
     cast.grant(noah, kit.profile());
     var noahsPage = openedBy(noah, kit.profile());
 
-    done(
-        serverAdmin,
-        "administrativelyDeleteAccount",
-        """
-        mutation { administrativelyDeleteAccount(input: {accountId: "%s",
-          profileCleanup: PRESERVE_PROFILE, replacementManagerAccountId: "%s",
-          reason: "retired"}) { accountId userErrors { __typename } } }
-        """
-            .formatted(kit.account().getId(), mia.account().getId()));
+    deleteAccountKeepingProfile(serverAdmin, kit, mia);
 
     assertManager(nextManager(noahsPage), mia.account().getId(), "DIRECT");
     assertGone(nextManager(noahsPage), kit.account().getId());
@@ -141,15 +133,7 @@ class ProfileManagersSubscriptionCascadeIT extends AbstractManagerListsIntegrati
     var kit = track(auth.createIdentity());
     var miasPage = openedBy(mia);
 
-    done(
-        serverAdmin,
-        "transferProfile",
-        """
-        mutation { transferProfile(input: {profileId: "%s", destinationHouseholdId: "%s",
-          profileManagerAccountId: "%s", reason: "moved out"}) {
-          profile { id } userErrors { __typename } } }
-        """
-            .formatted(alex.getId(), kit.household().getId(), kit.account().getId()));
+    transferProfile(serverAdmin, kit);
 
     assertManager(nextManager(miasPage), kit.account().getId(), "DIRECT");
   }

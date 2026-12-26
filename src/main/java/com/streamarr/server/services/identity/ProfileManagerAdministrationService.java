@@ -432,7 +432,6 @@ public class ProfileManagerAdministrationService {
       return Outcome.rejected(new ManagerRejections.AlreadyManager());
     }
 
-    var now = clock.instant();
     return mutationTransactions.write(
         () -> {
           lockProfile(profileId, ManagerRejections.ProfileNotFound::new);
@@ -442,7 +441,7 @@ public class ProfileManagerAdministrationService {
 
           // The consent this grant makes redundant must not linger as a second live path.
           invitationLifecycle.invalidatePendingForItsAccountByProfileId(
-              profileId, accountId, "granted by override", now);
+              profileId, accountId, "granted by override", clock.instant());
           audit(
               identity,
               SecurityAuditEntry.builder()
