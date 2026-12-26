@@ -561,4 +561,31 @@ final class LowerVariantPlayback {
         .videoPlaybackFacts(Optional.of(facts))
         .build();
   }
+
+  // AV1 Main at 24 fps in the compatible base, with neither HDR10+ nor Dolby Vision.
+  static MediaProbe av1Source(CompatibleBase base, int bitDepth) {
+    return defaultProbeBuilder()
+        .audioChannels(OptionalInt.of(2))
+        .containerFormat(Optional.of("matroska,webm"))
+        .videoCodec("av1")
+        .videoPlaybackFacts(
+            Optional.of(
+                VideoPlaybackFactsFixture.sdrH264FactsBuilder()
+                    .streamIndex(0)
+                    .frameRateRule(VideoPlaybackFactsFixture.declaredRateRule(new Fraction(24, 1)))
+                    .codecFamily(Optional.of(ProbedCodecFamily.AV1))
+                    .bitDepth(OptionalInt.of(bitDepth))
+                    .codecString(Optional.of("av01.0.08M.%02d".formatted(bitDepth)))
+                    .dynamicRange(VideoPlaybackFactsFixture.rangeWithoutEnhancement(base))
+                    .videoProperties(
+                        Optional.of(
+                            VideoStreamProperties.builder()
+                                .codecProfile(Optional.of(VideoCodecProfile.AV1_MAIN))
+                                .codecLevel(OptionalInt.of(40))
+                                .codecTier(Optional.of(VideoCodecTier.MAIN))
+                                .firstFramesRead(true)
+                                .build()))
+                    .build()))
+        .build();
+  }
 }
