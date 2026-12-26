@@ -296,6 +296,11 @@ final class FakeWorkerPlayback {
     return requestWaits.awaitWaiting(request);
   }
 
+  /** Lets {@link #awaitWaiting} return only once the request has looked and waits again. */
+  void forgetWait(BoundedTask<SegmentDelivery> request) {
+    requestWaits.forgetWait(request);
+  }
+
   BoundedTask<SegmentDelivery> startRequest(StreamSession session, String segmentName) {
     var variantLabel = segmentName.substring(0, segmentName.indexOf('/'));
     return requestWaits.start(

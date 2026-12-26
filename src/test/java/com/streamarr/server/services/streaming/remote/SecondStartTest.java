@@ -98,13 +98,16 @@ class SecondStartTest {
     var starts = new StartedJobAttempts(playback.connectWorkerChoosingPauses(1));
     var session = playback.watchingACopy();
     try (var first = playback.requestingTheCopy(session, "segment0.m4s");
-        var second = playback.requestingTheCopy(session, "segment1.m4s")) {
+        var second = playback.requestingTheCopy(session, "segment0.m4s")) {
+      playback.forgetWait(first);
+      playback.forgetWait(second);
       starts.next().refuseCopy();
       var asked = starts.next();
-      try (var third = playback.requestingTheCopy(session, "segment2.m4s")) {
-        for (var segment : List.of("segment0.m4s", "segment1.m4s", "segment2.m4s")) {
-          asked.store(segment);
-        }
+      playback.awaitWaiting(first);
+      playback.awaitWaiting(second);
+      try (var third = playback.requestingTheCopy(session, "segment1.m4s")) {
+        asked.store("segment0.m4s");
+        asked.store("segment1.m4s");
 
         assertThat(asked.preemptionPolicy()).isEqualTo(PREEMPTION_POLICY_LEFT_VARIANT);
         assertThat(first.await(BOUND)).isInstanceOf(SegmentDelivery.Ready.class);

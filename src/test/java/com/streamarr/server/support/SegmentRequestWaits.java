@@ -63,6 +63,11 @@ public final class SegmentRequestWaits {
     return request;
   }
 
+  /** Lets the next {@link #awaitWaiting} return only once the request has begun another wait. */
+  public void forgetWait(BoundedTask<SegmentDelivery> request) {
+    signals.get(request).forgetWait();
+  }
+
   // Each look for the segment begins a new answer, which says whether the request waited after it.
   private static final class Signal {
 
@@ -79,6 +84,10 @@ public final class SegmentRequestWaits {
 
     void waits() {
       waiting.get().complete(true);
+    }
+
+    void forgetWait() {
+      waiting.set(new CompletableFuture<>());
     }
 
     void ends() {
