@@ -1997,9 +1997,8 @@ class ProducerLifecycleServiceTest {
   }
 
   @Test
-  @DisplayName(
-      "Should bound a held request's wait by the time left before the tracked job attempt stalls")
-  void shouldBoundHeldRequestsWaitByTimeLeftBeforeTrackedJobAttemptStalls() {
+  @DisplayName("Should leave six seconds when four seconds have passed since the upload")
+  void shouldLeaveSixSecondsWhenFourSecondsHavePassedSinceTheUpload() {
     var session = startedSession();
     publishDefaultSegments(session, 0, 0);
     recover(session);
