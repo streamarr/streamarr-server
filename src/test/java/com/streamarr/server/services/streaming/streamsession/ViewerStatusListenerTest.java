@@ -61,7 +61,7 @@ class ViewerStatusListenerTest {
     try (var listener = new ViewerStatusListener(lifecycle)) {
       BoundedTask.runWithin(BOUND, () -> news.accept(listener, session.getRegistration()));
 
-      worker.awaitViewerStatus();
+      assertThat(worker.awaitViewerStatus()).as("the listener sends the viewer's status").isTrue();
     }
   }
 
@@ -131,10 +131,9 @@ class ViewerStatusListenerTest {
       }
     }
 
-    private void awaitViewerStatus() throws InterruptedException {
-      assertThat(sending.await(BOUND.toSeconds(), TimeUnit.SECONDS))
-          .as("the listener sends the viewer's status")
-          .isTrue();
+    /** Whether the server has begun to send a viewer's status within the bound. */
+    private boolean awaitViewerStatus() throws InterruptedException {
+      return sending.await(BOUND.toSeconds(), TimeUnit.SECONDS);
     }
   }
 }

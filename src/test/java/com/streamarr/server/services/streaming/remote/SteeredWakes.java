@@ -19,9 +19,9 @@ record SteeredWakes(VariantWakes wakes, Runnable beforeEachTake, Waiting waiting
   }
 
   /** Wakes that do what the given ones do, until the test says otherwise. */
-  static SteeredWakesBuilder steering(VariantWakes wakes) {
+  static SteeredWakesBuilder steering(VariantWakes given) {
     return builder()
-        .wakes(wakes)
+        .wakes(given)
         .beforeEachTake(() -> {})
         .waiting((wake, _, timeout) -> wake.await(timeout));
   }

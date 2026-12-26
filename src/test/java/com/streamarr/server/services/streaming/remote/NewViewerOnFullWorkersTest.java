@@ -292,8 +292,10 @@ class NewViewerOnFullWorkersTest {
             .build();
 
     try (var start = new NewViewers(playback, freed).start()) {
-      starts.next().reportStarted();
+      var asked = starts.next();
+      assertThat(asked.preemptionPolicy()).isEqualTo(PREEMPTION_POLICY_LEFT_VARIANT);
 
+      asked.reportStarted();
       accepted(start.await(BOUND));
     }
   }

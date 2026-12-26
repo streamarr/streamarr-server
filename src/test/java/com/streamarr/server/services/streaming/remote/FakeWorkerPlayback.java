@@ -105,7 +105,8 @@ final class FakeWorkerPlayback {
   /** Playback that sends the news of a worker's report on another thread, as the server does. */
   static FakeWorkerPlayback sendingViewerStatusOnOtherThreads() {
     return new FakeWorkerPlayback(
-        StreamingProperties.builder().build(), rig -> new ViewerStatusListener(rig.lifecycle()));
+        StreamingProperties.builder().build(),
+        streamingRig -> new ViewerStatusListener(streamingRig.lifecycle()));
   }
 
   private FakeWorkerPlayback(
