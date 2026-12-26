@@ -19,7 +19,6 @@ import com.streamarr.server.graphql.inputs.MediaFilterRequest;
 import com.streamarr.server.graphql.inputs.MediaSortInput;
 import com.streamarr.server.graphql.subscriptions.KeyedSubscriptionBroadcaster;
 import com.streamarr.server.graphql.subscriptions.LibraryContentsBroadcasters;
-import com.streamarr.server.services.auth.AuthenticatedIdentity;
 import com.streamarr.server.services.authorization.AuthorizationService;
 import com.streamarr.server.services.events.library.LibraryItemAddedEvent;
 import com.streamarr.server.services.events.library.LibraryItemChangedEvent;
@@ -32,7 +31,6 @@ import graphql.execution.DataFetcherResult;
 import graphql.schema.DataFetchingEnvironment;
 import java.util.Optional;
 import java.util.UUID;
-import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Predicate;
 import lombok.Builder;
 import lombok.RequiredArgsConstructor;
@@ -118,48 +116,20 @@ public class LibraryContentsSubscriptionResolver {
     var identity = authorization.currentIdentity();
     contents.requireSubscriptionProfile(identity);
     var library = parseId(libraryId);
-    var known = new AtomicReference<>(counts.findRestrictedCounts(identity, library));
-    var notices =
-        broadcasters
-            .getItemCountChanges()
-            .register(
-                library,
-                () -> contents.findLibrary(library).isPresent(),
-                () -> missedChange(identity, library, known));
-    return notices.handle((id, sink) -> {
-      var current = counts.findRestrictedCounts(identity, id);
-      var earlier = known.getAndSet(current);
-      // A notice with the same counts would tell a restricted Profile that a hidden item changed.
-      if (current.isPresent() && earlier.filter(current.get()::showsTheSameAs).isPresent()) {
-        return;
-      }
-
-      contents.findLibrary(id).ifPresent(changed -> sink.next(countNotice(changed, current)));
-    });
-  }
-
-  // Compares once after the registration, and keeps those counts for the next notice. They also
-  // hold a title that came before the registration and is hidden for now.
-  private Optional<UUID> missedChange(
-      AuthenticatedIdentity identity,
-      UUID library,
-      AtomicReference<Optional<RestrictedCounts>> known) {
-    var before = known.get();
-    if (before.isEmpty()) {
-      return Optional.empty();
-    }
-
-    var now = counts.findRestrictedCounts(identity, library);
-    var changed = now.filter(found -> !found.showsTheSameAs(before.get())).isPresent();
-    // Without earlier counts the next notice comes in any case.
-    var next = changed ? Optional.<RestrictedCounts>empty() : now;
-    if (known.compareAndSet(before, next)) {
-      return changed ? Optional.of(library) : Optional.empty();
-    }
-
-    // A notice ran meanwhile and compared with the older counts, so the operation compares again.
-    known.set(next);
-    return Optional.of(library);
+    var watched = counts.watch(identity, library);
+    return broadcasters
+        .getItemCountChanges()
+        .register(
+            library,
+            () -> contents.findLibrary(library).isPresent(),
+            () -> watched.missedChange() ? Optional.of(library) : Optional.empty())
+        .handle((id, sink) ->
+            watched
+                .nextNotice()
+                .ifPresent(notice ->
+                    contents
+                        .findLibrary(id)
+                        .ifPresent(changed -> sink.next(countNotice(changed, notice.counts())))));
   }
 
   // The compared counts go with the notice. Counts read again could already hold a later change,

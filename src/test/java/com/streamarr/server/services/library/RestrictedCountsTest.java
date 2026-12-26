@@ -55,6 +55,8 @@ class RestrictedCountsTest {
     assertThatThrownBy(() -> new RestrictedCounts(LIBRARY, UP_TO_TEN, null))
         .isInstanceOf(NullPointerException.class);
     assertThatThrownBy(() -> counts.showsTheSameAs(null)).isInstanceOf(NullPointerException.class);
+    assertThatThrownBy(() -> new WatchedCounts.Notice(null))
+        .isInstanceOf(NullPointerException.class);
     assertThatThrownBy(() -> new CertifiedItemCount(null, unrated, 1))
         .isInstanceOf(NullPointerException.class);
     assertThatThrownBy(() -> new CertifiedItemCount(AlphabetLetter.A, null, 1))

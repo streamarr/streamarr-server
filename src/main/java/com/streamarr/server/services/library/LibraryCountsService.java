@@ -49,11 +49,16 @@ public class LibraryCountsService {
                             .toList())));
   }
 
+  /** The counts that one operation compares its notices with. */
+  public WatchedCounts watch(AuthenticatedIdentity identity, UUID libraryId) {
+    return new WatchedCounts(() -> findRestrictedCounts(identity, libraryId));
+  }
+
   /**
    * What the Library holds now, for a restricted Profile. Empty for an unrestricted one. It decides
    * what a subscriber may learn, so counts that cannot be read fail as an unreadable policy does.
    */
-  public Optional<RestrictedCounts> findRestrictedCounts(
+  private Optional<RestrictedCounts> findRestrictedCounts(
       AuthenticatedIdentity identity, UUID libraryId) {
     var visibility = authorizationService.contentVisibility(identity);
     if (visibility instanceof Unrestricted) {

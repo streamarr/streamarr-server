@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.as;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.InstanceOfAssertFactories.THROWABLE;
 
+import com.google.common.util.concurrent.Uninterruptibles;
 import com.jayway.jsonpath.JsonPath;
 import com.netflix.graphql.dgs.DgsQueryExecutor;
 import com.netflix.graphql.dgs.test.EnableDgsTest;
@@ -29,9 +30,11 @@ import com.streamarr.server.services.library.LibraryContentsService;
 import com.streamarr.server.services.library.LibraryCountsService;
 import graphql.ExecutionResult;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
+import java.time.Duration;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.CountDownLatch;
 import java.util.stream.Collectors;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -46,6 +49,7 @@ import org.springframework.dao.DataAccessResourceFailureException;
 import org.springframework.test.context.bean.override.convention.TestBean;
 import reactor.core.publisher.Flux;
 import reactor.core.publisher.Signal;
+import reactor.core.scheduler.Scheduler;
 import reactor.core.scheduler.Schedulers;
 
 /**
@@ -64,6 +68,9 @@ import reactor.core.scheduler.Schedulers;
     })
 @DisplayName("Item Count Notice Tests")
 class ItemCountNoticeTest {
+
+  private static final Scheduler DELIVERY = Schedulers.newSingle("delivery", true);
+  private static final Duration BOUND = Duration.ofSeconds(5);
 
   private static final FakeLibraryRepository LIBRARIES = new FakeLibraryRepository();
   private static final FakeLibraryMetadataRepository STORED_COUNTS =
@@ -117,7 +124,7 @@ class ItemCountNoticeTest {
             "graphql.subscriptions.delivery-fetch-timeout", "5s");
     return new LibraryContentsBroadcasters(
         new SimpleMeterRegistry(),
-        Schedulers.immediate(),
+        DELIVERY,
         new Binder(new MapConfigurationPropertySource(settings))
             .bindOrCreate("graphql.subscriptions", SubscriptionProperties.class));
   }
@@ -240,7 +247,6 @@ class ItemCountNoticeTest {
     assertThat(deliveredCounts()).containsExactly(Map.of());
   }
 
-  // Another thread delivers, so a notice can come while the registration still reads the counts.
   @Test
   @DisplayName("Should deliver a deletion when its notice comes while the operation registers")
   void shouldDeliverDeletionWhenItsNoticeComesWhileOperationRegisters() {
@@ -251,7 +257,7 @@ class ItemCountNoticeTest {
     TITLES.afterNextRead(() -> {
       storeCeiling(10);
       TITLES.removeLast();
-      announce();
+      announceDuringTheRegistration();
     });
     attachTo(notices);
 
@@ -267,11 +273,28 @@ class ItemCountNoticeTest {
 
     TITLES.afterNextRead(() -> {
       TITLES.removeLast();
-      announce();
+      announceDuringTheRegistration();
     });
     attachTo(notices);
 
     assertThat(deliveredCounts()).containsExactly(Map.of());
+  }
+
+  @Test
+  @DisplayName(
+      "Should deliver an addition once when its notice comes while the operation registers")
+  void shouldDeliverAdditionOnceWhenItsNoticeComesWhileOperationRegisters() {
+    storeCeiling(10);
+    TITLES.add(AlphabetLetter.A, "PG");
+    var notices = open();
+
+    TITLES.afterNextRead(() -> {
+      TITLES.add(AlphabetLetter.B, "PG");
+      announceDuringTheRegistration();
+    });
+    attachTo(notices);
+
+    assertThat(deliveredCounts()).containsExactly(Map.of("A", 1, "B", 1));
   }
 
   @Test
@@ -363,10 +386,25 @@ class ItemCountNoticeTest {
             delivered::add,
             error -> endings.add(Signal.error(error)),
             () -> endings.add(Signal.complete()));
+    assertThat(deliveryRanWithin(BOUND)).isTrue();
   }
 
   private void announce() {
     broadcasters.getItemCountChanges().broadcast(library.getId(), library.getId());
+    assertThat(deliveryRanWithin(BOUND)).isTrue();
+  }
+
+  // The delivery has a thread of its own. It gets the chance to run now, but may have to wait for
+  // the registration.
+  private void announceDuringTheRegistration() {
+    broadcasters.getItemCountChanges().broadcast(library.getId(), library.getId());
+    deliveryRanWithin(Duration.ofMillis(200));
+  }
+
+  private static boolean deliveryRanWithin(Duration bound) {
+    var ran = new CountDownLatch(1);
+    DELIVERY.schedule(ran::countDown);
+    return Uninterruptibles.awaitUninterruptibly(ran, bound);
   }
 
   /** The alphabet index of each notice. It has to add up to the item count beside it. */
