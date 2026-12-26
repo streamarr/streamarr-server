@@ -23,6 +23,7 @@ import com.streamarr.server.services.streaming.delivery.SegmentDelivery;
 import com.streamarr.server.services.streaming.remote.StartedJobAttempts.Started;
 import java.time.Duration;
 import java.util.ArrayList;
+import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
@@ -315,6 +316,28 @@ class NewViewerOnFullWorkersTest {
           .isInstanceOf(PlaybackSessionClosedException.class);
       assertThat(starts.stopped()).containsExactly(asked.jobAttemptId());
       assertThat(playback.knows(asked)).isFalse();
+    }
+  }
+
+  @Test
+  @DisplayName(
+      "Should ask no worker for room when the viewer closes the playback session before the server"
+          + " asks the full worker")
+  void shouldAskNoWorkerForRoomWhenTheViewerClosesThePlaybackSessionBeforeTheServerAsks() {
+    var starts = new StartedJobAttempts(playback.connectWorkerChoosingPauses(1));
+    playback.watching480p();
+    starts.next();
+    var closing = new AtomicReference<NewViewers>();
+    var closed =
+        steering(playback.wakes())
+            .beforeEachTake(() -> closing.get().closeTheLastStarted())
+            .build();
+    closing.set(new NewViewers(playback, closed));
+
+    try (var start = closing.get().start()) {
+      assertThatThrownBy(() -> start.await(BOUND))
+          .isInstanceOf(PlaybackSessionClosedException.class);
+      assertThat(starts.notHandedOutIds()).isEmpty();
     }
   }
 

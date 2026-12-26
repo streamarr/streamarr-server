@@ -19,6 +19,7 @@ import com.streamarr.server.domain.streaming.StreamSession;
 import com.streamarr.server.domain.streaming.TranscodeDecision;
 import com.streamarr.server.domain.streaming.TranscodeHandle;
 import com.streamarr.server.domain.streaming.TranscodeRequest;
+import com.streamarr.server.domain.streaming.ViewerPosition;
 import com.streamarr.server.fakes.AdvanceableSystemClock;
 import com.streamarr.server.fakes.FakeRuntimeStreamSessionRegistry;
 import com.streamarr.server.fakes.FakeSegmentStore;
@@ -36,6 +37,7 @@ import com.streamarr.server.support.SegmentRequestWaits;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.Callable;
@@ -56,6 +58,8 @@ class AudioRenditionProducerDemandTest {
   private static final int OTHER_TRACK = 2;
   private static final Duration STALL_THRESHOLD = Duration.ofMinutes(10);
   private static final Duration BOUND = Duration.ofSeconds(5);
+  private static final ViewerPosition END_OF_SEGMENT_3 =
+      new ViewerPosition(Duration.ofSeconds(24), true);
 
   private final List<UUID> sessionIds = new ArrayList<>();
   private final List<BoundedTask<SegmentDelivery>> requests = new ArrayList<>();
@@ -162,6 +166,38 @@ class AudioRenditionProducerDemandTest {
     assertThat(inFlight(audio(recovering, "segment1.m4s")).await(BOUND))
         .isInstanceOf(SegmentDelivery.Unrecoverable.class);
     assertThat(starts(recovering)).containsExactly(COPY + "@0");
+  }
+
+  @Test
+  @DisplayName(
+      "Should give the position of the requested audio to the new variant's job attempt when the"
+          + " player switches while the audio rendition's request waits")
+  void shouldGiveTheAudioPositionToTheNewVariantWhenThePlayerSwitchesWhileTheAudioRequestWaits() {
+    var switching = startedRenditionsLadderSession();
+    deliveredVideo(switching, FIRST_LISTED_VARIANT, 0);
+    waiting(audio(switching, "segment3.m4s"));
+
+    waiting(video(switching, SWITCHED_VARIANT, 1));
+
+    assertThat(viewerPosition(switching, SWITCHED_VARIANT)).contains(END_OF_SEGMENT_3);
+  }
+
+  @Test
+  @DisplayName(
+      "Should give the position of the requested audio to the new variant's job attempt when the"
+          + " player switches before the audio rendition's request looks for its segment")
+  void shouldGiveTheAudioPositionToTheNewVariantWhenThePlayerSwitchesBeforeTheAudioRequestLooks() {
+    var switching = startedRenditionsLadderSession();
+    deliveredVideo(switching, FIRST_LISTED_VARIANT, 0);
+    segmentStore.holdReads(Set.of("audio/2/segment3.m4s"));
+    var audio = inFlight(audio(switching, "segment3.m4s"));
+    segmentStore.awaitHeldReaders(1);
+    waiting(video(switching, SWITCHED_VARIANT, 1));
+
+    segmentStore.releaseReads(1);
+    requestWaits.awaitWaiting(audio);
+
+    assertThat(viewerPosition(switching, SWITCHED_VARIANT)).contains(END_OF_SEGMENT_3);
   }
 
   @Test
@@ -585,6 +621,10 @@ class AudioRenditionProducerDemandTest {
 
   private boolean seekWaits(UUID sessionId, String variantLabel) {
     return transcodeExecutor.viewerStatus(attemptOf(sessionId, variantLabel)).seekWaits();
+  }
+
+  private Optional<ViewerPosition> viewerPosition(UUID sessionId, String variantLabel) {
+    return transcodeExecutor.viewerStatus(attemptOf(sessionId, variantLabel)).viewerPosition();
   }
 
   private List<String> starts(UUID sessionId) {

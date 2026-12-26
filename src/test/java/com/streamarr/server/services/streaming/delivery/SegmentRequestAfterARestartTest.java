@@ -8,10 +8,13 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import com.streamarr.server.domain.streaming.AudioDecision;
 import com.streamarr.server.domain.streaming.AudioRendition;
+import com.streamarr.server.domain.streaming.ExecutionTargetId;
+import com.streamarr.server.domain.streaming.PreemptionPolicy;
 import com.streamarr.server.domain.streaming.SessionAudioDelivery;
 import com.streamarr.server.domain.streaming.StreamSession;
 import com.streamarr.server.domain.streaming.StreamSessionRegistration;
 import com.streamarr.server.domain.streaming.TranscodeHandle;
+import com.streamarr.server.domain.streaming.TranscodeRequest;
 import com.streamarr.server.domain.streaming.ViewerPosition;
 import com.streamarr.server.domain.streaming.ViewerStatus;
 import com.streamarr.server.fakes.FakePlaybackAuthorityGate;
@@ -206,6 +209,28 @@ class SegmentRequestAfterARestartTest {
     try (var ofTheRestart = request(requested, restarted.get(), 5)) {
       assertThat(StoredSegments.bytes(ofTheRestart.await(BOUND))).containsExactly(1);
     }
+  }
+
+  @Test
+  @DisplayName(
+      "Should ask no worker for room when the stream session ends before its request looks at the"
+          + " job attempt")
+  void shouldAskNoWorkerForRoomWhenTheStreamSessionEndsBeforeItsRequestLooks() throws Exception {
+    workers.makeRoomOn(ExecutionTargetId.LOCAL);
+    workers.limitJobSlots(1);
+    var ended = started();
+    play(ended);
+    workers.markDead(streamSessionId, "480p");
+    play(started(UUID.randomUUID()));
+    segments.afterNextMiss(() -> streaming.endStreamSession(ended.getRegistration()));
+
+    try (var request = request(Requested.VIDEO, ended, 5)) {
+      assertThat(request.await(BOUND)).isInstanceOf(SegmentDelivery.SessionEnded.class);
+    }
+
+    assertThat(workers.getStartedRequests())
+        .extracting(TranscodeRequest::preemptionPolicy)
+        .containsOnly(PreemptionPolicy.NEVER);
   }
 
   @Test

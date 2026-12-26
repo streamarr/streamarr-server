@@ -35,6 +35,7 @@ import com.streamarr.server.domain.streaming.KeyframePositionSource;
 import com.streamarr.server.domain.streaming.KeyframePositions;
 import com.streamarr.server.domain.streaming.KeyframesUnavailableReason;
 import com.streamarr.server.domain.streaming.MediaProbe;
+import com.streamarr.server.domain.streaming.PreemptionPolicy;
 import com.streamarr.server.domain.streaming.QualityVariant;
 import com.streamarr.server.domain.streaming.SessionAudioDelivery;
 import com.streamarr.server.domain.streaming.SourceEndedEarly;
@@ -1142,6 +1143,29 @@ class ProducerLifecycleServiceTest {
     assertThat(recover(played)).isEqualTo(RecoveryResult.EXHAUSTED);
     assertThat(transcodeExecutor.isRunning(reg(id), "1080p")).isTrue();
     assertThat(transcodeExecutor.getStartedTargets()).isEmpty();
+  }
+
+  @Test
+  @DisplayName(
+      "Should ask for room only for the media request when it overtakes the recovery of an"
+          + " initialization request")
+  void shouldAskForRoomOnlyForTheMediaRequestWhenItOvertakesTheRecoveryOfAnInitRequest() {
+    transcodeExecutor.limitCopies(ExecutionTargetId.LOCAL, 0);
+    transcodeExecutor.makeRoomOn(ExecutionTargetId.LOCAL);
+    var id = startedSession().getStreamSessionId();
+    var copy = StreamSession.defaultVariant();
+    var init = lifecycle.prepareRequestedVariant(reg(id), copy, "init.mp4");
+    var media = lifecycle.prepareRequestedVariant(reg(id), copy, "segment0.m4s");
+
+    recover(init);
+    assertThat(transcodeExecutor.getStartedRequests()).isEmpty();
+    // The worker refuses the copy once more before the server asks it to make room.
+    recover(media);
+    recover(media);
+
+    assertThat(transcodeExecutor.getStartedRequests())
+        .extracting(TranscodeRequest::preemptionPolicy)
+        .containsExactly(PreemptionPolicy.LEFT_VARIANT);
   }
 
   private Duration timeUntilStall(StreamSession session) {
