@@ -36,6 +36,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
+import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 
 @Tag("IntegrationTest")
@@ -137,14 +138,18 @@ class LibraryPaginationWorkIT extends AbstractIntegrationTest {
 
     assertThat(plans).isNotEmpty();
     for (var plan : plans) {
-      assertThat(plan.findValues("Actual Rows"))
+      assertThat(plan.findParents("Actual Rows"))
           .as(plan.toPrettyString())
           .isNotEmpty()
-          .allSatisfy(count -> assertThat(count.asLong()).isLessThanOrEqualTo(rows));
-      assertThat(plan.findValues("Rows Removed by Filter"))
-          .as(plan.toPrettyString())
-          .allSatisfy(count -> assertThat(count.asLong()).isLessThanOrEqualTo(rows));
+          .allSatisfy(node -> assertThat(rowsReadBy(node)).isLessThanOrEqualTo(rows));
     }
+  }
+
+  /** PostgreSQL reports both numbers for one loop, and a filter reads the rows that it removes. */
+  private static double rowsReadBy(JsonNode node) {
+    var kept = node.path("Actual Rows").asDouble();
+    var removed = node.path("Rows Removed by Filter").asDouble();
+    return (kept + removed) * node.path("Actual Loops").asDouble();
   }
 
   // Item n has title "title" + n, released n days after FIRST_RELEASE and n minutes long. Every

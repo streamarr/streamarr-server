@@ -39,7 +39,6 @@ import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
-import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -84,9 +83,18 @@ class RestrictedListIT extends AbstractIntegrationTest {
   }
 
   @ParameterizedTest
-  @ValueSource(strings = {"TITLE", "ADDED", "RELEASE_DATE", "RUNTIME"})
+  @CsvSource(
+      delimiter = '|',
+      value = {
+        "TITLE        | Apple,Banana,Cherry,Elderberry",
+        "ADDED        | Elderberry,Apple,Cherry,Banana",
+        "RELEASE_DATE | Banana,Elderberry,Apple,Cherry",
+        "RUNTIME      | Cherry,Banana,Elderberry,Apple"
+      })
   @DisplayName("Should fill every page with visible titles when hidden titles lie between them")
-  void shouldFillEveryPageWithVisibleTitlesWhenHiddenTitlesLieBetweenThem(String sort) {
+  void shouldFillEveryPageWithVisibleTitlesWhenHiddenTitlesLieBetweenThem(
+      String sort, String expected) {
+    var visible = List.of(expected.split(","));
     var library = storeFruitMovies();
     var query =
         "{ library(id: \"%s\") { items(%s, sort: {by: %s}) {"
@@ -94,17 +102,17 @@ class RestrictedListIT extends AbstractIntegrationTest {
             + " pageInfo { hasNextPage hasPreviousPage } } } }";
 
     var first = ask(kid, query.formatted(library.getId(), "first: 3", sort)).at("/library/items");
-    assertThat(titles(first)).containsExactly("Apple", "Banana", "Cherry");
+    assertThat(titles(first)).isEqualTo(visible.subList(0, 3));
     assertThat(first.at("/pageInfo/hasNextPage").asBoolean()).isTrue();
 
     var after = "first: 3, after: " + first.at("/edges/2/cursor");
     var second = ask(kid, query.formatted(library.getId(), after, sort)).at("/library/items");
-    assertThat(titles(second)).containsExactly("Elderberry");
+    assertThat(titles(second)).isEqualTo(visible.subList(3, 4));
     assertThat(second.at("/pageInfo/hasNextPage").asBoolean()).isFalse();
     assertThat(second.at("/pageInfo/hasPreviousPage").asBoolean()).isTrue();
 
     var last = ask(kid, query.formatted(library.getId(), "last: 3", sort)).at("/library/items");
-    assertThat(titles(last)).containsExactly("Banana", "Cherry", "Elderberry");
+    assertThat(titles(last)).isEqualTo(visible.subList(1, 4));
     assertThat(last.at("/pageInfo/hasPreviousPage").asBoolean()).isTrue();
   }
 
@@ -198,7 +206,7 @@ class RestrictedListIT extends AbstractIntegrationTest {
     var newMovies = ask(kid, query.formatted(movies.getId())).at("/library/recentlyAdded");
     assertThat(newMovies.path("edges"))
         .extracting(edge -> edge.at("/node/item/title").asString())
-        .containsExactly("Elderberry", "Cherry", "Banana");
+        .containsExactly("Banana", "Cherry", "Apple");
     assertThat(newMovies.at("/pageInfo/hasNextPage").asBoolean()).isTrue();
 
     var newShows = ask(kid, query.formatted(shows.getId())).at("/library/recentlyAdded");
@@ -282,7 +290,11 @@ class RestrictedListIT extends AbstractIntegrationTest {
         movie.getId(), movieFile.getId(), episodeFile.getMediaId(), episodeFile.getId());
   }
 
+  /** Each sort puts the visible movies in another order, with hidden ones between them. */
   private Library storeFruitMovies() {
+    var arrivals = List.of(2, 1, 6, 3, 4, 5, 0, 7, 8);
+    var releases = List.of(4, 1, 0, 3, 6, 5, 2, 7, 8);
+    var runtimes = List.of(6, 1, 2, 3, 0, 5, 4, 7, 8);
     var library = libraryRepository.saveAndFlush(LibraryFixtureCreator.buildFakeLibrary());
     var ratings =
         Stream.of("G", "R", "TV-Y7", "PG-13", "PG", null, "TV-PG", "NC-17", "NR").toList();
@@ -304,9 +316,9 @@ class RestrictedListIT extends AbstractIntegrationTest {
                   .title(titles.get(rank))
                   .titleSort(titles.get(rank))
                   .contentRating(us(ratings.get(rank)))
-                  .addedAt(FIRST_ARRIVAL.plusSeconds(rank))
-                  .releaseDate(FIRST_RELEASE.plusDays(rank))
-                  .runtime(60 + rank)
+                  .addedAt(FIRST_ARRIVAL.plusSeconds(arrivals.get(rank)))
+                  .releaseDate(FIRST_RELEASE.plusDays(releases.get(rank)))
+                  .runtime(60 + runtimes.get(rank))
                   .library(library)
                   .build());
       storeFile(movie.getId(), library);
