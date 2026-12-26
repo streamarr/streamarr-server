@@ -1453,4 +1453,24 @@ class CopyOverTheUploadBudgetTest {
     assertThat(returned.formatChange()).contains(PlaybackFormatChange.HDR_NOT_KEPT);
     assertThat(returned.formatChangeCause()).isEmpty();
   }
+
+  // The budget has room for the copy again by the time that the earlier track returns.
+  @Test
+  @DisplayName(
+      "Should take back HDR_NOT_KEPT and its cause when a subtitle switch from an SDR encode fails"
+          + " and the earlier track returns in the HDR copy")
+  void shouldTakeBackHdrNotKeptAndItsCauseWhenTheTrackBeforeAFailedSwitchReturnsInTheHdrCopy() {
+    var burnedIn = burnASubtitleInOverTheBudget();
+    server.setInternetUploadMegabitsPerSecond(500);
+
+    var returned = server.rejectCurrentFormatAttempt(burnedIn, command);
+
+    assertThat(burnedIn.formatChange()).contains(PlaybackFormatChange.HDR_NOT_KEPT);
+    assertThat(burnedIn.formatChangeCause()).contains(new UploadBudgetCause(11));
+    assertThat(returned.trackSwitchFailure()).contains(SwitchedTrack.SUBTITLE);
+    assertACopyPlays(returned);
+    assertThat(sessionOf(returned).getVideoRange()).isEqualTo(VideoRange.PQ);
+    assertThat(returned.formatChange()).isEmpty();
+    assertThat(returned.formatChangeCause()).isEmpty();
+  }
 }

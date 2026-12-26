@@ -2182,36 +2182,6 @@ class PlaybackSessionServiceTest {
             Optional.of(PlaybackFormatChange.HDR_NOT_KEPT)));
   }
 
-  // ADR 0106: SDR played before the switch, and the format attempt on the earlier track plays PQ.
-  @Test
-  @DisplayName(
-      "Should take back HDR_NOT_KEPT when an audio switch after SDR replaced a PQ encode fails"
-          + " before its first media segment and the earlier track plays PQ again")
-  void shouldTakeBackHdrNotKeptWhenASwitchAfterSdrReplacedAPqEncodeReturnsToPq() {
-    streams.sourceProbe = pqSourceWithTwoAudioTracks();
-    streams.audioDelivery = aReplacementAudioTrackBeside(1, 2);
-    streams.copiesTheSource = false;
-    streams.encodeFormat = EncodeFormat.hdr(VideoRange.PQ);
-    var command = startCommand().build();
-    var pq = accepted(service.start(command));
-    streams.encodeFormat = EncodeFormat.SDR_8_BIT;
-    var sdr = service.reportFormatFailure(report(pq, command).build()).orElseThrow();
-    streams.audioDelivery = aReplacementAudioTrackBeside(2, 1);
-    service.switchAudioTrack(audioSwitch(sdr, command, 1));
-    var switched = service.access(request(pq, command)).orElseThrow();
-    streams.audioDelivery = aReplacementAudioTrackBeside(1, 2);
-    streams.encodeFormat = EncodeFormat.hdr(VideoRange.PQ);
-
-    service.reportFormatFailure(report(switched, command).build());
-
-    var returned = service.access(request(pq, command)).orElseThrow();
-    assertThat(sdr.formatChange()).contains(PlaybackFormatChange.HDR_NOT_KEPT);
-    assertThat(returned.currentFormatAttempt()).isInstanceOf(PlaybackFormatAttempt.Ready.class);
-    assertThat(returned.decisions().getLast().video().output().videoRange())
-        .isEqualTo(VideoRange.PQ);
-    assertThat(returned.formatChange()).isEmpty();
-  }
-
   // ADR 0106: the first switch's SDR never played, but the second switch's SDR did.
   @Test
   @DisplayName(
