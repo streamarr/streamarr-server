@@ -17,6 +17,9 @@ public enum BitstreamRewrite {
    * and lists {@link #NORMALIZE_DOLBY_VISION_RECORD} for the profile 8.1 record.
    */
   CONVERT_DOLBY_VISION_PROFILE_7_TO_8_1,
-  /** Names the assumed matrix in every H.264 SPS and the sample entry's colour box (ADR 0013). */
+  /**
+   * Names the assumed source matrix in every sequence parameter set and in a {@code colr} box of an
+   * H.264 copy (ADR 0087).
+   */
   NAME_ASSUMED_SOURCE_MATRIX
 }
