@@ -136,7 +136,7 @@ sealed interface CurrentFormatAttempt {
     }
 
     /** The stream session that a stream request started again, which plays {@code choice}. */
-    static Ready startedAgain(@NonNull StreamSessionFacts streamSession, PlayingChoice choice) {
+    static Ready startedAgain(StreamSessionFacts streamSession, PlayingChoice choice) {
       return builder()
           .streamSession(streamSession)
           .shortCopy(Optional.empty())

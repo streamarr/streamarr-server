@@ -35,7 +35,7 @@ record PlayingChoice(
   }
 
   /** What a playback session plays that started again on {@code choice} (ADR 0119). */
-  static PlayingChoice startedAgainOn(@NonNull SignedChoice choice) {
+  static PlayingChoice startedAgainOn(SignedChoice choice) {
     var playbackChoice =
         choice.formatChange().filter(PlayingChoice::playsInAuto).isPresent()
             ? VideoQuality.AUTO

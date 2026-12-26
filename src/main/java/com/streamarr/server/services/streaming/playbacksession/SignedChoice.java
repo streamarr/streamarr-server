@@ -14,13 +14,13 @@ public record SignedChoice(
     @NonNull Optional<PlaybackFormatChange> formatChange,
     @NonNull Optional<UploadBudgetCause> formatChangeCause) {
 
-  static SignedChoice of(@NonNull PlaybackSessionSnapshot snapshot) {
+  static SignedChoice of(PlaybackSessionSnapshot snapshot) {
     return new SignedChoice(
         snapshot.requestedChoice(), snapshot.formatChange(), snapshot.formatChangeCause());
   }
 
   /** The requested playback choice without a format change. */
-  public static SignedChoice of(@NonNull VideoQuality requestedChoice) {
+  public static SignedChoice of(VideoQuality requestedChoice) {
     return new SignedChoice(requestedChoice, Optional.empty(), Optional.empty());
   }
 
