@@ -22,6 +22,9 @@ public record SubjectReference(@NonNull String type, @NonNull UUID id) {
   /** One ProfileManager invitation. */
   public static final String PROFILE_MANAGER_INVITATION_TYPE = "PROFILE_MANAGER_INVITATION";
 
+  /** One playback report. */
+  public static final String PLAYBACK_REPORT_TYPE = "PLAYBACK_REPORT";
+
   public static SubjectReference profileShare(UUID shareId) {
     return new SubjectReference(PROFILE_SHARE_TYPE, shareId);
   }
@@ -36,5 +39,9 @@ public record SubjectReference(@NonNull String type, @NonNull UUID id) {
 
   public static SubjectReference profileManagerInvitation(UUID invitationId) {
     return new SubjectReference(PROFILE_MANAGER_INVITATION_TYPE, invitationId);
+  }
+
+  public static SubjectReference playbackReport(UUID playbackReportId) {
+    return new SubjectReference(PLAYBACK_REPORT_TYPE, playbackReportId);
   }
 }

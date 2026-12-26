@@ -2,6 +2,7 @@ package com.streamarr.server.services.notification;
 
 import com.streamarr.server.domain.notification.NotificationKind;
 import com.streamarr.server.domain.notification.NotificationKinds;
+import com.streamarr.server.services.events.notification.PlaybackReportNotificationKinds;
 import com.streamarr.server.services.events.notification.ProfileManagementNotificationKinds;
 import com.streamarr.server.services.events.notification.SharingNotificationKinds;
 import java.util.Map;
@@ -15,7 +16,7 @@ import org.springframework.stereotype.Component;
 
 /**
  * The kinds the module reads back by their stored names: the sharing kinds, the Profile management
- * kinds, and any kind a bean contributes.
+ * kinds, the playback report kind, and any kind a bean contributes.
  */
 @Component
 public class NotificationKindCatalog implements NotificationKinds {
@@ -27,6 +28,7 @@ public class NotificationKindCatalog implements NotificationKinds {
         Stream.of(
                 SharingNotificationKinds.ALL.stream(),
                 ProfileManagementNotificationKinds.ALL.stream(),
+                PlaybackReportNotificationKinds.ALL.stream(),
                 contributed.orderedStream())
             .flatMap(Function.identity())
             .collect(Collectors.toUnmodifiableMap(NotificationKind::name, Function.identity()));

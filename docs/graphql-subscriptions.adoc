@@ -554,6 +554,7 @@ The hourly deletion of reports older than 30 days does not arrive.
 Such a report may stay on an open page until the next read.
 When a ServerAdmin opens it, `playbackReport` is `null`, and `markPlaybackReportRead` answers that the report no longer exists.
 The deletion can lower the number of unread reports, and the next change or read has the right number again.
+It also dismisses the Notifications about the report, and that change arrives in `notificationsChanged`, as <<Notifications>> describes.
 
 === Building current state
 

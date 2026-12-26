@@ -17,6 +17,9 @@ public interface UserAccountRepositoryContract {
   /** Creates a Household whose first Account is its HouseholdAdmin, and answers that Account. */
   UserAccount createHouseholdAdmin();
 
+  /** Creates a ServerAdmin, enabled or disabled, and answers its Account. */
+  UserAccount createServerAdmin(boolean enabled);
+
   /** Creates a HouseholdMember of the Account's Household, and answers the member. */
   UserAccount createHouseholdMemberBeside(UserAccount account);
 
@@ -30,5 +33,20 @@ public interface UserAccountRepositoryContract {
 
     assertThat(repository().lockHouseholdAdminIds(admin.getHouseholdId()))
         .containsExactly(admin.getId());
+  }
+
+  @Test
+  @DisplayName(
+      "Should answer the ServerAdmins, enabled or not, without the Personal Profile's own Account"
+          + " when locking them")
+  default void shouldAnswerTheServerAdminsWithoutThePersonalProfilesOwnAccountWhenLockingThem() {
+    var own = createServerAdmin(true);
+    var enabled = createServerAdmin(true);
+    var disabled = createServerAdmin(false);
+    var householdAdmin = createHouseholdAdmin();
+
+    assertThat(repository().lockServerAdminIdsExceptOwnerOf(own.getPersonalProfileId()))
+        .contains(enabled.getId(), disabled.getId())
+        .doesNotContain(own.getId(), householdAdmin.getId());
   }
 }

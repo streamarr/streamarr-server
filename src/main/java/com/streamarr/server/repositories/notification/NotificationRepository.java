@@ -49,8 +49,8 @@ public interface NotificationRepository {
 
   /**
    * Deletes up to {@code limit} Notifications of history whose latest event is before the cutoff,
-   * and answers how many: news that its recipient read, and requests that an event resolved or that
-   * read as expired at the instant. The delete states history and age in its own condition.
+   * and answers how many: read news, and requests that an event resolved or that read as expired at
+   * the instant. It leaves out the ones that another transaction has locked.
    */
   int deleteHistoryBefore(Instant cutoff, Instant now, int limit);
 

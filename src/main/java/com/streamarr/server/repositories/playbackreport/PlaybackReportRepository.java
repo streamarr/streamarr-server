@@ -4,7 +4,9 @@ import com.streamarr.server.domain.pagination.Row;
 import com.streamarr.server.domain.pagination.Seek;
 import com.streamarr.server.domain.playbackreport.NewPlaybackReport;
 import com.streamarr.server.domain.playbackreport.PlaybackReportSubmission;
+import com.streamarr.server.domain.playbackreport.ReportedMedia;
 import com.streamarr.server.domain.playbackreport.StoredPlaybackReport;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.Collection;
 import java.util.List;
@@ -23,8 +25,14 @@ public interface PlaybackReportRepository {
 
   Optional<StoredPlaybackReport> findById(UUID id);
 
-  /** The reports that the Profile shared, which the database deletes together with it. */
-  List<UUID> findIdsByProfileId(UUID profileId);
+  /**
+   * The reports that the Profile shared, which the database deletes together with it. Each is held
+   * until the surrounding transaction ends, so the hourly deletion leaves it out.
+   */
+  List<UUID> lockIdsByProfileId(UUID profileId);
+
+  /** What the media file is called now. Empty without a matched movie or episode with a title. */
+  Optional<ReportedMedia> findMediaOf(UUID mediaFileId);
 
   /** The stored reports among the ids, each at its place in the list, in no order. */
   List<Row<StoredPlaybackReport>> rowsWithIds(Collection<UUID> ids);
@@ -41,8 +49,9 @@ public interface PlaybackReportRepository {
   boolean markRead(UUID id, Instant readAt);
 
   /**
-   * Deletes the reports shared before the cutoff and answers how many. It leaves out a report that
-   * another transaction has locked, so it never waits.
+   * Deletes up to {@code limit} reports shared before the cutoff, oldest first, and answers which.
+   * It leaves out a report that another transaction has locked. Every later lock wait of the
+   * surrounding transaction fails after {@code lockWaitLimit}.
    */
-  int deleteSharedBefore(Instant cutoff);
+  List<UUID> deleteSharedBefore(Instant cutoff, int limit, Duration lockWaitLimit);
 }

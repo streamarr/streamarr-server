@@ -184,6 +184,17 @@ public class UserAccountRepositoryCustomImpl implements UserAccountRepositoryCus
   }
 
   @Override
+  public Set<UUID> lockServerAdminIdsExceptOwnerOf(UUID personalProfileId) {
+    return dsl.select(USER_ACCOUNT.ID)
+        .from(USER_ACCOUNT)
+        .where(USER_ACCOUNT.SERVER_ADMIN.isTrue())
+        .and(USER_ACCOUNT.PERSONAL_PROFILE_ID.ne(personalProfileId))
+        .orderBy(USER_ACCOUNT.ID)
+        .forShare()
+        .fetchSet(USER_ACCOUNT.ID);
+  }
+
+  @Override
   public Optional<UUID> lockSelfManagerId(UUID profileId) {
     return dsl.select(USER_ACCOUNT.ID)
         .from(USER_ACCOUNT)

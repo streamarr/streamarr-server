@@ -46,7 +46,9 @@ import org.jooq.DSLContext;
 import org.jooq.Field;
 import org.jooq.InsertOnDuplicateStep;
 import org.jooq.JSONB;
+import org.jooq.Record1;
 import org.jooq.Record3;
+import org.jooq.SelectSeekStep1;
 import org.jooq.impl.SQLDataType;
 import org.springframework.stereotype.Repository;
 
@@ -104,36 +106,47 @@ public class JooqNotificationRepository implements NotificationRepository {
     var at = val(resolution.at().atOffset(ZoneOffset.UTC));
     var beforeTheExpiry = NOTIFICATION.EXPIRES_AT.isNull().or(at.lt(NOTIFICATION.EXPIRES_AT));
     var resolved = RequestResolution.valueOf(resolution.resolution().name());
+    var unresolved =
+        NOTIFICATION
+            .KIND
+            .eq(resolution.kind().name())
+            .and(NOTIFICATION.SUBJECT_TYPE.eq(resolution.subject().type()))
+            .and(NOTIFICATION.SUBJECT_ID.eq(resolution.subject().id()))
+            .and(NOTIFICATION.FORM.eq(inline(NotificationForm.REQUEST)))
+            .and(NOTIFICATION.RESOLUTION.isNull());
     return dsl.update(NOTIFICATION)
         .set(
             NOTIFICATION.RESOLUTION,
             when(beforeTheExpiry, inline(resolved)).otherwise(inline(RequestResolution.EXPIRED)))
         .set(NOTIFICATION.RESOLVED_AT, when(beforeTheExpiry, at).otherwise(NOTIFICATION.EXPIRES_AT))
         .set(NOTIFICATION.SNAPSHOT, snapshotAnswering(resolution, beforeTheExpiry))
-        .where(NOTIFICATION.KIND.eq(resolution.kind().name()))
-        .and(NOTIFICATION.SUBJECT_TYPE.eq(resolution.subject().type()))
-        .and(NOTIFICATION.SUBJECT_ID.eq(resolution.subject().id()))
-        .and(NOTIFICATION.FORM.eq(inline(NotificationForm.REQUEST)))
-        .and(NOTIFICATION.RESOLUTION.isNull())
+        .where(NOTIFICATION.ID.in(idsInLockOrder(unresolved).forUpdate()))
         .returningResult(NOTIFICATION.ID, NOTIFICATION.RECIPIENT_TYPE, NOTIFICATION.RECIPIENT_ID)
         .fetch(JooqNotificationRepository::changed);
   }
 
   @Override
   public List<ChangedNotification> dismiss(DismissalSelector selector) {
+    var dismissed =
+        selected(selector.targets())
+            .and(
+                selector
+                    .recipient()
+                    .map(JooqNotificationRepository::ofRecipient)
+                    .orElse(noCondition()))
+            .and(ofKinds(selector.kinds()))
+            .and(selector.form().map(JooqNotificationRepository::ofForm).orElse(noCondition()));
     return dsl.deleteFrom(NOTIFICATION)
-        .where(selected(selector.targets()))
-        .and(
-            selector.recipient().map(JooqNotificationRepository::ofRecipient).orElse(noCondition()))
-        .and(ofKinds(selector.kinds()))
-        .and(selector.form().map(JooqNotificationRepository::ofForm).orElse(noCondition()))
+        .where(NOTIFICATION.ID.in(idsInLockOrder(dismissed).forUpdate()))
         .returningResult(NOTIFICATION.ID, NOTIFICATION.RECIPIENT_TYPE, NOTIFICATION.RECIPIENT_ID)
         .fetch(JooqNotificationRepository::changed);
   }
 
   @Override
   public void deleteOfRecipient(RecipientReference recipient) {
-    dsl.deleteFrom(NOTIFICATION).where(ofRecipient(recipient)).execute();
+    dsl.deleteFrom(NOTIFICATION)
+        .where(NOTIFICATION.ID.in(idsInLockOrder(ofRecipient(recipient)).forUpdate()))
+        .execute();
   }
 
   @Override
@@ -141,14 +154,8 @@ public class JooqNotificationRepository implements NotificationRepository {
     var agedHistory =
         NOTIFICATION.LATEST_EVENT_AT.lt(cutoff.atOffset(ZoneOffset.UTC)).and(historyAt(now));
     return dsl.deleteFrom(NOTIFICATION)
-        .where(agedHistory)
-        .and(
-            NOTIFICATION.ID.in(
-                select(NOTIFICATION.ID)
-                    .from(NOTIFICATION)
-                    .where(agedHistory)
-                    .orderBy(NOTIFICATION.ID)
-                    .limit(limit)))
+        .where(
+            NOTIFICATION.ID.in(idsInLockOrder(agedHistory).limit(limit).forUpdate().skipLocked()))
         .execute();
   }
 
@@ -177,13 +184,18 @@ public class JooqNotificationRepository implements NotificationRepository {
   @Override
   public List<ChangedNotification> markRead(
       RecipientReference recipient, Collection<UUID> notificationIds, Instant now) {
+    var marked = readableOf(recipient).and(NOTIFICATION.ID.in(notificationIds)).and(unreadAt(now));
     return dsl.update(NOTIFICATION)
         .set(NOTIFICATION.READ_AT, now.atOffset(ZoneOffset.UTC))
-        .where(readableOf(recipient))
-        .and(NOTIFICATION.ID.in(notificationIds))
-        .and(unreadAt(now))
+        .where(NOTIFICATION.ID.in(idsInLockOrder(marked).forUpdate()))
         .returningResult(NOTIFICATION.ID, NOTIFICATION.RECIPIENT_TYPE, NOTIFICATION.RECIPIENT_ID)
         .fetch(JooqNotificationRepository::changed);
+  }
+
+  // Statements that lock some of the same Notifications in different orders can deadlock, such as a
+  // mark of a page and a dismissal. So a statement that changes several locks them by id first.
+  private static SelectSeekStep1<Record1<UUID>, UUID> idsInLockOrder(Condition condition) {
+    return select(NOTIFICATION.ID).from(NOTIFICATION).where(condition).orderBy(NOTIFICATION.ID);
   }
 
   // Unread at the instant: not marked read, not resolved by an event, and, for a request, before

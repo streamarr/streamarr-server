@@ -1,17 +1,26 @@
 package com.streamarr.server.repositories.playbackreport;
 
+import static com.streamarr.server.jooq.generated.tables.BaseCollectable.BASE_COLLECTABLE;
+import static com.streamarr.server.jooq.generated.tables.Episode.EPISODE;
 import static com.streamarr.server.jooq.generated.tables.MediaFile.MEDIA_FILE;
+import static com.streamarr.server.jooq.generated.tables.Movie.MOVIE;
 import static com.streamarr.server.jooq.generated.tables.PlaybackReport.PLAYBACK_REPORT;
 import static com.streamarr.server.jooq.generated.tables.Profile.PROFILE;
+import static com.streamarr.server.jooq.generated.tables.Season.SEASON;
 import static org.jooq.impl.DSL.select;
+import static org.jooq.impl.DSL.when;
 
 import com.streamarr.server.domain.pagination.Row;
 import com.streamarr.server.domain.pagination.Seek;
 import com.streamarr.server.domain.playbackreport.DecidedPlaybackMessage;
 import com.streamarr.server.domain.playbackreport.NewPlaybackReport;
 import com.streamarr.server.domain.playbackreport.PlaybackReportSubmission;
+import com.streamarr.server.domain.playbackreport.ReportedMedia;
+import com.streamarr.server.domain.playbackreport.ReportedMedia.EpisodePlace;
 import com.streamarr.server.domain.playbackreport.StoredPlaybackReport;
 import com.streamarr.server.repositories.Keyset;
+import com.streamarr.server.repositories.PostgresTransactionLocks;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
@@ -20,6 +29,7 @@ import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
+import org.apache.commons.lang3.StringUtils;
 import org.jooq.DSLContext;
 import org.jooq.Field;
 import org.jooq.Record;
@@ -40,6 +50,7 @@ public class JooqPlaybackReportRepository implements PlaybackReportRepository {
   private static final Field<UUID> STORED_MEDIA_FILE_ID = MEDIA_FILE.ID.as("stored_media_file_id");
 
   private final DSLContext dsl;
+  private final PostgresTransactionLocks transactionLocks;
 
   @Override
   public UUID save(NewPlaybackReport report) {
@@ -87,11 +98,40 @@ public class JooqPlaybackReportRepository implements PlaybackReportRepository {
   }
 
   @Override
-  public List<UUID> findIdsByProfileId(UUID profileId) {
+  public List<UUID> lockIdsByProfileId(UUID profileId) {
     return dsl.select(PLAYBACK_REPORT.ID)
         .from(PLAYBACK_REPORT)
         .where(PLAYBACK_REPORT.PROFILE_ID.eq(profileId))
+        .orderBy(PLAYBACK_REPORT.ID)
+        .forUpdate()
         .fetch(PLAYBACK_REPORT.ID);
+  }
+
+  @Override
+  public Optional<ReportedMedia> findMediaOf(UUID mediaFileId) {
+    var series = BASE_COLLECTABLE.as("series_collectable");
+    var title =
+        when(MOVIE.ID.isNotNull(), BASE_COLLECTABLE.TITLE).otherwise(series.TITLE).as("title");
+    return dsl.select(title, SEASON.SEASON_NUMBER, EPISODE.EPISODE_NUMBER)
+        .from(MEDIA_FILE)
+        .join(BASE_COLLECTABLE)
+        .on(BASE_COLLECTABLE.ID.eq(MEDIA_FILE.MEDIA_ID))
+        .leftJoin(MOVIE)
+        .on(MOVIE.ID.eq(BASE_COLLECTABLE.ID))
+        .leftJoin(EPISODE)
+        .on(EPISODE.ID.eq(BASE_COLLECTABLE.ID))
+        .leftJoin(SEASON)
+        .on(SEASON.ID.eq(EPISODE.SEASON_ID))
+        .leftJoin(series)
+        .on(series.ID.eq(SEASON.SERIES_ID))
+        .where(MEDIA_FILE.ID.eq(mediaFileId))
+        .fetchOptional()
+        .filter(row -> StringUtils.isNotBlank(row.value1()))
+        .map(row -> new ReportedMedia(row.value1(), placeOf(row.value2(), row.value3())));
+  }
+
+  private static Optional<EpisodePlace> placeOf(Integer seasonNumber, Integer episodeNumber) {
+    return Optional.ofNullable(episodeNumber).map(number -> new EpisodePlace(seasonNumber, number));
   }
 
   @Override
@@ -120,14 +160,20 @@ public class JooqPlaybackReportRepository implements PlaybackReportRepository {
   }
 
   @Override
-  public int deleteSharedBefore(Instant cutoff) {
+  public List<UUID> deleteSharedBefore(Instant cutoff, int limit, Duration lockWaitLimit) {
+    transactionLocks.limitLockWait(lockWaitLimit);
     var expired =
         select(PLAYBACK_REPORT.ID)
             .from(PLAYBACK_REPORT)
             .where(PLAYBACK_REPORT.SHARED_AT.lt(cutoff.atOffset(ZoneOffset.UTC)))
+            .orderBy(PLAYBACK_REPORT.SHARED_AT, PLAYBACK_REPORT.ID)
+            .limit(limit)
             .forUpdate()
             .skipLocked();
-    return dsl.deleteFrom(PLAYBACK_REPORT).where(PLAYBACK_REPORT.ID.in(expired)).execute();
+    return dsl.deleteFrom(PLAYBACK_REPORT)
+        .where(PLAYBACK_REPORT.ID.in(expired))
+        .returningResult(PLAYBACK_REPORT.ID)
+        .fetch(PLAYBACK_REPORT.ID);
   }
 
   private SelectOnConditionStep<Record> selectReports() {

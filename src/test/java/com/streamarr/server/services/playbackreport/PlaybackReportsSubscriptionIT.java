@@ -73,6 +73,18 @@ class PlaybackReportsSubscriptionIT extends AbstractIntegrationTest {
       }
       """
           .formatted(EDGE);
+  private static final String NOTIFICATIONS_SUBSCRIPTION =
+      """
+      subscription {
+        notificationsChanged {
+          unreadNotificationCount
+          notifications {
+            ... on NotificationEdge { node { id } }
+            ... on RemovedFromList { nodeId }
+          }
+        }
+      }
+      """;
   private static final String QUERY =
       "query { unreadPlaybackReportCount playbackReports { edges { %s } } }".formatted(EDGE);
 
@@ -88,6 +100,7 @@ class PlaybackReportsSubscriptionIT extends AbstractIntegrationTest {
   @Autowired private PlaybackReportRepository reports;
   @Autowired private PlaybackReportAdministrationService playbackReports;
   @Autowired private PlaybackReportRetentionSweeper sweeper;
+  @Autowired private PlaybackReportNotifications notifications;
   @Autowired private ProfileAdministrationService profileAdministration;
   @Autowired private ProfileLifecycleService profileLifecycle;
   @Autowired private HouseholdDeletionService householdDeletion;
@@ -320,6 +333,37 @@ class PlaybackReportsSubscriptionIT extends AbstractIntegrationTest {
     assertThat(reports.findById(expired)).isEmpty();
     assertThat(changedIds(change)).containsExactly(next.toString());
     assertThat(change.path("unreadPlaybackReportCount").asInt()).isEqualTo(1);
+  }
+
+  @Test
+  @DisplayName(
+      "Should place and remove the Notification in an open list when a report is shared and the"
+          + " server deletes it after 30 days")
+  void shouldPlaceAndRemoveTheNotificationInAnOpenListWhenAReportIsSharedAndTheServerDeletesIt() {
+    var socket = connect(auth.accountBearer(admin));
+    socket.subscribe(OPERATION, NOTIFICATIONS_SUBSCRIPTION);
+    activeSubscriptions.awaitCount("notificationsChanged", 1);
+    var report =
+        newReportBuilder()
+            .profileId(viewer.profile().getId())
+            .sharedAt(Instant.now().minus(Duration.ofDays(30)).minusSeconds(1))
+            .build();
+
+    transactionTemplate.executeWithoutResult(
+        _ -> notifications.reportShared(reports.save(report), report));
+    var told = notificationsChangeIn(socket);
+    sweeper.sweep();
+    var dismissed = notificationsChangeIn(socket);
+
+    assertThat(told.path("unreadNotificationCount").asInt()).isEqualTo(1);
+    var placed = told.at("/notifications/0/node/id").asString();
+    assertThat(placed).isNotEmpty();
+    assertThat(dismissed.path("unreadNotificationCount").asInt()).isZero();
+    assertThat(dismissed.at("/notifications/0/nodeId").asString()).isEqualTo(placed);
+  }
+
+  private static JsonNode notificationsChangeIn(GraphQlTransportWsTestClient socket) {
+    return socket.nextMessageFor(OPERATION).at("/payload/data/notificationsChanged");
   }
 
   @Test

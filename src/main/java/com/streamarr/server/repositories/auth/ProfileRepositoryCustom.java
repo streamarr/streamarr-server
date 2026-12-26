@@ -83,6 +83,13 @@ public interface ProfileRepositoryCustom {
   boolean lockById(UUID profileId);
 
   /**
+   * Holds the Profile until the surrounding transaction ends, so it is not deleted and no second
+   * caller of this gets it. Rows that refer to the Profile can still be written meanwhile, because
+   * their writers may hold Accounts that this transaction comes to later.
+   */
+  void lockWhileReferenced(UUID profileId);
+
+  /**
    * Locks every Profile whose home is the Household and the Personal Profiles of the Accounts, all
    * in one PostgreSQL {@code uuid} order.
    */

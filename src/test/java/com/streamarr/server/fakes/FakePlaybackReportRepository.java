@@ -6,10 +6,14 @@ import com.streamarr.server.domain.pagination.Seek;
 import com.streamarr.server.domain.pagination.SortValue;
 import com.streamarr.server.domain.playbackreport.NewPlaybackReport;
 import com.streamarr.server.domain.playbackreport.PlaybackReportSubmission;
+import com.streamarr.server.domain.playbackreport.ReportedMedia;
 import com.streamarr.server.domain.playbackreport.StoredPlaybackReport;
 import com.streamarr.server.repositories.playbackreport.PlaybackReportRepository;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.Collection;
+import java.util.Comparator;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -22,6 +26,12 @@ public final class FakePlaybackReportRepository implements PlaybackReportReposit
 
   private final Map<UUID, StoredPlaybackReport> reports = new LinkedHashMap<>();
   private final Map<PlaybackReportSubmission, UUID> idsBySubmission = new LinkedHashMap<>();
+  private final Map<UUID, ReportedMedia> mediaByFileId = new HashMap<>();
+
+  /** Matches the media file to a movie or episode. */
+  public void match(UUID mediaFileId, ReportedMedia media) {
+    mediaByFileId.put(mediaFileId, media);
+  }
 
   /** The reports in the order they were stored. */
   public List<StoredPlaybackReport> storedReports() {
@@ -80,11 +90,16 @@ public final class FakePlaybackReportRepository implements PlaybackReportReposit
   }
 
   @Override
-  public List<UUID> findIdsByProfileId(UUID profileId) {
+  public List<UUID> lockIdsByProfileId(UUID profileId) {
     return reports.values().stream()
         .filter(report -> report.profileId().equals(profileId))
         .map(StoredPlaybackReport::id)
         .toList();
+  }
+
+  @Override
+  public Optional<ReportedMedia> findMediaOf(UUID mediaFileId) {
+    return Optional.ofNullable(mediaByFileId.get(mediaFileId));
   }
 
   @Override
@@ -107,10 +122,18 @@ public final class FakePlaybackReportRepository implements PlaybackReportReposit
   }
 
   @Override
-  public int deleteSharedBefore(Instant cutoff) {
-    var before = reports.size();
-    reports.values().removeIf(report -> report.sharedAt().isBefore(cutoff));
-    return before - reports.size();
+  public List<UUID> deleteSharedBefore(Instant cutoff, int limit, Duration lockWaitLimit) {
+    var deleted =
+        reports.values().stream()
+            .filter(report -> report.sharedAt().isBefore(cutoff))
+            .sorted(
+                Comparator.comparing(StoredPlaybackReport::sharedAt)
+                    .thenComparing(report -> report.id().toString()))
+            .map(StoredPlaybackReport::id)
+            .limit(limit)
+            .toList();
+    deleted.forEach(reports::remove);
+    return deleted;
   }
 
   @Override

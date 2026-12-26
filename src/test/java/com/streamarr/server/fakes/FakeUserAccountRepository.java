@@ -119,6 +119,15 @@ public class FakeUserAccountRepository extends FakeJpaRepository<UserAccount>
   }
 
   @Override
+  public Set<UUID> lockServerAdminIdsExceptOwnerOf(UUID personalProfileId) {
+    return database.values().stream()
+        .filter(UserAccount::isServerAdmin)
+        .filter(account -> !personalProfileId.equals(account.getPersonalProfileId()))
+        .map(UserAccount::getId)
+        .collect(Collectors.toSet());
+  }
+
+  @Override
   public Optional<UUID> lockSelfManagerId(UUID profileId) {
     throw new UnsupportedOperationException(
         "No unit test locks a Personal Profile's own Account yet: give the fake a contract test against the real repository"
