@@ -19,7 +19,7 @@ import java.util.Set;
 
 /**
  * The real engine, except that it throws where Cedar would parse the schema or the policies again:
- * for a decision when either is not cached, and for every separate validation of facts.
+ * for a decision when either is not cached, and for every validation after startup.
  */
 final class ParsedOnceEngine implements AuthorizationEngine {
 
@@ -40,9 +40,14 @@ final class ParsedOnceEngine implements AuthorizationEngine {
     return engine.isAuthorized(request, policySet, entities);
   }
 
-  /** Startup validates the policies before it caches them. */
+  /** Startup validates the policies before it caches them, so a cached one was validated before. */
   @Override
   public ValidationResponse validate(ValidationRequest request) throws AuthException {
+    var schemaKey = request.getSchema().cacheKey();
+    if (schemaKey.isPresent() || request.getPolicySet().cacheKey().isPresent()) {
+      throw parsesAgain();
+    }
+
     return engine.validate(request);
   }
 
