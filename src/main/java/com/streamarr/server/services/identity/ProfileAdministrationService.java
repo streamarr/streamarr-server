@@ -524,9 +524,9 @@ public class ProfileAdministrationService {
       case LIFT_FINAL_RESTRICTION, RESTRICT_SOVEREIGN_ADULT ->
           userAccountRepository
               .findByPersonalProfileId(profileId)
-              .ifPresent(linked -> managerLifecycle.announceOwnAccount(profileId, linked.getId()));
+              .ifPresent(linked -> managerLifecycle.announceOwnAccount(linked.getId(), profileId));
       case ORDINARY_EDIT, KIND_CHANGE -> {
-        // The Profile stays as restricted as it was.
+        // Whether its own Account manages the Profile stays the same.
       }
     }
   }

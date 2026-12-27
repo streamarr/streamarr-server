@@ -131,7 +131,9 @@ public class UserAccountRepositoryCustomImpl implements UserAccountRepositoryCus
   public List<Row<UserAccount>> rowsManaging(UUID profileId, Seek seek) {
     var query =
         OWN_ACCOUNT_THEN_BY_NAME.rowsBeyond(
-            accountsBeside(profileId), ProfileAuthorityConditions.managedBy(USER_ACCOUNT.ID), seek);
+            accountsJoinedToProfile(profileId),
+            ProfileAuthorityConditions.managedBy(USER_ACCOUNT.ID),
+            seek);
     return JooqQueryHelper.nativeRows(
         entityManager, query, UserAccount.class, OWN_ACCOUNT_THEN_BY_NAME);
   }
@@ -139,7 +141,7 @@ public class UserAccountRepositoryCustomImpl implements UserAccountRepositoryCus
   @Override
   public Optional<Row<UserAccount>> findRowManaging(UUID profileId, UUID accountId) {
     var query =
-        accountsBeside(profileId)
+        accountsJoinedToProfile(profileId)
             .where(ProfileAuthorityConditions.managedBy(USER_ACCOUNT.ID))
             .and(USER_ACCOUNT.ID.eq(accountId));
     return JooqQueryHelper.nativeRows(
@@ -148,7 +150,7 @@ public class UserAccountRepositoryCustomImpl implements UserAccountRepositoryCus
         .findFirst();
   }
 
-  private SelectOnConditionStep<Record> accountsBeside(UUID profileId) {
+  private SelectOnConditionStep<Record> accountsJoinedToProfile(UUID profileId) {
     return OWN_ACCOUNT_THEN_BY_NAME
         .selectFrom(dsl, USER_ACCOUNT)
         .join(PROFILE)

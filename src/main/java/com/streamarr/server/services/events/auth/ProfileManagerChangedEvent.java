@@ -4,7 +4,8 @@ import java.util.UUID;
 import lombok.NonNull;
 
 /**
- * A write made the Account one of the Profile's managers or ended that; published inside the
- * writer's transaction. Whether it manages the Profile now is what the Profile's managers say.
+ * A write changed whether or how the Account manages the Profile; published inside the writer's
+ * transaction. An Account that lost its grant may still manage its own Profile, so a listener reads
+ * the Profile's managers again.
  */
 public record ProfileManagerChangedEvent(@NonNull UUID profileId, @NonNull UUID accountId) {}

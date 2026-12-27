@@ -352,7 +352,7 @@ public class AccountInvitationService {
                 .enabled(true)
                 .build());
     if (!profile.isRestricted()) {
-      managerLifecycle.announceOwnAccount(profileId, account.getId());
+      managerLifecycle.announceOwnAccount(account.getId(), profileId);
     }
 
     var requesterAccountId =

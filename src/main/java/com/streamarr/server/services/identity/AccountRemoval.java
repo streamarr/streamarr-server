@@ -180,7 +180,7 @@ class AccountRemoval {
     managerInvitationLifecycle.invalidatePendingForItsAccountByProfileId(
         profileId, replacementManagerAccountId, "named Account became a manager", clock.instant());
     shareLifecycle.convertMembershipShareToOrdinaryShare(profileId, sourceHouseholdId);
-    announceOwnAccountLeaves(profileId, account.getId());
+    announceOwnAccountLeaves(account.getId(), profileId);
     deleteAccountRow(account);
     if (sourceHouseholdId.equals(destinationHouseholdId)) {
       return;
@@ -199,11 +199,11 @@ class AccountRemoval {
   }
 
   // The Account of a restricted Profile is not one of its managers, so nothing changes for them.
-  private void announceOwnAccountLeaves(UUID profileId, UUID accountId) {
+  private void announceOwnAccountLeaves(UUID accountId, UUID profileId) {
     profileRepository
         .findByIdAndReloadFromDatabase(profileId)
         .filter(profile -> !profile.isRestricted())
-        .ifPresent(profile -> managerLifecycle.announceOwnAccount(profile.getId(), accountId));
+        .ifPresent(profile -> managerLifecycle.announceOwnAccount(accountId, profile.getId()));
   }
 
   /** Deletes an unlinked Profile with its selections and pending Profile-bound artifacts. */
