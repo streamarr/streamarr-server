@@ -1,11 +1,20 @@
 package com.streamarr.server.graphql.subscriptions;
 
+import static com.streamarr.server.jooq.generated.tables.ProfileManager.PROFILE_MANAGER;
 import static com.streamarr.server.jooq.generated.tables.ProfileManagerInvitation.PROFILE_MANAGER_INVITATION;
+import static com.streamarr.server.jooq.generated.tables.UserAccount.USER_ACCOUNT;
+import static com.streamarr.server.support.AuditActorSetting.nameActorIn;
 import static com.streamarr.server.support.GraphQlResults.firstErrorCode;
+import static com.streamarr.server.support.PostgresLockTestSupport.awaitBlockedBackendPidRunning;
+import static com.streamarr.server.support.PostgresLockTestSupport.backendPid;
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.streamarr.server.domain.auth.ProfileManagerInvitation;
+import com.streamarr.server.domain.auth.ProfileManagerInvitationStatus;
+import com.streamarr.server.domain.auth.SystemActor;
 import com.streamarr.server.domain.auth.WaitingInvitationChange;
 import com.streamarr.server.domain.auth.WaitingInvitationChange.Readers;
+import com.streamarr.server.repositories.auth.ProfileManagerInvitationRepository;
 import com.streamarr.server.services.auth.ManagerInvitationExpirySweeper;
 import com.streamarr.server.services.events.auth.ProfileManagerChangedEvent;
 import com.streamarr.server.services.identity.ManagerListChangesService;
@@ -16,7 +25,12 @@ import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
+import javax.sql.DataSource;
 import org.jooq.DSLContext;
+import org.jooq.SQLDialect;
+import org.jooq.impl.DSL;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
@@ -29,7 +43,7 @@ import tools.jackson.databind.JsonNode;
 
 /**
  * Who follows a Profile's managers and invitations, decided again before each change, and what no
- * change may tell them (ADR 0024 §Read authorization, §Invitations).
+ * change may tell them (ADR 0024).
  */
 @Tag("IntegrationTest")
 @DisplayName("Profile Managers Subscription Access Integration Tests")
@@ -39,6 +53,8 @@ class ProfileManagersSubscriptionAccessIT extends AbstractManagerListsIntegratio
   @Autowired private ManagerInvitationExpirySweeper sweeper;
   @Autowired private TransactionTemplate transactions;
   @Autowired private ManagerListChangesService managerListChanges;
+  @Autowired private ProfileManagerInvitationRepository invitations;
+  @Autowired private DataSource dataSource;
 
   @Test
   @DisplayName(
@@ -46,11 +62,11 @@ class ProfileManagersSubscriptionAccessIT extends AbstractManagerListsIntegratio
           + " again when a manager leaves")
   void shouldDeliverNothingMoreUntilTheyManageTheProfileAgainWhenAManagerLeaves() {
     var serverAdmin = track(auth.createAdminIdentity());
+    var waiting = invite(mia, addressOfNobody());
     var noahsPage = openedBy(noah);
 
     stopManaging(noah);
-    var unseen = invite(mia, addressOfNobody());
-    cancel(mia, unseen);
+    assertNothingFor(noah, waiting);
     grantByServerAdmin(serverAdmin, noah);
     var seen = invite(mia, addressOfNobody());
 
@@ -63,14 +79,35 @@ class ProfileManagersSubscriptionAccessIT extends AbstractManagerListsIntegratio
   @Test
   @DisplayName("Should deliver nothing while the Account is disabled when a manager is disabled")
   void shouldDeliverNothingWhileTheAccountIsDisabledWhenAManagerIsDisabled() {
+    var waiting = invite(mia, addressOfNobody());
     var noahsPage = openedBy(noah);
 
     cast.enable(noah, false);
-    cancel(mia, invite(mia, addressOfNobody()));
+    assertNothingFor(noah, waiting);
     cast.enable(noah, true);
     var seen = invite(mia, addressOfNobody());
 
     assertWaiting(nextInvitation(noahsPage), seen);
+  }
+
+  // Asked directly, not through the open page: the page decides on a thread of its own, perhaps
+  // only
+  // once the reader may read the lists again.
+  private void assertNothingFor(TestIdentity reader, String waitingInvitationId) {
+    var identity = auth.identityOf(reader);
+    var invitationId = UUID.fromString(waitingInvitationId);
+
+    assertThat(managerListChanges.managerChange(identity, changeOf(mia))).isEmpty();
+    assertThat(managerListChanges.invitationChange(identity, sent(invitationId))).isEmpty();
+  }
+
+  private ProfileManagerChangedEvent changeOf(TestIdentity manager) {
+    return new ProfileManagerChangedEvent(alex.getId(), manager.account().getId());
+  }
+
+  private WaitingInvitationChange sent(UUID invitationId) {
+    return new WaitingInvitationChange(
+        alex.getId(), invitationId, Readers.MANAGERS_AND_SERVER_ADMINS);
   }
 
   @Test
@@ -83,16 +120,70 @@ class ProfileManagersSubscriptionAccessIT extends AbstractManagerListsIntegratio
     deleteAccount(track(auth.createAdminIdentity()), kit);
 
     var kitAsReader = auth.identityOf(kit);
-    assertThat(
-            managerListChanges.managerChange(
-                kitAsReader, new ProfileManagerChangedEvent(alex.getId(), kit.account().getId())))
-        .isEmpty();
-    assertThat(
-            managerListChanges.invitationChange(
-                kitAsReader,
-                new WaitingInvitationChange(
-                    alex.getId(), invitationId, Readers.MANAGERS_AND_SERVER_ADMINS)))
-        .isEmpty();
+    assertThat(managerListChanges.managerChange(kitAsReader, changeOf(kit))).isEmpty();
+    assertThat(managerListChanges.invitationChange(kitAsReader, sent(invitationId))).isEmpty();
+  }
+
+  @Test
+  @DisplayName(
+      "Should still show the managers the invitation when its own change arrives after the invited"
+          + " Account was deleted")
+  void shouldStillShowTheManagersTheInvitationWhenItsChangeArrivesAfterItsAccountWasDeleted() {
+    var serverAdmin = track(auth.createAdminIdentity());
+    var kit = auth.createHouseholdMemberIdentity(track(auth.createIdentity()));
+    var invitationId = UUID.fromString(invite(noah, kit.account().getEmail()));
+
+    deleteAccount(serverAdmin, kit);
+
+    assertThat(listed(mia, invitationId)).isTrue();
+    assertThat(listed(serverAdmin, invitationId)).isFalse();
+  }
+
+  /** Whether the reader's list holds the invitation when the change that sent it is delivered. */
+  private boolean listed(TestIdentity reader, UUID invitationId) {
+    return managerListChanges
+        .invitationChange(auth.identityOf(reader), sent(invitationId))
+        .orElseThrow()
+        .row()
+        .isPresent();
+  }
+
+  @Test
+  @DisplayName(
+      "Should deliver the inviter's name from the time of the decision when the reader loses the"
+          + " list and the inviter is renamed meanwhile")
+  void shouldDeliverTheInvitersNameAtTheDecisionWhenTheReaderLosesTheListMeanwhile()
+      throws Exception {
+    var change = sent(UUID.fromString(invite(mia, addressOfNobody())));
+    var reader = auth.identityOf(noah);
+
+    try (var executor = Executors.newVirtualThreadPerTaskExecutor();
+        var observer = dataSource.getConnection();
+        var writer = dataSource.getConnection()) {
+      writer.setAutoCommit(false);
+      var writes = DSL.using(writer, SQLDialect.POSTGRES);
+      writes.execute("LOCK TABLE profile_manager_invitation IN ACCESS EXCLUSIVE MODE");
+      var delivered = executor.submit(() -> managerListChanges.invitationChange(reader, change));
+      awaitBlockedBackendPidRunning(
+          observer, backendPid(writer), "%from%profile_manager_invitation%");
+
+      nameActorIn(writer, SystemActor.ID.toString());
+      writes
+          .deleteFrom(PROFILE_MANAGER)
+          .where(PROFILE_MANAGER.ACCOUNT_ID.eq(noah.account().getId()))
+          .execute();
+      writes
+          .update(USER_ACCOUNT)
+          .set(USER_ACCOUNT.DISPLAY_NAME, "Renamed")
+          .where(USER_ACCOUNT.ID.eq(mia.account().getId()))
+          .execute();
+      writer.commit();
+
+      var listed = delivered.get(10, TimeUnit.SECONDS).orElseThrow().row().orElseThrow().item();
+      assertThat(listed.names().inviterDisplayName()).isEqualTo(mia.account().getDisplayName());
+    }
+
+    assertThat(managerListChanges.invitationChange(reader, change)).isEmpty();
   }
 
   @Test
@@ -135,8 +226,10 @@ class ProfileManagersSubscriptionAccessIT extends AbstractManagerListsIntegratio
 
   @ParameterizedTest(name = "{0}")
   @EnumSource(Address.class)
-  @DisplayName("Should deliver the same changes to the managers whoever has the invited address")
-  void shouldDeliverTheSameChangesToTheManagersWhoeverHasTheInvitedAddress(Address whose) {
+  @DisplayName(
+      "Should deliver the same changes to the managers when the invited address is anyone's or"
+          + " nobody's")
+  void shouldDeliverTheSameChangesToTheManagersWhenTheAddressIsAnyonesOrNobodys(Address whose) {
     var miasPage = openedBy(mia);
     var address = address(whose);
 
@@ -226,6 +319,10 @@ class ProfileManagersSubscriptionAccessIT extends AbstractManagerListsIntegratio
     sweeper.sweep();
     var next = invite(noah, addressOfNobody());
 
+    assertThat(invitations.findById(UUID.fromString(lapsing)))
+        .get()
+        .extracting(ProfileManagerInvitation::getStatus)
+        .isEqualTo(ProfileManagerInvitationStatus.EXPIRED);
     assertThat(pages).hasSize(2).allSatisfy(page -> assertWaiting(nextInvitation(page), next));
   }
 
@@ -273,8 +370,8 @@ class ProfileManagersSubscriptionAccessIT extends AbstractManagerListsIntegratio
 
   @ParameterizedTest(name = "a ServerAdmin: {0}")
   @ValueSource(booleans = {true, false})
-  @DisplayName("Should refuse a Profile that does not exist as one that the caller may not read")
-  void shouldRefuseAProfileThatDoesNotExistAsOneThatTheCallerMayNotRead(boolean serverAdmin) {
+  @DisplayName("Should give the same refusal when the Profile does not exist or may not be read")
+  void shouldGiveTheSameRefusalWhenTheProfileDoesNotExistOrMayNotBeRead(boolean serverAdmin) {
     var caller = track(serverAdmin ? auth.createAdminIdentity() : auth.createIdentity());
     var stranger = track(auth.createIdentity());
 
@@ -291,9 +388,9 @@ class ProfileManagersSubscriptionAccessIT extends AbstractManagerListsIntegratio
     var adminsPage = openedBy(track(auth.createAdminIdentity()));
 
     var invitationId = invite(noah, addressOfNobody());
+    assertWaiting(nextInvitation(adminsPage), invitationId);
     stopManaging(noah);
 
-    assertWaiting(nextInvitation(adminsPage), invitationId);
     assertGone(nextInvitation(adminsPage), invitationId);
     assertGone(nextManager(adminsPage), noah.account().getId());
   }

@@ -12,7 +12,7 @@ import org.junit.jupiter.api.Test;
 
 /**
  * An open list of a Profile's managers follows the changes that nobody made to the managers
- * themselves: to an Account, a Household or the Profile (ADR 0024 §ProfileManager).
+ * themselves: to an Account, a Household or the Profile (ADR 0024).
  */
 @Tag("IntegrationTest")
 @DisplayName("Profile Managers Subscription Cascade Integration Tests")

@@ -695,8 +695,9 @@ class ProfileAdministrationServiceTest {
     authorization.decidePolicyWith(_ ->
         new Decision.Allowed<>(new ProfilePolicyTransition(ProfileKind.ADULT, 12, classification)));
 
-    service.setProfileContentCeiling(identity(), personal.getId(), 12);
+    var outcome = service.setProfileContentCeiling(identity(), personal.getId(), 12);
 
+    assertThat(outcome).isInstanceOf(Outcome.Accepted.class);
     assertThat(managerEvents.getEventsOfType(ProfileManagerChangedEvent.class))
         .isEqualTo(
             announced

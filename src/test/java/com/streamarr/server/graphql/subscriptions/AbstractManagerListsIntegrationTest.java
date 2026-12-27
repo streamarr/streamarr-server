@@ -1,6 +1,5 @@
 package com.streamarr.server.graphql.subscriptions;
 
-import static com.streamarr.server.support.GraphQlResults.firstErrorCode;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.streamarr.server.AbstractIntegrationTest;
@@ -107,7 +106,11 @@ abstract class AbstractManagerListsIntegrationTest extends AbstractIntegrationTe
   }
 
   final GraphQlTransportWsTestClient openedBy(TestIdentity reader, Profile profile) {
-    var socket = connect(auth.accountBearer(reader));
+    return openedWith(auth.accountBearer(reader), profile);
+  }
+
+  final GraphQlTransportWsTestClient openedWith(String bearer, Profile profile) {
+    var socket = connect(bearer);
     follow(socket, MANAGERS, managerChangesOf(profile.getId()));
     follow(socket, INVITATIONS, invitationChangesOf(profile.getId()));
     return socket;
@@ -144,7 +147,7 @@ abstract class AbstractManagerListsIntegrationTest extends AbstractIntegrationTe
   static JsonNode nextChange(GraphQlTransportWsTestClient page, String field) {
     var message = page.nextMessageFor(field);
     assertThat(message.path("type").asString()).as("%s", message).isEqualTo("next");
-    assertThat(firstErrorCode(message.path("payload"))).as("%s", message).isEmpty();
+    assertThat(message.path("payload").has("errors")).as("%s", message).isFalse();
     return message.path("payload").path("data").path(field);
   }
 

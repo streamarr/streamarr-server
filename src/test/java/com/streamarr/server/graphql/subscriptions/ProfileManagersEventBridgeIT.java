@@ -203,6 +203,25 @@ class ProfileManagersEventBridgeIT extends AbstractManagerListsIntegrationTest {
     assertThat(received.take()).isEqualTo(committed);
   }
 
+  @Test
+  @DisplayName("Should give no server instance an invitation's change when the change rolls back")
+  void shouldGiveNoServerInstanceAnInvitationsChangeWhenTheChangeRollsBack() {
+    var profileId = UUID.randomUUID();
+    var receivedHere = recording(invitationChanges, readByServerAdmins(profileId));
+    var receivedThere = recording(otherInvitationChanges, readByServerAdmins(profileId));
+    var rolledBack = changed(profileId, ProfileManagerInvitationStatus.PENDING);
+    var committed = changed(profileId, ProfileManagerInvitationStatus.PENDING);
+
+    transactions.executeWithoutResult(transaction -> {
+      events.publishEvent(event(rolledBack, new ManagerInvitationAction.StoppedWaiting()));
+      transaction.setRollbackOnly();
+    });
+    commit(committed, new ManagerInvitationAction.StoppedWaiting());
+
+    assertThat(receivedHere.take().invitationId()).isEqualTo(committed.invitationId());
+    assertThat(receivedThere.take().invitationId()).isEqualTo(committed.invitationId());
+  }
+
   @ParameterizedTest(name = "{0}")
   @MethodSource("unreadableChanges")
   @DisplayName(
@@ -231,9 +250,12 @@ class ProfileManagersEventBridgeIT extends AbstractManagerListsIntegrationTest {
   }
 
   private void commit(ChangedManagerInvitation invitation, ManagerInvitationAction action) {
-    transactions.executeWithoutResult(_ ->
-        events.publishEvent(
-            new ProfileManagerInvitationChangedEvent(invitation, action, Instant.now())));
+    transactions.executeWithoutResult(_ -> events.publishEvent(event(invitation, action)));
+  }
+
+  private static ProfileManagerInvitationChangedEvent event(
+      ChangedManagerInvitation invitation, ManagerInvitationAction action) {
+    return new ProfileManagerInvitationChangedEvent(invitation, action, Instant.now());
   }
 
   private static ChangedManagerInvitation changed(

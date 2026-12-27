@@ -34,8 +34,9 @@ class ProfileManagersOrderIT extends AbstractIntegrationTest {
 
   @ParameterizedTest(name = "{0}")
   @ValueSource(strings = {"C", "en-US-x-icu", "sv-SE-x-icu"})
-  @DisplayName("Should list the managers in the order of their keys whatever the collation")
-  void shouldListTheManagersInTheOrderOfTheirKeysWhateverTheCollation(String collation) {
+  @DisplayName(
+      "Should keep the managers in the byte order of their names when the collation differs")
+  void shouldKeepTheManagersInTheByteOrderOfTheirNamesWhenTheCollationDiffers(String collation) {
     jdbc.execute(
         "ALTER TABLE user_account ALTER COLUMN display_name TYPE TEXT COLLATE \"%s\""
             .formatted(collation));
@@ -50,8 +51,9 @@ class ProfileManagersOrderIT extends AbstractIntegrationTest {
     var rows =
         accounts.rowsManaging(own.profile().getId(), firstSeek(ManagerListOrder.MANAGERS, 20));
 
-    assertThat(rows).hasSize(8);
-    assertThat(rows.getFirst().item().getId()).isEqualTo(own.account().getId());
+    assertThat(rows)
+        .extracting(row -> row.item().getDisplayName())
+        .containsExactly("Zoe", "_ann", "abe b", "Abe-a", "Zed", "Åsa", "Émile", "émile z");
     assertThat(rows)
         .extracting(row -> OrderKey.encode(ManagerListOrder.MANAGERS, row.position()))
         .isSorted();

@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import com.streamarr.server.support.AuthTestSupport.TestIdentity;
 import java.util.List;
+import lombok.Builder;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
@@ -126,9 +127,11 @@ class ProfileManagersSubscriptionIT extends AbstractManagerListsIntegrationTest 
     assertThat(managers).extracting(edge -> edge.path("orderKey").asString()).isSorted();
     assertThat(managers).hasSize(4);
     assertThat(invitations).extracting(edge -> edge.path("orderKey").asString()).isSorted();
-    assertThat(placesOf(addedManagers)).isSubsetOf(placesOf(managers));
-    assertThat(placesOf(addedInvitations))
-        .containsExactlyElementsOf(placesOf(invitations.reversed()));
+    assertThat(placesOf(addedManagers, "accountId"))
+        .doesNotHaveDuplicates()
+        .isSubsetOf(placesOf(managers, "accountId"));
+    assertThat(placesOf(addedInvitations, "id"))
+        .containsExactlyElementsOf(placesOf(invitations.reversed(), "id"));
   }
 
   @Test
@@ -158,21 +161,21 @@ class ProfileManagersSubscriptionIT extends AbstractManagerListsIntegrationTest 
 
     var invitationId = invite(mia, addressOfNobody());
     assertWaiting(nextInvitation(alexsPage), invitationId);
-    var ownInvitationId =
-        done(
-                noah,
-                "inviteProfileManager",
-                """
-                mutation { inviteProfileManager(input: {profileId: "%s", recipientEmail: "%s"}) {
-                  issued { invitation { id } } userErrors { __typename } } }
-                """
-                    .formatted(noah.profile().getId(), addressOfNobody()))
-            .at("/issued/invitation/id")
-            .asString();
+    var ownInvitationId = invite(noah, noah.profile(), addressOfNobody());
 
     var change = nextChange(noahsOwnProfile, INVITATIONS);
     assertThat(change.path("profileId").asString()).isEqualTo(noah.profile().getId().toString());
     assertWaiting(change.path("placement"), ownInvitationId);
+  }
+
+  @Test
+  @DisplayName("Should follow the page's Profile when the session has another Profile selected")
+  void shouldFollowThePagesProfileWhenTheSessionHasAnotherProfileSelected() {
+    var noahsPage = openedWith(auth.profileBearer(noah), alex);
+
+    var invitationId = invite(mia, addressOfNobody());
+
+    assertWaiting(nextInvitation(noahsPage), invitationId);
   }
 
   private List<JsonNode> edgesOf(TestIdentity reader, String query, String idField) {
@@ -187,9 +190,17 @@ class ProfileManagersSubscriptionIT extends AbstractManagerListsIntegrationTest 
         .toList();
   }
 
-  private static List<String> placesOf(List<JsonNode> edges) {
+  private static List<Place> placesOf(List<JsonNode> edges, String idField) {
     return edges.stream()
-        .map(edge -> edge.path("cursor").asString() + " " + edge.path("orderKey").asString())
+        .map(edge ->
+            Place.builder()
+                .itemId(edge.path("node").path(idField).asString())
+                .cursor(edge.path("cursor").asString())
+                .orderKey(edge.path("orderKey").asString())
+                .build())
         .toList();
   }
+
+  @Builder
+  private record Place(String itemId, String cursor, String orderKey) {}
 }
