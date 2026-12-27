@@ -9,6 +9,8 @@ import java.util.Optional;
 import java.util.concurrent.Callable;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
 
 /**
@@ -68,11 +70,41 @@ public final class SegmentRequestWaits {
     signals.get(request).forgetWait();
   }
 
+  /** Holds the waiting request at its next look until {@link #letLook}, so another looks first. */
+  public void holdAtTheNextLook(BoundedTask<SegmentDelivery> request) {
+    signals.get(request).holdAtTheNextLook();
+  }
+
+  public void letLook(BoundedTask<SegmentDelivery> request) {
+    signals.get(request).letLook();
+  }
+
   // Each look for the segment begins a new answer, which says whether the request waited after it.
   private static final class Signal {
 
     private final AtomicReference<CompletableFuture<Boolean>> waiting =
         new AtomicReference<>(new CompletableFuture<>());
+    private final AtomicReference<CountDownLatch> hold =
+        new AtomicReference<>(new CountDownLatch(0));
+
+    void holdAtTheNextLook() {
+      hold.set(new CountDownLatch(1));
+    }
+
+    void letLook() {
+      hold.get().countDown();
+    }
+
+    private void awaitTheEndOfTheHold() {
+      try {
+        assertThat(hold.get().await(BOUND.toNanos(), TimeUnit.NANOSECONDS))
+            .as("the test let the held request look")
+            .isTrue();
+      } catch (InterruptedException interrupted) {
+        Thread.currentThread().interrupt();
+        throw new AssertionError("Interrupted while a test held the request", interrupted);
+      }
+    }
 
     CompletableFuture<Boolean> waiting() {
       return waiting.get();
@@ -80,6 +112,7 @@ public final class SegmentRequestWaits {
 
     void looks() {
       waiting.updateAndGet(answer -> answer.isDone() ? new CompletableFuture<>() : answer);
+      awaitTheEndOfTheHold();
     }
 
     void waits() {

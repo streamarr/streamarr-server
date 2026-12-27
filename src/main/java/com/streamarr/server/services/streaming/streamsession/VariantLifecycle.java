@@ -255,14 +255,35 @@ abstract sealed class VariantLifecycle permits CopyVariantLifecycle, EncodeVaria
     var index = SegmentNames.indexOf(name).orElseThrow();
     // A failed dispatch still leaves the seek for recovery to finish.
     dispatch.seekStarted(media, request);
+    var askedForRoom = workerAskedForRoom(media);
     if (!stopAndCheckCurrentAttempt(media, observed.get().attemptId())) {
       return false;
     }
 
-    dispatch.start(media, index);
+    startRelocated(media, index, askedForRoom);
     registry().touch(media.registration(), Instant.now());
     log.info("Relocated variant {} of session {} to segment {}", media.label(), media.id(), index);
     return true;
+  }
+
+  // Its report that the job attempt has started can still wait for the session mutex.
+  private Optional<ExecutionTargetId> workerAskedForRoom(VariantMedia media) {
+    return media
+        .handle()
+        .map(TranscodeHandle::attemptId)
+        .filter(waitForRoom::isMakingRoomFor)
+        .flatMap(
+            _ -> jobAttemptControl().runningExecutionTarget(media.registration(), media.label()));
+  }
+
+  // Every worker refused a start that may stop no left variant, so the worker that was asked for
+  // room is asked again.
+  private void startRelocated(
+      VariantMedia media, int index, Optional<ExecutionTargetId> askedForRoom) {
+    var started = askedForRoom.filter(worker -> startMakingRoomOn(worker, media, index).isEmpty());
+    if (started.isEmpty()) {
+      dispatch.start(media, index);
+    }
   }
 
   private enum Positioning {

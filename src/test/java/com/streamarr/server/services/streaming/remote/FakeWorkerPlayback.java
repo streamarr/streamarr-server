@@ -301,6 +301,15 @@ final class FakeWorkerPlayback {
     requestWaits.forgetWait(request);
   }
 
+  /** Holds the waiting request at its next look until {@link #letLook}, so another looks first. */
+  void holdAtTheNextLook(BoundedTask<SegmentDelivery> request) {
+    requestWaits.holdAtTheNextLook(request);
+  }
+
+  void letLook(BoundedTask<SegmentDelivery> request) {
+    requestWaits.letLook(request);
+  }
+
   BoundedTask<SegmentDelivery> startRequest(StreamSession session, String segmentName) {
     var variantLabel = segmentName.substring(0, segmentName.indexOf('/'));
     return requestWaits.start(

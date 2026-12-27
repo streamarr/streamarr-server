@@ -1168,6 +1168,78 @@ class ProducerLifecycleServiceTest {
         .containsExactly(PreemptionPolicy.LEFT_VARIANT);
   }
 
+  @Test
+  @DisplayName(
+      "Should ask for room again from the earlier media segment when another request asked for room"
+          + " from a later one first")
+  void shouldAskForRoomAgainFromTheEarlierSegmentWhenAnotherRequestAskedFromALaterOneFirst() {
+    refuseEveryEncodeThatMayStopNoLeftVariant();
+
+    assertAsksForRoomAgainFromTheEarlierSegment(startedLadderSession().getRegistration());
+  }
+
+  // The stream session started again, so its first request starts the job attempt.
+  @Test
+  @DisplayName(
+      "Should ask for room again from the earlier media segment when an initialization request"
+          + " started the refused job attempt and a request for a later media segment looks first")
+  void shouldAskForRoomAgainFromTheEarlierSegmentWhenAnInitRequestStartedTheRefusedJobAttempt() {
+    refuseEveryEncodeThatMayStopNoLeftVariant();
+    var session = defaultLadderSessionBuilder().build();
+    lifecycle.register(session);
+
+    assertAsksForRoomAgainFromTheEarlierSegment(session.getRegistration());
+  }
+
+  @Test
+  @DisplayName(
+      "Should ask the next full worker for room from the earlier media segment when the worker that"
+          + " was asked from a later one cannot be reached")
+  void shouldAskTheNextFullWorkerFromTheEarlierSegmentWhenTheAskedWorkerCannotBeReached() {
+    var other = new ExecutionTargetId("other-full-worker");
+    transcodeExecutor.setExecutionTargets(List.of(ExecutionTargetId.LOCAL, other));
+    refuseEveryEncodeThatMayStopNoLeftVariant();
+    transcodeExecutor.limitEncodes(other, 0);
+    transcodeExecutor.makeRoomOn(other);
+    var registration = startedLadderSession().getRegistration();
+    var earlier = lifecycle.prepareRequestedVariant(registration, "480p", "480p/segment0.m4s");
+    var later = lifecycle.prepareRequestedVariant(registration, "480p", "480p/segment1.m4s");
+    // Each worker first refuses a start that may stop no left variant, and is then asked for room.
+    recover(later);
+    recover(later);
+    transcodeExecutor.failNextSend(transcodeExecutor.getStartedTargets().getLast());
+
+    assertThat(recover(earlier)).isEqualTo(RecoveryResult.WAITING);
+    assertThat(recover(earlier)).isEqualTo(RecoveryResult.WAITING);
+
+    assertThat(transcodeExecutor.getStartedTargets())
+        .containsExactlyInAnyOrder(ExecutionTargetId.LOCAL, other);
+    assertAskedForRoomFromTheLaterAndThenTheEarlierSegment();
+  }
+
+  private void refuseEveryEncodeThatMayStopNoLeftVariant() {
+    transcodeExecutor.limitEncodes(ExecutionTargetId.LOCAL, 0);
+    transcodeExecutor.makeRoomOn(ExecutionTargetId.LOCAL);
+  }
+
+  private void assertAsksForRoomAgainFromTheEarlierSegment(StreamSessionRegistration registration) {
+    lifecycle.prepareRequestedVariant(registration, "480p", "480p/init.mp4");
+    var earlier = lifecycle.prepareRequestedVariant(registration, "480p", "480p/segment0.m4s");
+    var later = lifecycle.prepareRequestedVariant(registration, "480p", "480p/segment1.m4s");
+
+    assertThat(recover(later)).isEqualTo(RecoveryResult.WAITING);
+    assertThat(recover(earlier)).isEqualTo(RecoveryResult.WAITING);
+
+    assertAskedForRoomFromTheLaterAndThenTheEarlierSegment();
+  }
+
+  private void assertAskedForRoomFromTheLaterAndThenTheEarlierSegment() {
+    assertThat(transcodeExecutor.getStartedRequests())
+        .extracting(TranscodeRequest::preemptionPolicy, TranscodeRequest::startSequenceNumber)
+        .containsExactly(
+            tuple(PreemptionPolicy.LEFT_VARIANT, 1), tuple(PreemptionPolicy.LEFT_VARIANT, 0));
+  }
+
   private Duration timeUntilStall(StreamSession session) {
     return lifecycle.timeUntilStall(session.getRegistration(), StreamSession.defaultVariant());
   }

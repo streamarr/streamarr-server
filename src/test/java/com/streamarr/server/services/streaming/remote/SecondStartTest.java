@@ -156,6 +156,33 @@ class SecondStartTest {
   }
 
   @Test
+  @DisplayName(
+      "Should deliver both media segments when the request for the later one lets the only worker"
+          + " make room first")
+  void shouldDeliverBothSegmentsWhenTheRequestForTheLaterOneLetsTheWorkerMakeRoomFirst()
+      throws Exception {
+    var starts = new StartedJobAttempts(playback.connectWorkerChoosingPauses(1));
+    var session = playback.watching480p();
+    try (var earlier = playback.requesting(session, "480p/segment0.m4s");
+        var later = playback.requesting(session, "480p/segment1.m4s")) {
+      playback.holdAtTheNextLook(earlier);
+      starts.next().refuse();
+      var fromTheLaterSegment = starts.next();
+      playback.letLook(earlier);
+      var fromTheEarlierSegment = starts.next();
+
+      assertThat(List.of(fromTheLaterSegment, fromTheEarlierSegment))
+          .extracting(Started::preemptionPolicy)
+          .containsOnly(PREEMPTION_POLICY_LEFT_VARIANT);
+      assertThat(starts.stopped()).containsExactly(fromTheLaterSegment.jobAttemptId());
+      fromTheEarlierSegment.store("segment0.m4s");
+      fromTheEarlierSegment.store("segment1.m4s");
+      assertThat(earlier.await(BOUND)).isInstanceOf(SegmentDelivery.Ready.class);
+      assertThat(later.await(BOUND)).isInstanceOf(SegmentDelivery.Ready.class);
+    }
+  }
+
+  @Test
   @DisplayName("Should end the request at once when every full worker refuses to make room")
   void shouldEndTheRequestAtOnceWhenEveryFullWorkerRefusesToMakeRoom() throws Exception {
     var starts =
