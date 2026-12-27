@@ -59,10 +59,11 @@ class ProfileErrorsTest {
         ProfileErrors.toRenameProfileError(new ProfileRejections.ProfileNotFound()),
         ProfileNotFoundError.class,
         "profileId");
-    assertInputError(
-        ProfileErrors.toRenameProfileError(new ProfileRejections.ProfileNameRequired()),
-        ProfileNameRequiredError.class,
-        "name");
+    var nameRequired =
+        ProfileErrors.toRenameProfileError(new ProfileRejections.ProfileNameRequired());
+
+    assertInputError(nameRequired, ProfileNameRequiredError.class, "name");
+    assertThat(nameRequired.message()).isEqualTo("Enter a profile name of at most 100 characters.");
     var nameTaken = ProfileErrors.toRenameProfileError(new ProfileRejections.ProfileNameTaken());
 
     assertInputError(nameTaken, ProfileNameTakenError.class, "name");

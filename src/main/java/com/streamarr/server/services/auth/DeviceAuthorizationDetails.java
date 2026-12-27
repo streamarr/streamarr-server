@@ -2,6 +2,7 @@ package com.streamarr.server.services.auth;
 
 import com.streamarr.server.domain.auth.DeviceAuthorizationStatus;
 import java.time.Instant;
+import java.util.UUID;
 import lombok.Builder;
 
 /**
@@ -10,7 +11,11 @@ import lombok.Builder;
  */
 @Builder
 public record DeviceAuthorizationDetails(
-    String userCode, String deviceName, DeviceAuthorizationStatus status, Instant requestedAt) {
+    UUID grantId,
+    String userCode,
+    String deviceName,
+    DeviceAuthorizationStatus status,
+    Instant requestedAt) {
 
   public static class DeviceAuthorizationDetailsBuilder {
 

@@ -309,6 +309,13 @@ public class AuthTestSupport {
     return accessTokenIssuer.issue(contextBuilder(identity).session(deviceSession).build()).value();
   }
 
+  /** Like {@link #profileIdentityOf(TestIdentity, Profile)}, but bound to a linked Device. */
+  public AuthenticatedIdentity deviceBoundIdentityOf(TestIdentity identity, Profile selected) {
+    var withSelection = identity.toBuilder().profile(selected).build();
+    return AuthenticatedIdentity.fromJwt(
+        jwtDecoder.decode(deviceBoundProfileBearer(withSelection)));
+  }
+
   /** A Profile token that expires at the given instant, or earlier at the configured lifetime. */
   public String profileBearerExpiringAt(TestIdentity identity, Instant expiresAt) {
     return accessTokenIssuer.issueDerived(contextBuilder(identity).build(), expiresAt).value();

@@ -12,6 +12,7 @@
             "type": "boolean"
           },
           "displayName": {
+            "maxLength": 100,
             "minLength": 1,
             "type": "string"
           },
@@ -372,6 +373,7 @@
             "type": "boolean"
           },
           "displayName": {
+            "maxLength": 100,
             "minLength": 1,
             "type": "string"
           },
@@ -380,6 +382,7 @@
             "type": "string"
           },
           "householdName": {
+            "maxLength": 100,
             "minLength": 1,
             "type": "string"
           },
@@ -388,6 +391,7 @@
             "type": "string"
           },
           "profileName": {
+            "maxLength": 100,
             "minLength": 1,
             "type": "string"
           }

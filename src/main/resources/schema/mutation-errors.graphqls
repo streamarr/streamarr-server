@@ -194,11 +194,13 @@ type LastHouseholdAdminError implements MutationError {
     message: String!
 }
 
+"The name is blank or longer than 100 characters."
 type DisplayNameRequiredError implements InputMutationError & MutationError {
     message: String!
     inputPath: [String!]!
 }
 
+"The name is blank or longer than 100 characters."
 type HouseholdNameRequiredError implements InputMutationError & MutationError {
     message: String!
     inputPath: [String!]!
@@ -209,6 +211,7 @@ type ProfileNotFoundError implements InputMutationError & MutationError {
     inputPath: [String!]!
 }
 
+"The name is blank or longer than 100 characters."
 type ProfileNameRequiredError implements InputMutationError & MutationError {
     message: String!
     inputPath: [String!]!
