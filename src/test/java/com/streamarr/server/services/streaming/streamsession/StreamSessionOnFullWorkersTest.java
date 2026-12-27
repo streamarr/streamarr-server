@@ -70,6 +70,8 @@ class StreamSessionOnFullWorkersTest {
 
   private static final ExecutionTargetId AV1_WORKER = new ExecutionTargetId("av1-worker");
   private static final ExecutionTargetId H264_WORKER = new ExecutionTargetId("h264-worker");
+  private static final ExecutionTargetId H264_HARDWARE_WORKER =
+      new ExecutionTargetId("h264-hardware-worker");
   private static final ExecutionTargetId HEVC_WORKER = new ExecutionTargetId("hevc-worker");
   private static final ExecutionTargetId PQ_WORKER = new ExecutionTargetId("pq-worker");
   private static final ExecutionTargetId SOFTWARE_WORKER = new ExecutionTargetId("software-worker");
@@ -354,6 +356,70 @@ class StreamSessionOnFullWorkersTest {
 
     assertThat(session.getTranscodeDecision().videoCodecFamily()).isEqualTo("h264");
     assertThat(workerOf(session)).contains(RENDITION_WORKER);
+  }
+
+  @Test
+  @DisplayName(
+      "Should ask the full AV1 worker for room when neither of two full H.264 workers with"
+          + " different encoders delivers the audio renditions")
+  void shouldAskTheFullAv1WorkerForRoomWhenNeitherOfTwoFullH264WorkersDeliversTheAudioRenditions() {
+    connectTwoFullH264WorkersWithoutAudioRenditions();
+    connectFull(SOFTWARE_WORKER, libsvtav1());
+    transcodeExecutor.makeRoomOn(SOFTWARE_WORKER);
+
+    var session = create(commandDeclaring(av1AndH264Declaration()));
+
+    assertThat(session.getTranscodeDecision().videoCodecFamily()).isEqualTo("av1");
+    assertThat(workerOf(session)).contains(SOFTWARE_WORKER);
+  }
+
+  @Test
+  @DisplayName(
+      "Should ask a full worker with a ruled-out encoder for room when it connects while the server"
+          + " looks for the next one")
+  void shouldAskAFullWorkerWithARuledOutEncoderWhenItConnectsWhileTheServerLooksForTheNextOne() {
+    connectTwoFullH264WorkersWithoutAudioRenditions();
+    // The first read rules out the hardware encoder.
+    transcodeExecutor.runBeforeNextDecisionEncoderRead(() ->
+        transcodeExecutor.runBeforeNextDecisionEncoderRead(() -> {
+          connectFull(RENDITION_WORKER, h264Nvenc());
+          transcodeExecutor.makeRoomOn(RENDITION_WORKER);
+        }));
+
+    var session = create(commandDeclaring(av1AndH264Declaration()));
+
+    assertThat(workerOf(session)).contains(RENDITION_WORKER);
+  }
+
+  @Test
+  @DisplayName(
+      "Should count no capacity refusal when the next full worker takes the start that the first"
+          + " one cannot run")
+  void shouldCountNoCapacityRefusalWhenTheNextFullWorkerTakesTheStart() {
+    connectAFullH264WorkerWithoutAudioRenditions();
+    connectFull(SOFTWARE_WORKER, libsvtav1());
+    transcodeExecutor.makeRoomOn(SOFTWARE_WORKER);
+
+    create(commandDeclaring(av1AndH264Declaration()));
+
+    assertThat(rig.capacityRefusals("no_encoder_with_free_slot")).isZero();
+  }
+
+  @Test
+  @DisplayName("Should count one capacity refusal when no full worker of several can run the start")
+  void shouldCountOneCapacityRefusalWhenNoFullWorkerOfSeveralCanRunTheStart() {
+    connectTwoFullH264WorkersWithoutAudioRenditions();
+
+    assertRefusedForLackOfCapacity(commandDeclaring(av1AndH264Declaration()));
+
+    assertThat(rig.capacityRefusals("no_encoder_with_free_slot")).isOne();
+  }
+
+  private void connectTwoFullH264WorkersWithoutAudioRenditions() {
+    connectAFullH264WorkerWithoutAudioRenditions();
+    connectFull(H264_HARDWARE_WORKER, h264Nvenc());
+    transcodeExecutor.makeRoomOn(H264_HARDWARE_WORKER);
+    transcodeExecutor.refuseAudioRenditions(H264_HARDWARE_WORKER);
   }
 
   private void connectAFullH264WorkerWithoutAudioRenditions() {
