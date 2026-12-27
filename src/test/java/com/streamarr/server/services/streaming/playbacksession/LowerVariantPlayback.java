@@ -61,11 +61,13 @@ import com.streamarr.server.fixtures.VideoPlaybackFactsFixture;
 import com.streamarr.server.properties.StreamingProperties;
 import com.streamarr.server.services.mutation.Outcome;
 import com.streamarr.server.services.serversettings.ServerSettingsService;
+import com.streamarr.server.services.streaming.StreamUrlLimit;
 import com.streamarr.server.services.streaming.WorkerVerifiedCodecFamilies;
 import com.streamarr.server.services.streaming.decision.QualityLadderService;
 import com.streamarr.server.services.streaming.decision.TranscodeDecisionService;
 import com.streamarr.server.services.streaming.decision.WorkerVideoCopySupport;
 import com.streamarr.server.services.streaming.events.RequestedVariantHardwareEncoderFailedEvent;
+import com.streamarr.server.services.streaming.events.RequestedVariantWithoutAWorkerEvent;
 import com.streamarr.server.services.streaming.events.TerminalTranscodeFailureEvent;
 import com.streamarr.server.services.streaming.events.VariantRecoveryExhaustedEvent;
 import com.streamarr.server.services.streaming.playlist.HlsPlaylistService;
@@ -82,8 +84,10 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.Executor;
+import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import lombok.Getter;
+import lombok.Setter;
 
 /**
  * One server whose Auto copies list encoded lower variants, through the real transcode decision,
@@ -118,7 +122,11 @@ final class LowerVariantPlayback {
       new FakeRuntimeStreamSessionRegistry();
 
   private final SimpleMeterRegistry meters = new SimpleMeterRegistry();
+
+  @Getter
   private final ServerSettingsService settings = ServerSettingsFixture.defaultServerSettings();
+
+  @Setter private StreamUrlLimit streamUrlLimit = _ -> true;
   private final ServerUploadBudget uploadBudget;
   private final SubtitleTrackSwitcher subtitles;
 
@@ -128,13 +136,7 @@ final class LowerVariantPlayback {
 
   // Each later format attempt starts on the executor.
   LowerVariantPlayback(Executor formatAttempts) {
-    workers.setEncodableVideoCodecFamilies(ENCODED_CODEC_FAMILIES);
-    workers.setVerifiedVideoCodecFamiliesByWorker(
-        List.of(
-            WorkerVerifiedCodecFamilies.builder()
-                .workerId(UUID.randomUUID())
-                .codecFamilies(ENCODED_CODEC_FAMILIES)
-                .build()));
+    letTheWorkerEncode(ENCODED_CODEC_FAMILIES);
     workers.setVideoCopySupportByWorker(
         List.of(
             WorkerVideoCopySupport.builder()
@@ -178,6 +180,7 @@ final class LowerVariantPlayback {
     return streamSessionServiceBuilder()
         .serverSettings(settings)
         .uploadBudget(uploadBudget)
+        .streamUrlLimit(session -> streamUrlLimit.admits(session))
         .mediaFileRepository(mediaFiles)
         .connectedWorkers(workers)
         .segmentStore(segments)
@@ -202,10 +205,31 @@ final class LowerVariantPlayback {
           playback.onRequestedVariantHardwareEncoderFailed(failed);
       case VariantRecoveryExhaustedEvent exhausted ->
           playback.onVariantRecoveryExhausted(exhausted);
+      case RequestedVariantWithoutAWorkerEvent missing ->
+          playback.onRequestedVariantWithoutAWorker(missing);
       default -> {
         // The playback session service listens to no other event that the rig publishes.
       }
     }
+  }
+
+  // Without this, the worker also encodes 8-bit SDR in each codec family that the encoders lack.
+  void letTheWorkerEncodeOnlyWith(WorkerVerifiedEncoder... encoders) {
+    letTheWorkerEncode(
+        Stream.of(encoders)
+            .map(encoder -> encoder.backend().codecFamily())
+            .collect(Collectors.toSet()));
+    workers.setTargetEncoders(ExecutionTargetId.LOCAL, List.of(encoders));
+  }
+
+  private void letTheWorkerEncode(Set<String> codecFamilies) {
+    workers.setEncodableVideoCodecFamilies(codecFamilies);
+    workers.setVerifiedVideoCodecFamiliesByWorker(
+        List.of(
+            WorkerVerifiedCodecFamilies.builder()
+                .workerId(UUID.randomUUID())
+                .codecFamilies(codecFamilies)
+                .build()));
   }
 
   void setInternetUploadMegabitsPerSecond(int megabitsPerSecond) {
@@ -407,6 +431,10 @@ final class LowerVariantPlayback {
     return hardwareEncoder("av1", "av1_nvenc");
   }
 
+  static WorkerVerifiedEncoder av1Nvenc(Set<VideoEncodeFeature> features) {
+    return hardwareEncoder("av1", "av1_nvenc", features);
+  }
+
   static WorkerVerifiedEncoder hevcNvenc() {
     return hardwareEncoder("hevc", "hevc_nvenc");
   }
@@ -417,12 +445,17 @@ final class LowerVariantPlayback {
 
   // A hardware encoder that lists every encode feature.
   private static WorkerVerifiedEncoder hardwareEncoder(String codecFamily, String encoder) {
+    return hardwareEncoder(codecFamily, encoder, EVERY_ENCODE_FEATURE);
+  }
+
+  private static WorkerVerifiedEncoder hardwareEncoder(
+      String codecFamily, String encoder, Set<VideoEncodeFeature> features) {
     return verified(
         EncoderBackend.builder()
             .codecFamily(codecFamily)
             .encoder(encoder)
             .kind(EncoderBackend.Kind.HARDWARE),
-        EVERY_ENCODE_FEATURE);
+        features);
   }
 
   private static WorkerVerifiedEncoder verified(

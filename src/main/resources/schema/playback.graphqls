@@ -9,7 +9,8 @@ type PlaybackSession {
     """
     The format attempts that count against maximumFormatAttempts. The HLS format attempt that an audio switch
     starts from direct play counts none (ADR 0043), and neither does a format attempt that continues an encode in
-    software after a hardware encoder failure (ADR 0044), so this can be less than the number of decisions.
+    software after a hardware encoder failure (ADR 0044), nor the copy that plays after the encode that replaced it
+    for the upload budget failed (ADR 0104), so this can be less than the number of decisions.
     """
     formatAttemptCount: Int!
     "The playback session's format-attempt budget. The default is 4."
@@ -30,6 +31,12 @@ type PlaybackSession {
     are not announced. The fallback from direct play to the HLS copy never sets it.
     """
     formatChange: PlaybackFormatChange
+    """
+    The upload budget, when it caused HDR_NOT_KEPT: the server played an SDR encode in place of an HDR copy that
+    did not fit it. The client's message names its upload speed (ADR 0106). Null for every other format change,
+    and when something else caused HDR_NOT_KEPT.
+    """
+    formatChangeCause: UploadBudgetCause
     """
     The playback choices that this media title offers, in the order that a quality control lists them:
     ORIGINAL, AUTO, then each fixed quality up to the source's picture size, largest first. A fixed quality
@@ -347,6 +354,11 @@ enum DecisionReason {
     PICTURE_ABOVE_VIEWER_LIMIT
     "A copy costs more than the client's maximum bitrate beside every audio step."
     BITRATE_ABOVE_VIEWER_LIMIT
+    """
+    In Auto, the video could be copied without encoded lower variants, but that copy averages more than the server's
+    upload budget leaves beside the other streams that count against it. So the server encodes the video (ADR 0104).
+    """
+    BITRATE_ABOVE_UPLOAD_BUDGET
     "The source is interlaced. HLS delivery needs progressive video, and direct play of an interlaced file is unmeasured."
     SOURCE_INTERLACED
     "The source's HDR base was probed before the probe described its codec profile."
@@ -457,7 +469,8 @@ enum DecisionReason {
     COPY_FAILED
     """
     The encode of the format attempt before this one failed, so this one encodes in another codec family or in another
-    range and bit depth.
+    range and bit depth. When that encode had replaced a copy to meet the server's upload budget, this one is that
+    copy, and it does not count against maximumFormatAttempts (ADR 0104).
     """
     ENCODE_FAILED
     """
@@ -474,7 +487,8 @@ enum DecisionReason {
     COPIED_AUDIO_WITHOUT_SAMPLES
     """
     An encoded lower variant beside the copy of the format attempt before this one failed, so this one lists the copy
-    alone. That format attempt does not count against maximumFormatAttempts (ADR 0086).
+    alone, or plays another encode when that copy does not fit the upload budget. That format attempt does not count
+    against maximumFormatAttempts (ADR 0086).
     """
     LOWER_VARIANT_FAILED
 }
@@ -498,13 +512,23 @@ enum PlaybackFormatChange {
     SUBTITLE_TRACK_SWITCHED
     """
     SDR plays, although the source's compatible base is PQ, HLG or none. The server sets it when a format
-    attempt plays SDR of such a source after the client sent dynamicRange HDR with a fixed quality, or after
-    an earlier format attempt of the playback session played PQ or HLG. The server sets it only while no
-    other value is set, so in Original or a fixed quality a failed copy whose encode plays SDR stays
-    COPY_FAILED. When a track switch's stream session set it and failed before its first media segment, that
-    SDR never played, so it clears once the earlier track plays again, unless that plays SDR as well.
+    attempt plays SDR of such a source after the client sent dynamicRange HDR with a fixed quality, after an
+    earlier format attempt of the playback session played PQ or HLG, or because in Auto an SDR encode replaced
+    an HDR copy to meet the server's upload budget, which the first format attempt can do. The server sets it
+    only while no other value is set, so in Original or a fixed quality a failed copy whose encode plays SDR
+    stays COPY_FAILED. When a track switch's stream session set it and failed before its first media segment,
+    that SDR never played, so it clears once the earlier track plays again, unless that plays SDR as well.
     """
     HDR_NOT_KEPT
+}
+
+"An upload budget that changed what a playback session plays, as the server applied it then (ADR 0104)."
+type UploadBudgetCause {
+    """
+    The internet upload speed in megabits per second that a ServerAdmin had entered. It stays as it is when a
+    ServerAdmin changes the upload budget later.
+    """
+    internetUploadMegabitsPerSecond: Int!
 }
 
 union PlaybackFormatAttempt = PendingPlaybackFormatAttempt | ReadyPlaybackFormatAttempt | FailedPlaybackFormatAttempt

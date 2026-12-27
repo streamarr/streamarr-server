@@ -548,6 +548,10 @@ public class TranscodeDecisionService {
   // maximum bitrate (ADR 0050), unless no encode can play it: then it takes that step or keeps the
   // session's audio.
   private VideoCopyChoice videoCopy(TranscodeDecisionRequest request, AudioDecision sessionAudio) {
+    if (request.copyRefusal().isPresent()) {
+      return VideoCopyChoice.Refused.because(request.copyRefusal().get());
+    }
+
     var choice = copyChoice(request, sessionAudio);
     if (request.videoFormatConstraint() != VideoFormatConstraint.ENCODE_ONLY) {
       return choice;

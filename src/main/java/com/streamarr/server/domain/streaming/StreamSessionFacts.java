@@ -19,6 +19,7 @@ public record StreamSessionFacts(
     @NonNull MediaProbe mediaProbe,
     @NonNull Optional<Duration> startPosition,
     @NonNull Optional<Duration> fixedMediaEnd,
+    @NonNull Optional<UploadBudgetCause> uploadBudgetCause,
     @NonNull Delivery delivery,
     @NonNull Subtitles subtitles) {
 

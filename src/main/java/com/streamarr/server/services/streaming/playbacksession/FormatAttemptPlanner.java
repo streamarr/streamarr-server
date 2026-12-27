@@ -1,5 +1,6 @@
 package com.streamarr.server.services.streaming.playbacksession;
 
+import com.streamarr.server.domain.streaming.LowerVariantEncode;
 import com.streamarr.server.domain.streaming.StreamSessionRegistration;
 import com.streamarr.server.domain.streaming.VideoFormatConstraint;
 import com.streamarr.server.domain.streaming.VideoQuality;
@@ -54,7 +55,9 @@ final class FormatAttemptPlanner {
         .videoFormatConstraint(
             planned.widestVideoFormatConstraint().narrowerOf(history.videoFormatConstraint()))
         .softwareContinuation(planned.softwareContinuation())
-        .withoutLowerVariants(planned.withoutLowerVariants())
+        .uploadBudgetCause(planned.uploadBudgetCause())
+        .copyPlaysOverTheUploadBudget(history.copyPlaysOverTheUploadBudget())
+        .failedLowerVariant(planned.failedLowerVariant())
         .excludedEncodeCodecFamilies(history.excludedEncodeCodecFamilies())
         .excludedEncodeFormats(history.excludedEncodeFormats())
         .excludedHardwareEncodeCodecFamilies(history.excludedHardwareEncodeCodecFamilies())
@@ -173,17 +176,35 @@ final class FormatAttemptPlanner {
   }
 
   /**
-   * The copy of {@code current} alone, after a lower variant beside it failed. It keeps what the
-   * current stream session may do and plays, continues no encode, and spends no format attempt (ADR
-   * 0086).
+   * The copy of {@code current} alone, after the {@code failed} lower variant beside it. It keeps
+   * what the current stream session may do and plays, continues no encode, and spends no format
+   * attempt (ADR 0086).
    */
   static PlannedStreamSession planTheCopyAlone(
+      StreamSessionRegistration registration,
+      CurrentFormatAttempt current,
+      LowerVariantEncode failed) {
+    return PlannedStreamSession.builder()
+        .registration(registration)
+        .widestVideoFormatConstraint(WIDEST_AFTER_THE_FIRST_FORMAT_ATTEMPT)
+        .softwareContinuation(Optional.empty())
+        .failedLowerVariant(Optional.of(failed))
+        .playsWhenCopying(current.choice())
+        .playsWhenEncoding(current.encodeChoice())
+        .budgetUse(BudgetUse.SPENDS_NO_FORMAT_ATTEMPT)
+        .build();
+  }
+
+  /**
+   * The copy that {@code current} replaced to meet the upload budget. It keeps what {@code current}
+   * plays, continues no encode, and takes over its format attempt (ADR 0104).
+   */
+  static PlannedStreamSession planTheReplacedCopy(
       StreamSessionRegistration registration, CurrentFormatAttempt current) {
     return PlannedStreamSession.builder()
         .registration(registration)
         .widestVideoFormatConstraint(WIDEST_AFTER_THE_FIRST_FORMAT_ATTEMPT)
         .softwareContinuation(Optional.empty())
-        .withoutLowerVariants(true)
         .playsWhenCopying(current.choice())
         .playsWhenEncoding(current.encodeChoice())
         .budgetUse(BudgetUse.SPENDS_NO_FORMAT_ATTEMPT)
@@ -203,6 +224,7 @@ final class FormatAttemptPlanner {
         .widestVideoFormatConstraint(VideoFormatConstraint.ENCODE_ONLY)
         .softwareContinuation(
             Optional.of(new SoftwareContinuation(failed.codecFamily(), failed.format())))
+        .uploadBudgetCause(failed.uploadBudgetCause())
         .playsWhenCopying(current.choice())
         .playsWhenEncoding(current.choice())
         .budgetUse(BudgetUse.SPENDS_NO_FORMAT_ATTEMPT)

@@ -2,6 +2,7 @@ package com.streamarr.server.services.streaming.playbacksession;
 
 import com.streamarr.server.domain.streaming.ImageSubtitleTrack;
 import com.streamarr.server.domain.streaming.StreamSession;
+import com.streamarr.server.domain.streaming.UploadBudgetCause;
 import com.streamarr.server.domain.streaming.UploadBudgetUse;
 import com.streamarr.server.domain.streaming.VideoQuality;
 import com.streamarr.server.services.streaming.PlaybackDecision;
@@ -24,6 +25,7 @@ public record PlaybackSessionDetails(
     @NonNull VideoQuality requestedChoice,
     @NonNull VideoQuality playbackChoice,
     @NonNull Optional<PlaybackFormatChange> formatChange,
+    @NonNull Optional<UploadBudgetCause> formatChangeCause,
     @NonNull List<VideoQuality> offeredChoices,
     @NonNull List<ImageSubtitleTrack> imageSubtitleTracks,
     @NonNull FormatAttempt currentFormatAttempt,
@@ -45,6 +47,7 @@ public record PlaybackSessionDetails(
         .requestedChoice(snapshot.requestedChoice())
         .playbackChoice(snapshot.playbackChoice())
         .formatChange(snapshot.formatChange())
+        .formatChangeCause(snapshot.formatChangeCause())
         .offeredChoices(snapshot.offeredChoices())
         .imageSubtitleTracks(snapshot.imageSubtitleTracks())
         .currentFormatAttempt(

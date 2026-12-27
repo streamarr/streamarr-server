@@ -40,6 +40,8 @@ record RecoveryRequest(
         switches
             .startedBeforeTheFirstMediaRequest()
             .orElseGet(() -> VariantMedia.firstListed(session));
-    return !segment.isAudioRendition() && segment.variantLabel().equals(started);
+    return !segment.isAudioRendition()
+        && !switches.comesTooEarlyToAskForRoom(segment)
+        && segment.variantLabel().equals(started);
   }
 }

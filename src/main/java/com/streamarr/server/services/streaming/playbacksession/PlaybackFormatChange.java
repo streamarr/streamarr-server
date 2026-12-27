@@ -2,7 +2,7 @@ package com.streamarr.server.services.streaming.playbacksession;
 
 /**
  * Why a playback session plays another output than its requested playback choice asked for (ADR
- * 0052). Of Auto's recoveries, only one that gives PQ or HLG up for SDR sets one (ADR 0106).
+ * 0052). Auto sets only {@link #HDR_NOT_KEPT} (ADR 0106).
  */
 public enum PlaybackFormatChange {
   /** An HLS copy failed, so an encode plays. */
@@ -28,7 +28,8 @@ public enum PlaybackFormatChange {
   SUBTITLE_TRACK_SWITCHED,
   /**
    * SDR plays of a source whose compatible base is PQ, HLG or none, after the viewer chose HDR in a
-   * fixed quality or an earlier format attempt played PQ or HLG (ADR 0106).
+   * fixed quality, an earlier format attempt played PQ or HLG, or the server replaced an HDR copy
+   * in Auto to meet the upload budget (ADR 0106).
    */
   HDR_NOT_KEPT
 }

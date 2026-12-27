@@ -4,6 +4,8 @@ import com.streamarr.server.domain.streaming.AudioCapabilityEntry;
 import com.streamarr.server.domain.streaming.AudioCodec;
 import com.streamarr.server.domain.streaming.ClientCapabilityDeclaration;
 import com.streamarr.server.domain.streaming.CompatibleBase;
+import com.streamarr.server.domain.streaming.DolbyVisionProfile;
+import com.streamarr.server.domain.streaming.DolbyVisionProfileCapability;
 import com.streamarr.server.domain.streaming.ProbedCodecFamily;
 import com.streamarr.server.domain.streaming.SourceContainer;
 import com.streamarr.server.domain.streaming.VideoCapabilityEntry;
@@ -13,7 +15,10 @@ import java.util.Arrays;
 import java.util.List;
 import lombok.experimental.UtilityClass;
 
-/** Client capability declarations of an SDR player that plays its entries over HLS. */
+/**
+ * Client capability declarations of a player that plays its entries over HLS. The entries are SDR
+ * unless a method says otherwise.
+ */
 @UtilityClass
 public class ClientCapabilityDeclarationFixture {
 
@@ -45,6 +50,59 @@ public class ClientCapabilityDeclarationFixture {
     return declarationBuilderFor(ProbedCodecFamily.AV1)
         .video(List.of(av1EntryBuilder().compatibleBases(compatibleBases).build()))
         .build();
+  }
+
+  /** The default declaration of a player that plays H.264 up to 1920x1080. */
+  public static ClientCapabilityDeclaration landscapeHdDeclaration() {
+    return defaultDeclarationBuilder()
+        .video(List.of(h264EntryBuilder().maxWidth(1920).maxHeight(1080).build()))
+        .build();
+  }
+
+  /** H.264, HEVC with a PQ base, and stereo AAC. */
+  public static ClientCapabilityDeclaration pqDeclaration() {
+    return declarationBuilderFor(ProbedCodecFamily.H264)
+        .video(
+            List.of(
+                h264EntryBuilder().build(),
+                hevcEntryBuilder()
+                    .compatibleBases(List.of(CompatibleBase.SDR, CompatibleBase.PQ))
+                    .build()))
+        .build();
+  }
+
+  /** H.264, HEVC with a PQ base and Dolby Vision profile 8.1, and stereo AAC. */
+  public static ClientCapabilityDeclaration profile81Declaration() {
+    return declarationBuilderFor(ProbedCodecFamily.H264)
+        .video(
+            List.of(
+                h264EntryBuilder().build(),
+                hevcEntryBuilder()
+                    .compatibleBases(List.of(CompatibleBase.SDR, CompatibleBase.PQ))
+                    .dolbyVisionProfiles(
+                        List.of(
+                            DolbyVisionProfileCapability.builder()
+                                .profile(DolbyVisionProfile.PROFILE_8_1)
+                                .maxLevel(6)
+                                .build()))
+                    .build()))
+        .build();
+  }
+
+  /** An HEVC entry that lists only Main 10, so it takes no encode of an 8-bit source. */
+  public static ClientCapabilityDeclaration.ClientCapabilityDeclarationBuilder
+      hevcMain10OnlyDeclarationBuilder() {
+    return defaultDeclarationBuilder()
+        .video(
+            List.of(
+                hevcEntryBuilder()
+                    .codecProfiles(
+                        List.of(
+                            VideoCodecProfileCapability.builder()
+                                .profile(VideoCodecProfile.HEVC_MAIN_10)
+                                .maxLevel(51)
+                                .build()))
+                    .build()));
   }
 
   /** The entries of the default declaration, which also direct-play from Matroska. */

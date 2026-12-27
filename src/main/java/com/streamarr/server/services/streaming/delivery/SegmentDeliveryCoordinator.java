@@ -9,6 +9,7 @@ import com.streamarr.server.services.streaming.SessionDeliveryCleanup;
 import com.streamarr.server.services.streaming.UnservedSegments;
 import com.streamarr.server.services.streaming.events.FetchedAudioTrackChangedEvent;
 import com.streamarr.server.services.streaming.events.RequestedVariantHardwareEncoderFailedEvent;
+import com.streamarr.server.services.streaming.events.RequestedVariantWithoutAWorkerEvent;
 import com.streamarr.server.services.streaming.events.VariantRecoveryExhaustedEvent;
 import com.streamarr.server.services.streaming.segment.SegmentNames;
 import com.streamarr.server.services.streaming.streamsession.ProducerLifecycleService;
@@ -167,11 +168,12 @@ public class SegmentDeliveryCoordinator implements SessionDeliveryCleanup {
     return switch (result) {
       case EXHAUSTED ->
           passedOverDelivery(examined).or(() -> Optional.of(reportTheExhaustedRecovery(examined)));
-      case FAILED_TERMINALLY,
-          NO_WORKER_AVAILABLE,
-          VARIANT_NOT_RUNNING,
-          SUPERSEDED,
-          PAST_A_FAILED_COPY ->
+      case NO_WORKER_AVAILABLE ->
+          passedOverDelivery(examined).or(() -> Optional.of(reportTheMissingWorker(examined)));
+      case VARIANT_NOT_RUNNING ->
+          passedOverDelivery(examined)
+              .or(() -> Optional.of(reportTheMissingWorkerForAVideoRequest(examined)));
+      case FAILED_TERMINALLY, SUPERSEDED, PAST_A_FAILED_COPY ->
           passedOverDelivery(examined).or(() -> Optional.of(unrecoverableDelivery(examined)));
       case HARDWARE_ENCODER_FAILED ->
           passedOverDelivery(examined)
@@ -239,7 +241,33 @@ public class SegmentDeliveryCoordinator implements SessionDeliveryCleanup {
             .registration(request.registration())
             .variantLabel(request.variantLabel())
             .build());
-    return unrecoverableDelivery(request);
+    return reportTheMissingWorker(request);
+  }
+
+  // Only a video request starts a variant that does not run (ADR 0043), so an audio request leaves
+  // the answer to it.
+  private SegmentDelivery reportTheMissingWorkerForAVideoRequest(SegmentRequest request) {
+    return request.isAudioRendition()
+        ? unrecoverableDelivery(request)
+        : reportTheMissingWorker(request);
+  }
+
+  // While the player can go on in another variant, it may only prepare this one, or it can switch
+  // back after a switch that failed (ADR 0089).
+  private SegmentDelivery reportTheMissingWorker(SegmentRequest request) {
+    var delivery = unrecoverableDelivery(request);
+    var registration = request.registration();
+    if (delivery instanceof SegmentDelivery.Unrecoverable
+        && producerLifecycle.isRequestedVariant(registration, request.variantLabel())
+        && !producerLifecycle.servesInAnotherVariant(request)) {
+      eventPublisher.publishEvent(
+          RequestedVariantWithoutAWorkerEvent.builder()
+              .registration(registration)
+              .variantLabel(request.variantLabel())
+              .build());
+    }
+
+    return delivery;
   }
 
   private SegmentDelivery unrecoverableDelivery(SegmentRequest request) {

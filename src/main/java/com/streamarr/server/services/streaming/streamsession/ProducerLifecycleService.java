@@ -9,6 +9,7 @@ import com.streamarr.server.domain.streaming.StreamSessionRegistration;
 import com.streamarr.server.domain.streaming.TranscodeHandle;
 import com.streamarr.server.domain.streaming.TranscodeStatus;
 import com.streamarr.server.exceptions.SessionNotFoundException;
+import com.streamarr.server.exceptions.TranscodeException;
 import com.streamarr.server.properties.StreamingProperties;
 import com.streamarr.server.services.concurrency.MutexFactory;
 import com.streamarr.server.services.events.library.UnmeasuredCopyStartedEvent;
@@ -415,6 +416,37 @@ public class ProducerLifecycleService {
   }
 
   /**
+   * Starts a listed variant of the encode in place of its registered copy, which started no job
+   * attempt. It asks no full worker for room. Answers whether a worker took the job; otherwise the
+   * copy stays registered (ADR 0104).
+   */
+  boolean tryStartInPlaceOfItsCopy(StreamSession encode, String variantLabel) {
+    return withSessionVariants(
+        encode.getRegistration(),
+        lookup -> doStartInPlaceOfItsCopy(media.of(encode, variantLabel), lookup));
+  }
+
+  private boolean doStartInPlaceOfItsCopy(VariantMedia encode, SessionVariantsLookup lookup) {
+    var copy =
+        runtimeRegistry
+            .find(encode.registration())
+            .filter(_ -> runtimeRegistry.replace(encode.session()))
+            .orElseThrow(() -> new SessionNotFoundException(encode.id()));
+    try {
+      lookup.find().orElseThrow().startFirstInPlaceOfACopy(encode);
+      return true;
+    } catch (TranscodeException refusal) {
+      log.info(
+          "No worker started variant {} of session {} in place of its copy: {}",
+          encode.label(),
+          encode.id(),
+          refusal.getMessage());
+      runtimeRegistry.replace(copy);
+      return false;
+    }
+  }
+
+  /**
    * Starts the first of the variants that a served multivariant playlist lists, unless a listed one
    * runs, so that it holds a job slot before the player requests it (ADR 0104). Answers whether a
    * listed variant runs afterward.
@@ -728,6 +760,20 @@ public class ProducerLifecycleService {
     return selection(registration)
         .map(state -> state.requestedLabel().equals(variantLabel))
         .orElse(true);
+  }
+
+  /**
+   * Whether the player can go on in another variant than the one that it requests here: a variant
+   * of the stream session runs, or one has stored this segment.
+   */
+  public boolean servesInAnotherVariant(@NonNull SegmentRequest request) {
+    var jobAttempts = dispatch.getJobAttemptControl();
+    return runtimeRegistry.find(request.registration()).stream()
+        .flatMap(session ->
+            session.getVariants().stream().map(variant -> media.of(session, variant.label())))
+        .anyMatch(variant ->
+            jobAttempts.isRunning(variant.registration(), variant.label())
+                || variant.storedSegmentOf(request));
   }
 
   /**

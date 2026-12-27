@@ -1,5 +1,6 @@
 package com.streamarr.server.services.streaming.playbacksession;
 
+import com.streamarr.server.domain.streaming.LowerVariantEncode;
 import com.streamarr.server.domain.streaming.StreamSessionRegistration;
 import com.streamarr.server.services.streaming.playbacksession.FailedFormatAttempt.StreamSessionOutput;
 import java.util.Optional;
@@ -18,7 +19,8 @@ sealed interface StreamSessionFailure {
           CopyFailed _,
           TranscodeFailedTerminally _,
           RequestedVariantHardwareEncoderFailed _,
-          LowerVariantFailed _ ->
+          LowerVariantFailed _,
+          NoWorkerRunsTheEncode _ ->
           Set.of();
     };
   }
@@ -32,9 +34,24 @@ sealed interface StreamSessionFailure {
       case ClientReportedFormatError _, CopyFailed _, TranscodeFailedTerminally _ -> true;
       case CopiedStreamsWithoutSamples _,
           RequestedVariantHardwareEncoderFailed _,
-          LowerVariantFailed _ ->
+          LowerVariantFailed _,
+          NoWorkerRunsTheEncode _ ->
           false;
     };
+  }
+
+  /**
+   * This failure in a stream session that plays {@code output}. An encode in place of a copy copies
+   * only audio, so its copied streams without samples rule no copied video out (ADR 0104).
+   */
+  default StreamSessionFailure in(@NonNull Optional<StreamSessionOutput> output) {
+    var inPlaceOfACopy =
+        FailedFormatAttempt.Encode.in(output)
+            .filter(FailedFormatAttempt.Encode::replacedACopy)
+            .isPresent();
+    return inPlaceOfACopy && this instanceof CopiedStreamsWithoutSamples(var id, var streams, var _)
+        ? new CopiedStreamsWithoutSamples(id, streams, false)
+        : this;
   }
 
   /**
@@ -59,7 +76,8 @@ sealed interface StreamSessionFailure {
           readyOutput.map(output -> new FailedFormatAttempt(reason, output));
       case CopiedStreamsWithoutSamples _,
           RequestedVariantHardwareEncoderFailed _,
-          LowerVariantFailed _ ->
+          LowerVariantFailed _,
+          NoWorkerRunsTheEncode _ ->
           Optional.empty();
     };
   }
@@ -89,7 +107,9 @@ sealed interface StreamSessionFailure {
       @NonNull StreamSessionRegistration registration, @NonNull PlaybackSessionFailure reason)
       implements StreamSessionFailure {}
 
-  /** Every other format attempt would fail the same way. */
+  /**
+   * Every other format attempt would fail the same way, but not a copy that the encode replaced.
+   */
   record TranscodeFailedTerminally(
       @NonNull StreamSessionRegistration registration, @NonNull PlaybackSessionFailure reason)
       implements StreamSessionFailure {}
@@ -105,7 +125,18 @@ sealed interface StreamSessionFailure {
   record RequestedVariantHardwareEncoderFailed(@NonNull StreamSessionRegistration registration)
       implements StreamSessionFailure {}
 
-  /** An encoded lower variant failed, which names no failure of the copy beside it (ADR 0086). */
-  record LowerVariantFailed(@NonNull StreamSessionRegistration registration)
+  /**
+   * A lower variant that {@code encode} writes failed, which names no failure of the copy beside it
+   * (ADR 0086).
+   */
+  record LowerVariantFailed(
+      @NonNull StreamSessionRegistration registration, @NonNull LowerVariantEncode encode)
+      implements StreamSessionFailure {}
+
+  /**
+   * No worker runs the encode that replaced a copy to meet the upload budget, which names no failed
+   * format: each worker failed it, is full, or cannot encode it (ADR 0104).
+   */
+  record NoWorkerRunsTheEncode(@NonNull StreamSessionRegistration registration)
       implements StreamSessionFailure {}
 }

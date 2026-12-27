@@ -46,6 +46,11 @@ public enum DecisionReason {
   /** A copy costs more than the viewer's maximum bitrate beside every audio step. */
   BITRATE_ABOVE_VIEWER_LIMIT,
   /**
+   * In Auto, the video could be copied without lower variants, but that copy averages more than the
+   * upload budget leaves beside the other counted streams, so the server encodes it (ADR 0104).
+   */
+  BITRATE_ABOVE_UPLOAD_BUDGET,
+  /**
    * The source is interlaced. HLS delivery needs progressive video, and no player's direct play of
    * an interlaced file was measured.
    */
@@ -182,7 +187,8 @@ public enum DecisionReason {
   COPY_FAILED,
   /**
    * An earlier format attempt's encode failed, so this one encodes in another codec family or in
-   * another range and bit depth (ADR 0013).
+   * another range and bit depth (ADR 0013). When that encode had replaced a copy to meet the upload
+   * budget, this one is that copy and spends no format attempt (ADR 0104).
    */
   ENCODE_FAILED,
   /**
@@ -202,8 +208,9 @@ public enum DecisionReason {
    */
   COPIED_AUDIO_WITHOUT_SAMPLES,
   /**
-   * An encoded lower variant beside the copy of the format attempt before this one failed, so this
-   * one lists the copy alone. It spends no format attempt (ADR 0086).
+   * An encoded lower variant beside the copy of the format attempt before this one failed. This one
+   * lists the copy alone, or plays another encode when that copy does not fit the upload budget. It
+   * spends no format attempt (ADR 0086).
    */
   LOWER_VARIANT_FAILED
 }

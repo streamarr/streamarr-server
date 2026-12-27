@@ -174,6 +174,7 @@ class PlaybackSessionDtosTest {
         .requestedChoice(VideoQuality.AUTO)
         .playbackChoice(VideoQuality.AUTO)
         .formatChange(Optional.empty())
+        .formatChangeCause(Optional.empty())
         .offeredChoices(List.of(VideoQuality.AUTO))
         .imageSubtitleTracks(List.of())
         .currentFormatAttempt(new PlaybackSessionDetails.FormatAttempt.Ready(streamSession))

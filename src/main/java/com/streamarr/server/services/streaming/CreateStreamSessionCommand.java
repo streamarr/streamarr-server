@@ -3,10 +3,12 @@ package com.streamarr.server.services.streaming;
 import com.streamarr.server.domain.streaming.AudioRendition;
 import com.streamarr.server.domain.streaming.ClientCapabilityDeclaration;
 import com.streamarr.server.domain.streaming.EncodeFormat;
+import com.streamarr.server.domain.streaming.LowerVariantEncode;
 import com.streamarr.server.domain.streaming.MediaProbe;
 import com.streamarr.server.domain.streaming.NetworkRoute;
 import com.streamarr.server.domain.streaming.StreamSessionRegistration;
 import com.streamarr.server.domain.streaming.StreamingOptions;
+import com.streamarr.server.domain.streaming.UploadBudgetCause;
 import com.streamarr.server.domain.streaming.VideoFormatConstraint;
 import com.streamarr.server.services.auth.AuthenticatedIdentity;
 import com.streamarr.server.services.streaming.decision.SoftwareContinuation;
@@ -47,8 +49,13 @@ public record CreateStreamSessionCommand(
     @NonNull SubtitleTrackChoice subtitleTrackChoice,
     @NonNull Optional<SoftwareContinuation> softwareContinuation,
     @NonNull Set<Integer> streamsEndingEarly,
-    // A lower variant beside its copy failed, so the copy is listed alone (ADR 0086).
-    boolean withoutLowerVariants) {
+    // Why the encode that it continues in software had replaced a copy, if it had (ADR 0104).
+    @NonNull Optional<UploadBudgetCause> uploadBudgetCause,
+    // An encode that replaced a copy failed, so this copy plays alone, whatever the budget (ADR
+    // 0104).
+    boolean copyPlaysOverTheUploadBudget,
+    // The encode that failed in a lower variant beside its copy, now listed alone (ADR 0086).
+    @NonNull Optional<LowerVariantEncode> failedLowerVariant) {
   public CreateStreamSessionCommand {
     excludedEncodeCodecFamilies = Set.copyOf(excludedEncodeCodecFamilies);
     excludedEncodeFormats = Set.copyOf(excludedEncodeFormats);
@@ -77,7 +84,15 @@ public record CreateStreamSessionCommand(
         .fixedMediaEnd(fixedMediaEnd)
         .foundMediaEnd(foundMediaEnd)
         .streamsEndingEarly(streamsEndingEarly)
-        .withoutLowerVariants(withoutLowerVariants);
+        .withoutLowerVariants(withoutLowerVariants());
+  }
+
+  /**
+   * Whether a copy is listed alone: a lower variant beside it failed (ADR 0086), or it plays over
+   * the upload budget, which would leave it out beside lower variants (ADR 0104).
+   */
+  public boolean withoutLowerVariants() {
+    return failedLowerVariant.isPresent() || copyPlaysOverTheUploadBudget;
   }
 
   // Lombok builder defaults — its generated setters assign them
@@ -95,6 +110,9 @@ public record CreateStreamSessionCommand(
     private SubtitleTrackChoice subtitleTrackChoice = new SubtitleTrackChoice.LanguagePreferences();
     private Optional<SoftwareContinuation> softwareContinuation = Optional.empty();
     private Set<Integer> streamsEndingEarly = Set.of();
+    private Optional<UploadBudgetCause> uploadBudgetCause = Optional.empty();
+    private boolean copyPlaysOverTheUploadBudget;
+    private Optional<LowerVariantEncode> failedLowerVariant = Optional.empty();
 
     public CreateStreamSessionCommand build() {
       return new CreateStreamSessionCommand(
@@ -117,7 +135,9 @@ public record CreateStreamSessionCommand(
           subtitleTrackChoice,
           softwareContinuation,
           streamsEndingEarly,
-          withoutLowerVariants);
+          uploadBudgetCause,
+          copyPlaysOverTheUploadBudget,
+          failedLowerVariant);
     }
   }
 }

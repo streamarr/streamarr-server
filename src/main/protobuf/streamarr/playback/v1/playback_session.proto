@@ -35,6 +35,11 @@ message PlaybackSession {
   }
   repeated PlaybackDecision decisions = 12;
   SwitchedTrack track_switch_failure = 13;
+  UploadBudgetCause format_change_cause = 14;
+}
+
+message UploadBudgetCause {
+  int32 internet_upload_megabits_per_second = 1;
 }
 
 enum VideoQuality {

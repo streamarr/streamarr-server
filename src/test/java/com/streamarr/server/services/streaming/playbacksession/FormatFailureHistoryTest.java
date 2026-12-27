@@ -4,9 +4,11 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.streamarr.server.domain.streaming.EncodeFormat;
+import com.streamarr.server.domain.streaming.UploadBudgetCause;
 import com.streamarr.server.domain.streaming.VideoFormatConstraint;
 import com.streamarr.server.domain.streaming.VideoQuality;
 import com.streamarr.server.domain.streaming.VideoRange;
+import java.util.Optional;
 import java.util.Set;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.DisplayName;
@@ -87,7 +89,7 @@ class FormatFailureHistoryTest {
   void shouldExcludeOnlyTheFormatWhenTheSoftwareContinuationOfAnHdrEncodeIsRefused() {
     var withoutContinuation =
         new FailedFormatAttempt.EncodeWithoutSoftwareContinuation(
-            new FailedFormatAttempt.Encode("av1", PQ_10_BIT));
+            new FailedFormatAttempt.Encode("av1", PQ_10_BIT, Optional.empty()));
 
     history = history.withFailedFormatAttempt(failed(withoutContinuation), AUTO);
 
@@ -300,6 +302,21 @@ class FormatFailureHistoryTest {
     assertThat(history.videoFormatConstraint()).isEqualTo(VideoFormatConstraint.ENCODE_ONLY);
   }
 
+  @Test
+  @DisplayName(
+      "Should keep letting the copy play over the upload budget when another format attempt fails"
+          + " after the encode that replaced it")
+  void shouldKeepLettingTheCopyPlayOverTheUploadBudgetWhenAnotherFormatAttemptFailsLater() {
+    var replacedACopy =
+        new FailedFormatAttempt.Encode(
+            "av1", EncodeFormat.SDR_8_BIT, Optional.of(new UploadBudgetCause(11)));
+    history = history.withFailedFormatAttempt(failed(replacedACopy), AUTO);
+
+    history = history.withFailedFormatAttempt(failedEncode("h264", EncodeFormat.SDR_8_BIT), AUTO);
+
+    assertThat(history.copyPlaysOverTheUploadBudget()).isTrue();
+  }
+
   // A fixed quality's failed encode ends playback, so no format attempt follows it to narrow.
   @Test
   @DisplayName("Should rule out no video output when an encode fails in a fixed quality")
@@ -312,7 +329,7 @@ class FormatFailureHistoryTest {
   }
 
   private static FailedFormatAttempt failedEncode(String codecFamily, EncodeFormat format) {
-    return failed(new FailedFormatAttempt.Encode(codecFamily, format));
+    return failed(new FailedFormatAttempt.Encode(codecFamily, format, Optional.empty()));
   }
 
   private static FailedFormatAttempt failed(FailedFormatAttempt.Output output) {

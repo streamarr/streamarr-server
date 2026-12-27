@@ -62,17 +62,17 @@ class StreamingConfigStreamUrlLimitTest {
     var crypto = new TokenCryptoConfig();
     var keys = crypto.tokenSigningKeys(tokenProperties());
     var properties = StreamingProperties.builder().build();
-    return new StreamingConfig()
-        .playbackSessionService(
-            streams,
-            new SignedDecisionsService(crypto.jwtEncoder(keys), keys, properties),
-            serverProperties,
-            new FakePlaybackAuthorityGate(),
-            properties,
-            event -> {
-              if (event instanceof PlaybackSessionChangedEvent changed) {
-                observedActivity.add(service.get().activity(changed.playbackSessionId()));
-              }
-            });
+    var signedDecisions = new SignedDecisionsService(crypto.jwtEncoder(keys), keys, properties);
+    var config = new StreamingConfig();
+    return config.playbackSessionService(
+        streams,
+        config.streamUrlLimit(signedDecisions, serverProperties),
+        new FakePlaybackAuthorityGate(),
+        properties,
+        event -> {
+          if (event instanceof PlaybackSessionChangedEvent changed) {
+            observedActivity.add(service.get().activity(changed.playbackSessionId()));
+          }
+        });
   }
 }

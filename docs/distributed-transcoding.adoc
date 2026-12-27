@@ -303,6 +303,10 @@ A worker without a left variant refuses at once, so the mutation then answers at
 The mutation does not wait when a worker reports a free slot, or when no full worker makes room itself.
 When the upload budget starts a lower variant beside a copy, the mutation asks no full worker to make room for it.
 If no worker has a free slot, the copy starts instead (https://github.com/streamarr/streamarr-adr/blob/main/adr/0104-the-client-attests-its-network-route-and-an-optional-upload-budget-leaves-variants-out-of-a-playlist.adoc[ADR 0104]).
+For an encode that the upload budget starts in place of a copy, the mutation asks no full worker for room either.
+The encode's requests ask for room only from the player's first media segment request on.
+When no connected worker can go on with it, the copy plays.
+While no worker is connected, the encode stays for the next request.
 One mutation can wait for a probe first and then for room, so keep `GRAPHQL_HTTP_REQUEST_TIMEOUT`, `45s` by default, above the sum of this limit and `STREAMING_PROBE_WAIT_LIMIT`.
 
 == Media and health

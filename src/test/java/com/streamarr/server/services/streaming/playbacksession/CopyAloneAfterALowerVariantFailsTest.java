@@ -287,14 +287,14 @@ class CopyAloneAfterALowerVariantFailsTest {
   }
 
   // The upload budget leaves the copy out of the playlist that the player read, so it plays the
-  // lower variants alone. The budget sizes the stream session of the copy alone again. The copy is
-  // its lowest variant, so it stays.
+  // lower variants alone. The worker encodes H.264 alone, so no other encode can replace the copy.
   @Test
   @DisplayName(
       "Should create the copy alone through the upload budget when a lower variant fails while the"
           + " budget leaves the copy out")
   void shouldCreateTheCopyAloneThroughTheUploadBudgetWhenALowerVariantFailsWhileItLeavesItOut() {
     server.startAPlaybackThatLeavesNoRoomForTheNextCopy();
+    server.letTheWorkerEncodeOnlyWith(encoder("h264", "libx264"));
     var second = accepted(playback.start(command));
     var registration = sessionOf(second).getRegistration();
     var servedFirst = server.listedPlaylists(second);

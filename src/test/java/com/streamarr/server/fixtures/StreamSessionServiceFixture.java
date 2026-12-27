@@ -14,14 +14,15 @@ public final class StreamSessionServiceFixture {
 
   /**
    * A streaming service whose Profiles prefer no language, whose files have no subtitles, whose
-   * server settings are at their defaults, and whose upload budget is off. Nothing wakes a start
-   * that waits for room on a worker.
+   * server settings are at their defaults, whose upload budget is off, and which accepts every
+   * stream URL. Nothing wakes a start that waits for room on a worker.
    */
   public static StreamSessionService.StreamSessionServiceBuilder streamSessionServiceBuilder() {
     return StreamSessionService.builder()
         .variantWakes(new HeldSegmentRequests(new SimpleMeterRegistry()))
         .serverSettings(ServerSettingsFixture.defaultServerSettings())
         .uploadBudget(UploadBudgetFixture.OFF)
+        .streamUrlLimit(_ -> true)
         .sessionMedia(
             new SessionMediaChooser(
                 noLanguagePreferences(), (_, _) -> StreamSessionSubtitles.none()));

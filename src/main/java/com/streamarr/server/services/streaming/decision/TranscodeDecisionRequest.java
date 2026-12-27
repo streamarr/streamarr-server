@@ -5,6 +5,7 @@ import com.streamarr.server.domain.streaming.ClientCapabilityDeclaration;
 import com.streamarr.server.domain.streaming.DecisionReason;
 import com.streamarr.server.domain.streaming.EncodeFormat;
 import com.streamarr.server.domain.streaming.EncoderBackend;
+import com.streamarr.server.domain.streaming.LowerVariantEncode;
 import com.streamarr.server.domain.streaming.MediaProbe;
 import com.streamarr.server.domain.streaming.StreamInfo;
 import com.streamarr.server.domain.streaming.VideoEncodeFeature;
@@ -42,6 +43,8 @@ public record TranscodeDecisionRequest(
     @NonNull List<WorkerVerifiedEncoder> videoEncoders,
     @NonNull List<WorkerVerifiedEncoder> verifiedVideoEncoders,
     @NonNull List<DecisionReason> directPlayRefusals,
+    // Why the server encodes a video that it could copy. It rules out every copy.
+    @NonNull Optional<DecisionReason> copyRefusal,
     @NonNull Optional<SoftwareContinuation> softwareContinuation,
     @NonNull Optional<Duration> fixedMediaEnd,
     @NonNull Optional<Duration> foundMediaEnd,
@@ -96,6 +99,17 @@ public record TranscodeDecisionRequest(
         && softwareContinuation.map(continuation -> continuation.mayEncode(format)).orElse(true);
   }
 
+  /** This request without the encode of a lower variant that failed (ADR 0086). */
+  public TranscodeDecisionRequest without(@NonNull LowerVariantEncode failed) {
+    var excluded =
+        new ExcludedEncodes(excludedEncodeCodecFamilies, excludedEncodeFormats)
+            .afterAFailed(failed.codecProfile().codecFamilyName(), failed.format());
+    return toBuilder()
+        .excludedEncodeCodecFamilies(excluded.codecFamilies())
+        .excludedEncodeFormats(excluded.formats())
+        .build();
+  }
+
   /**
    * This request with a software encoder of every encode feature for each held codec family that
    * lists none: the encoder that a refusal for lack of capacity waits for (ADR 0100).
@@ -146,6 +160,7 @@ public record TranscodeDecisionRequest(
     private List<WorkerVerifiedEncoder> videoEncoders = List.of();
     private List<WorkerVerifiedEncoder> verifiedVideoEncoders = List.of();
     private List<DecisionReason> directPlayRefusals = List.of();
+    private Optional<DecisionReason> copyRefusal = Optional.empty();
     private Optional<SoftwareContinuation> softwareContinuation = Optional.empty();
     private Optional<StreamInfo> selectedSubtitle = Optional.empty();
     private Optional<AudioRendition> chosenRendition = Optional.empty();
@@ -169,6 +184,7 @@ public record TranscodeDecisionRequest(
           videoEncoders,
           verifiedVideoEncoders,
           directPlayRefusals,
+          copyRefusal,
           softwareContinuation,
           fixedMediaEnd,
           foundMediaEnd,

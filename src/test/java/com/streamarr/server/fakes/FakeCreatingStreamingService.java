@@ -282,6 +282,11 @@ public final class FakeCreatingStreamingService implements StreamingService {
   }
 
   @Override
+  public boolean hasConnectedWorker() {
+    return true;
+  }
+
+  @Override
   public Collection<StreamSession> getAllSessions() {
     var snapshot = List.copyOf(streams.getAllSessions());
     var callback = afterNextSnapshot;
