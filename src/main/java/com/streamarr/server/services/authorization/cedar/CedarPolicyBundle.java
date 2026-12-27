@@ -3,6 +3,7 @@ package com.streamarr.server.services.authorization.cedar;
 import com.cedarpolicy.AuthorizationEngine;
 import com.cedarpolicy.model.ValidationRequest;
 import com.cedarpolicy.model.exception.AuthException;
+import com.cedarpolicy.model.exception.CacheException;
 import com.cedarpolicy.model.policy.Policy;
 import com.cedarpolicy.model.policy.PolicySet;
 import com.cedarpolicy.model.schema.Schema;
@@ -47,8 +48,14 @@ class CedarPolicyBundle {
       if (!validation.validationPassed()) {
         throw new CedarBundleException("Cedar policies failed schema validation: " + validation);
       }
+
+      // Cedar parses both again for every decision unless both are cached, and gives no warning.
+      schema.cache();
+      policies.cache();
     } catch (AuthException e) {
       throw new CedarBundleException("Cedar bundle could not be parsed", e);
+    } catch (CacheException e) {
+      throw new CedarBundleException("Cedar bundle could not be cached", e);
     }
   }
 

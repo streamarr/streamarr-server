@@ -394,6 +394,33 @@ class CedarIdentityPoliciesTest {
     }
 
     @Test
+    @DisplayName("Should deny activity when the Account that selected the Profile is disabled")
+    void shouldDenyActivityWhenAccountThatSelectedProfileIsDisabled() {
+      account.setEnabled(false);
+      accounts.save(account);
+
+      assertThat(
+              decide(watching(personal.getId()), new Intent.ViewProfileActivity(personal.getId())))
+          .isEqualTo(DENIED);
+    }
+
+    @Test
+    @DisplayName("Should deny each administration read when the Account is disabled")
+    void shouldDenyEachAdministrationReadWhenAccountIsDisabled() {
+      var reads =
+          List.<Intent.UnitIntent>of(
+              new Intent.ViewHouseholdAdministration(account.getHouseholdId()),
+              new Intent.ViewAccountAdministration(account.getId()),
+              new Intent.ViewProfileAdministration(personal.getId()));
+      assertThat(reads).allSatisfy(read -> assertThat(decide(atHome(), read)).isEqualTo(ALLOWED));
+
+      account.setEnabled(false);
+      accounts.save(account);
+
+      assertThat(reads).allSatisfy(read -> assertThat(decide(atHome(), read)).isEqualTo(DENIED));
+    }
+
+    @Test
     @DisplayName(
         "Should allow only the selected Profile's activity when the session is on a Device")
     void shouldAllowOnlyTheSelectedProfilesActivityWhenTheSessionIsOnADevice() {
@@ -1645,6 +1672,29 @@ class CedarIdentityPoliciesTest {
       assertThat(decide(device, new Intent.ViewProfilePicker())).isEqualTo(ALLOWED);
       assertThat(decide(device, new Intent.SelectProfile(personal.getId(), false)))
           .isEqualTo(ALLOWED);
+    }
+
+    @Test
+    @DisplayName(
+        "Should deny Household rename when a HouseholdAdmin's session is on a linked Device")
+    void shouldDenyHouseholdRenameWhenHouseholdAdminsSessionIsOnLinkedDevice() {
+      var rename = new Intent.RenameHousehold(account.getHouseholdId());
+
+      assertThat(decide(atHome(), rename)).as("the same Account elsewhere").isEqualTo(ALLOWED);
+      assertThat(decide(onDevice(atHome()), rename)).isEqualTo(DENIED);
+    }
+
+    @Test
+    @DisplayName("Should deny Household rename when a ServerAdmin's session is on a linked Device")
+    void shouldDenyHouseholdRenameWhenServerAdminsSessionIsOnLinkedDevice() {
+      account.setServerAdmin(true);
+      accounts.save(account);
+      var renameAnyHousehold = new Intent.RenameHousehold(visitedHouseholdId);
+
+      assertThat(decide(atHome(), renameAnyHousehold))
+          .as("the same Account elsewhere")
+          .isEqualTo(ALLOWED);
+      assertThat(decide(onDevice(atHome()), renameAnyHousehold)).isEqualTo(DENIED);
     }
 
     @Test

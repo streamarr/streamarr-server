@@ -8,9 +8,12 @@ import com.streamarr.server.domain.auth.ProfileKind;
 import com.streamarr.server.fakes.FakeProfileRepository;
 import com.streamarr.server.fixtures.AuthenticatedIdentityFixture;
 import com.streamarr.server.fixtures.ProfileFixture;
+import com.streamarr.server.services.authorization.Decision;
 import com.streamarr.server.services.authorization.Intent;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
@@ -303,6 +306,60 @@ class AuthorizationParityTest {
 
     assertThat(required).containsOnlyElementsOf(List.of(FactRequirement.values()));
     assertThat(FactRequirement.values()).allMatch(required::contains);
+  }
+
+  @Test
+  @DisplayName("Should decide every action without parsing again when the server has started")
+  void shouldDecideEveryActionWithoutParsingAgainWhenServerHasStarted() throws Exception {
+    var decider = parsedOnceDecider(new FakeProfileRepository());
+    var identity = AuthenticatedIdentityFixture.profileScopedBuilder().build();
+
+    // Caching the policies for a decision parses them again, and fails here for want of room.
+    try (var _ = new FullPolicyCache()) {
+      assertThat(allIntents())
+          .allSatisfy(intent ->
+              assertThat(decider.decide(identity, intent)).isNotInstanceOf(Decision.Failed.class));
+    }
+  }
+
+  @Test
+  @DisplayName(
+      "Should decide every Profile policy change without parsing again when the server has started")
+  void shouldDecideEveryProfilePolicyChangeWithoutParsingAgainWhenServerHasStarted()
+      throws Exception {
+    var profiles = new FakeProfileRepository();
+    var kid = profiles.save(ProfileFixture.kidProfileBuilder().build()).getId();
+    var ceilingedKid =
+        profiles
+            .save(ProfileFixture.kidProfileBuilder().maximumAllowedRatingAge(12).build())
+            .getId();
+    var sovereign = profiles.save(ProfileFixture.defaultProfileBuilder().build()).getId();
+    profiles.linkTo(sovereign, UUID.randomUUID());
+    var decider = parsedOnceDecider(profiles);
+    var identity = AuthenticatedIdentityFixture.profileScopedBuilder().build();
+    var changes =
+        Map.<Action, Intent.ProfilePolicyChange>of(
+            Action.EDIT_PROFILE, new Intent.SetProfileContentCeiling(kid, 12),
+            Action.CHANGE_PROFILE_KIND,
+                new Intent.ChangeProfileKind(ceilingedKid, ProfileKind.ADULT),
+            Action.LIFT_FINAL_RESTRICTION, new Intent.ChangeProfileKind(kid, ProfileKind.ADULT),
+            Action.RESTRICT_SOVEREIGN_ADULT, new Intent.SetProfileContentCeiling(sovereign, 12));
+
+    try (var _ = new FullPolicyCache()) {
+      assertThat(changes)
+          .allSatisfy((_, change) ->
+              assertThat(decider.decide(identity, change)).isNotInstanceOf(Decision.Failed.class));
+    }
+  }
+
+  private static CedarAuthorizationDecider parsedOnceDecider(FakeProfileRepository profiles) {
+    return new CedarAuthorizationDecider(
+        new ParsedOnceEngine(),
+        BUNDLE,
+        new SliceAssembler(ContributorStubs.allWith()),
+        new IntentPlanner(new ProfilePolicyPlanner(profiles)),
+        ContributorStubs.systemClockFreshness(),
+        new SimpleMeterRegistry());
   }
 
   private static JsonNode schemaActions() throws Exception {

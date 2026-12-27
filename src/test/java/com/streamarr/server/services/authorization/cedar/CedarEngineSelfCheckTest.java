@@ -18,6 +18,7 @@ import com.cedarpolicy.model.ValidationResponse;
 import com.cedarpolicy.model.entity.Entities;
 import com.cedarpolicy.model.entity.Entity;
 import com.cedarpolicy.model.exception.AuthException;
+import com.cedarpolicy.model.exception.CacheException;
 import com.cedarpolicy.model.policy.PolicySet;
 import java.util.ArrayList;
 import java.util.List;
@@ -42,6 +43,27 @@ class CedarEngineSelfCheckTest {
     assertThat(result.permittedAccountAllowed()).isTrue();
     assertThat(result.strangerAccountDenied()).isTrue();
     assertThat(result.passed()).isTrue();
+  }
+
+  @Test
+  @DisplayName("Should pass when the engine decides only on a parsed schema and parsed policies")
+  void shouldPassWhenEngineDecidesOnlyOnParsedSchemaAndParsedPolicies() {
+    var result = new CedarEngineSelfCheck(new ParsedOnceEngine()).run();
+
+    assertThat(result.passed()).isTrue();
+  }
+
+  @Test
+  @DisplayName("Should fail when Cedar cannot keep the parsed policies")
+  void shouldFailWhenCedarCannotKeepParsedPolicies() throws Exception {
+    var selfCheck = new CedarEngineSelfCheck();
+
+    try (var _ = new FullPolicyCache()) {
+      assertThatThrownBy(selfCheck::run)
+          .isInstanceOf(CedarSelfCheckException.class)
+          .hasMessageContaining("cache")
+          .hasCauseInstanceOf(CacheException.class);
+    }
   }
 
   @Test

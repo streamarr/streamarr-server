@@ -32,15 +32,22 @@ import com.streamarr.server.services.authorization.AuthorizationUnit;
 import com.streamarr.server.services.authorization.Decision;
 import com.streamarr.server.services.authorization.Intent;
 import com.streamarr.server.services.authorization.SecurityContextAuthorizationService;
+import com.streamarr.server.support.BoundedTask;
 import io.micrometer.core.instrument.Counter;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
+import java.time.Duration;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.CyclicBarrier;
+import java.util.concurrent.TimeUnit;
 import java.util.function.Consumer;
 import java.util.function.Function;
+import java.util.stream.Collectors;
+import java.util.stream.IntStream;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
@@ -58,6 +65,8 @@ class CedarAuthorizationDeciderTest {
   private static final AuthorizationEngine ENGINE = new BasicAuthorizationEngine();
   private static final CedarPolicyBundle BUNDLE =
       new CedarPolicyBundle(ENGINE, new PathMatchingResourcePatternResolver());
+
+  private static final Duration THREAD_BOUND = Duration.ofSeconds(30);
 
   private final FakeUserAccountRepository accounts = new FakeUserAccountRepository();
   private final SimpleMeterRegistry meters = new SimpleMeterRegistry();
@@ -204,6 +213,130 @@ class CedarAuthorizationDeciderTest {
   }
 
   @Test
+  @DisplayName("Should fail closed when a fact has a name that the schema does not know")
+  void shouldFailClosedWhenFactHasNameThatSchemaDoesNotKnow() {
+    var misnamed =
+        decider(
+            ENGINE, contributor(slice -> slice.principalAttribute("enable", new PrimBool(true))));
+    var identity = identityFor(liveAccount(true, true));
+
+    assertThat(misnamed.decide(identity, new Intent.AddLibrary()))
+        .isEqualTo(new Decision.Failed<>(Decision.FailureCause.INVALID_SLICE));
+    assertThat(failClosedCount(Decision.FailureCause.INVALID_SLICE)).isEqualTo(1.0);
+  }
+
+  @Test
+  @DisplayName("Should name the facts as the cause when the facts and the request are both invalid")
+  void shouldNameFactsAsCauseWhenFactsAndRequestAreBothInvalid() {
+    var identity = identityFor(liveAccount(true, true));
+
+    assertThat(
+            decider(engineWithUnknownContext(), malformedFacts())
+                .decide(identity, new Intent.AddLibrary()))
+        .isEqualTo(new Decision.Failed<>(Decision.FailureCause.INVALID_SLICE));
+    assertThat(failClosedCount()).isEqualTo(1.0);
+  }
+
+  @Test
+  @DisplayName("Should fail closed once when the facts of a step-up action are invalid")
+  void shouldFailClosedOnceWhenFactsOfStepUpActionAreInvalid() {
+    var identity = identityFor(liveAccount(true, true));
+
+    assertThat(
+            decider(ENGINE, malformedFacts())
+                .decide(identity, new Intent.GrantServerAdmin(UUID.randomUUID())))
+        .isEqualTo(new Decision.Failed<>(Decision.FailureCause.INVALID_SLICE));
+    assertThat(failClosedCount()).isEqualTo(1.0);
+  }
+
+  @Test
+  @DisplayName("Should fail each read of a batch closed when its facts are invalid")
+  void shouldFailEachReadOfBatchClosedWhenItsFactsAreInvalid() {
+    var identity = identityFor(liveAccount(true, true));
+    var reads =
+        Set.<Intent.UnitIntent>of(
+            new Intent.ViewLibraryAdministration(), new Intent.ViewHouseholds());
+
+    assertThat(decider(ENGINE, malformedFacts()).decideEach(identity, reads))
+        .containsOnlyKeys(reads)
+        .allSatisfy((_, decision) ->
+            assertThat(decision)
+                .isEqualTo(new Decision.Failed<>(Decision.FailureCause.INVALID_SLICE)));
+    assertThat(failClosedCount(Decision.FailureCause.INVALID_SLICE)).isEqualTo(2.0);
+  }
+
+  @Test
+  @DisplayName("Should fail closed when Cedar refuses to decide and the cause cannot be found")
+  void shouldFailClosedWhenCedarRefusesToDecideAndCauseCannotBeFound() {
+    var identity = identityFor(liveAccount(true, true));
+    var unableToValidateFacts = new ParsedOnceEngine();
+
+    assertThat(
+            decider(unableToValidateFacts, malformedFacts())
+                .decide(identity, new Intent.AddLibrary()))
+        .isEqualTo(new Decision.Failed<>(Decision.FailureCause.ENGINE_FAILURE));
+    assertThat(failClosedCount()).isEqualTo(1.0);
+  }
+
+  @Test
+  @DisplayName(
+      "Should decide without parsing the schema or the policies again when the facts are valid")
+  void shouldDecideWithoutParsingSchemaOrPoliciesAgainWhenFactsAreValid() {
+    var parsedOnce =
+        decider(new ParsedOnceEngine(), new LivePrincipalAuthorityContributor(accounts));
+    var serverAdmin = identityFor(liveAccount(true, true));
+    var read = new Intent.ViewHouseholds();
+
+    assertThat(parsedOnce.decide(serverAdmin, new Intent.AddLibrary()))
+        .isEqualTo(new Decision.Allowed<>(AuthorizationUnit.INSTANCE));
+    assertThat(parsedOnce.decide(identityFor(liveAccount(false, true)), new Intent.AddLibrary()))
+        .isEqualTo(new Decision.Denied<>(Decision.DenialReason.POLICY));
+    assertThat(parsedOnce.decideEach(serverAdmin, Set.of(read)))
+        .containsExactly(Map.entry(read, new Decision.Allowed<>(AuthorizationUnit.INSTANCE)));
+  }
+
+  @Test
+  @DisplayName("Should give each thread its own answer when many threads decide at the same time")
+  void shouldGiveEachThreadItsOwnAnswerWhenManyThreadsDecideAtSameTime() throws Exception {
+    var callers =
+        List.of(
+            new Caller(
+                identityFor(liveAccount(true, true)),
+                new Intent.AddLibrary(),
+                new Decision.Allowed<>(AuthorizationUnit.INSTANCE)),
+            new Caller(
+                identityFor(liveAccount(false, true)),
+                new Intent.AddLibrary(),
+                new Decision.Denied<>(Decision.DenialReason.POLICY)),
+            new Caller(
+                identityFor(liveAccount(true, true)),
+                new Intent.GrantServerAdmin(UUID.randomUUID()),
+                new Decision.Denied<>(Decision.DenialReason.REAUTHENTICATION_REQUIRED)));
+    var threadsPerCaller = 16;
+    var allReady = new CyclicBarrier(callers.size() * threadsPerCaller);
+    var deciding = new HashMap<BoundedTask<Set<Decision<AuthorizationUnit>>>, Caller>();
+
+    try {
+      // Neighboring threads expect different answers, so that a mixed-up answer shows on few cores.
+      for (var thread = 0; thread < threadsPerCaller; thread++) {
+        for (var caller : callers) {
+          deciding.put(BoundedTask.start(() -> decideRepeatedly(caller, allReady)), caller);
+        }
+      }
+
+      for (var decided : deciding.entrySet()) {
+        assertThat(decided.getKey().await(THREAD_BOUND))
+            .as("answers to %s", decided.getValue())
+            .containsExactly(decided.getValue().expected());
+      }
+    } finally {
+      deciding.keySet().forEach(BoundedTask::close);
+    }
+
+    assertThat(failClosedCount()).isZero();
+  }
+
+  @Test
   @DisplayName("Should fail closed when the request does not conform to the schema")
   void shouldFailClosedWhenRequestDoesNotConformToSchema() {
     var badContext =
@@ -224,6 +357,50 @@ class CedarAuthorizationDeciderTest {
                 .decide(identity, new Intent.AddLibrary()))
         .isEqualTo(new Decision.Failed<>(Decision.FailureCause.INVALID_REQUEST));
     assertThat(failClosedCount(Decision.FailureCause.INVALID_REQUEST)).isEqualTo(1.0);
+  }
+
+  @Test
+  @DisplayName("Should fail closed when the action does not apply to the type of the resource")
+  void shouldFailClosedWhenActionDoesNotApplyToTypeOfResource() {
+    var wrongResource =
+        new RewritingEngine(
+            ENGINE,
+            request ->
+                new AuthorizationRequest(
+                    request.principalEUID,
+                    request.actionEUID,
+                    CedarIds.household(UUID.randomUUID()),
+                    request.context,
+                    request.schema,
+                    request.enableRequestValidation));
+    var identity = identityFor(liveAccount(true, true));
+
+    assertThat(
+            decider(wrongResource, new LivePrincipalAuthorityContributor(accounts))
+                .decide(identity, new Intent.AddLibrary()))
+        .isEqualTo(new Decision.Failed<>(Decision.FailureCause.INVALID_REQUEST));
+    assertThat(failClosedCount(Decision.FailureCause.INVALID_REQUEST)).isEqualTo(1.0);
+  }
+
+  @Test
+  @DisplayName(
+      "Should fail closed when parsed policies allow but one of them could not be evaluated")
+  void shouldFailClosedWhenParsedPoliciesAllowButOneOfThemCouldNotBeEvaluated() throws Exception {
+    var erroringPolicies =
+        PolicySet.parsePolicies(
+            """
+            @id("permit-everything")
+            permit (principal, action, resource);
+            @id("erroring-forbid")
+            forbid (principal, action, resource) when { principal.serverAdmin == false };
+            """);
+    erroringPolicies.cache();
+    var engine = new RewritingEngine(new ParsedOnceEngine(), Function.identity(), erroringPolicies);
+    var identity = identityFor(liveAccount(true, true));
+
+    assertThat(decider(engine, contributor(_ -> {})).decide(identity, new Intent.AddLibrary()))
+        .isEqualTo(new Decision.Failed<>(Decision.FailureCause.EVALUATION_ERROR));
+    assertThat(failClosedCount(Decision.FailureCause.EVALUATION_ERROR)).isEqualTo(1.0);
   }
 
   @Test
@@ -357,6 +534,14 @@ class CedarAuthorizationDeciderTest {
     assertThat(failClosedCount(Decision.FailureCause.ENGINE_FAILURE)).isEqualTo(1.0);
   }
 
+  private Set<Decision<AuthorizationUnit>> decideRepeatedly(Caller caller, CyclicBarrier allReady)
+      throws Exception {
+    allReady.await(THREAD_BOUND.toSeconds(), TimeUnit.SECONDS);
+    return IntStream.range(0, 50)
+        .mapToObj(_ -> authorizationService.decide(caller.identity(), caller.intent()))
+        .collect(Collectors.toSet());
+  }
+
   private CedarAuthorizationDecider decider(
       AuthorizationEngine engine, FactContributor contributor) {
     return new CedarAuthorizationDecider(
@@ -366,6 +551,24 @@ class CedarAuthorizationDeciderTest {
         new IntentPlanner(new ProfilePolicyPlanner(new FakeProfileRepository())),
         ContributorStubs.systemClockFreshness(),
         meters);
+  }
+
+  private static FactContributor malformedFacts() {
+    return contributor(slice ->
+        slice.principalAttribute(LivePrincipalAuthorityContributor.ENABLED, new PrimString("yes")));
+  }
+
+  private static AuthorizationEngine engineWithUnknownContext() {
+    return new RewritingEngine(
+        ENGINE,
+        request ->
+            new AuthorizationRequest(
+                request.principalEUID,
+                request.actionEUID,
+                request.resourceEUID,
+                new Context(Map.of("unknownKey", new PrimBool(true))),
+                request.schema,
+                request.enableRequestValidation));
   }
 
   private static FactContributor contributor(Consumer<EntitySlice> contribution) {
@@ -408,6 +611,12 @@ class CedarAuthorizationDeciderTest {
         .counter(CedarAuthorizationDecider.FAIL_CLOSED_METRIC, "cause", cause.name())
         .count();
   }
+
+  /** Someone who asks for a decision, and the answer that only they should get. */
+  private record Caller(
+      AuthenticatedIdentity identity,
+      Intent.UnitIntent intent,
+      Decision<AuthorizationUnit> expected) {}
 
   /** Delegates to the real engine but lets a test rewrite the request or swap the policy set. */
   private static final class RewritingEngine implements AuthorizationEngine {

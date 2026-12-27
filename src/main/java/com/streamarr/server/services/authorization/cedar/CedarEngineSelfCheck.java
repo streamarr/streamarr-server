@@ -8,6 +8,7 @@ import com.cedarpolicy.model.ValidationRequest;
 import com.cedarpolicy.model.entity.Entities;
 import com.cedarpolicy.model.entity.Entity;
 import com.cedarpolicy.model.exception.AuthException;
+import com.cedarpolicy.model.exception.CacheException;
 import com.cedarpolicy.model.policy.PolicySet;
 import com.cedarpolicy.model.schema.Schema;
 import com.cedarpolicy.value.EntityUID;
@@ -83,6 +84,8 @@ public final class CedarEngineSelfCheck {
             "Cedar self-check validation reported diagnostics: " + validation.warnings);
       }
 
+      schema.cache();
+      policies.cache();
       var result =
           new Result(
               decide(PERMITTED_ACCOUNT, schema, policies),
@@ -94,6 +97,8 @@ public final class CedarEngineSelfCheck {
       return result;
     } catch (AuthException e) {
       throw new CedarSelfCheckException("Cedar engine could not evaluate the self-check", e);
+    } catch (CacheException e) {
+      throw new CedarSelfCheckException("Cedar engine could not cache the self-check policies", e);
     }
   }
 
