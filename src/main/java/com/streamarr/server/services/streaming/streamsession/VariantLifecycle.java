@@ -395,9 +395,8 @@ abstract sealed class VariantLifecycle permits CopyVariantLifecycle, EncodeVaria
       return false;
     }
 
-    var index =
-        earliestWaitingFor(
-            media, media.requestedIndex(request.segment().segmentName(), request.latest()));
+    var requested = media.requestedIndex(request.segment().segmentName(), request.latest());
+    var index = earliestWaitingStart(media, requested, requested);
     var observed = dispatch.fullWorkers(media);
     // A job slot can have become free since the refusal.
     if (observed.isEmpty() && startOnDemand(media, request.segment(), index).isEmpty()) {
@@ -612,17 +611,19 @@ abstract sealed class VariantLifecycle permits CopyVariantLifecycle, EncodeVaria
 
   private int replacementStart(VariantMedia media, int requested) {
     var start = positioningStart(media, requested);
-    return waitForRoom.hasBegun() ? earliestWaitingFor(media, start) : start;
+    return waitForRoom.hasBegun() ? earliestWaitingStart(media, start, requested) : start;
   }
 
   // Every waiting request looks again after a refusal, in any order. If a later segment's request
-  // set the start, an earlier one's would move it, and every worker would refuse it again.
-  private int earliestWaitingFor(VariantMedia media, int start) {
+  // set the start, an earlier one's would move it, and every worker would refuse it again. A
+  // request that is older than the newest positioning one moves nothing (ADR 0019).
+  private int earliestWaitingStart(VariantMedia media, int start, int requested) {
     return waitingRequests
         .forVariant(media.label())
+        .filter(waiting -> positionedBy == null || waiting.arrival() >= positionedBy.arrival())
         .filter(waiting -> !media.stored(waiting.segmentName()))
         .flatMapToInt(waiting -> SegmentNames.indexOf(waiting.segmentName()).stream())
-        .filter(index -> media.reachesWithoutRelocation(index, start))
+        .filter(index -> index < start && media.reachesWithoutRelocation(index, requested))
         .min()
         .orElse(start);
   }

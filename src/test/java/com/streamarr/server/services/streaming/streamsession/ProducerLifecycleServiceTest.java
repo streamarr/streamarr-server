@@ -1168,25 +1168,63 @@ class ProducerLifecycleServiceTest {
         .containsExactly(PreemptionPolicy.LEFT_VARIANT);
   }
 
-  @Test
+  // Segments last 6 s, and a request 24 s after the start needs a start of its own (ADR 0019).
+  @ParameterizedTest(name = "{0} waits, segment {1} of 480p looks first: starts at {2}")
+  @CsvSource({
+    "480p/segment0.m4s, 1, 0",
+    "480p/segment0.m4s, 3, 0",
+    "480p/segment0.m4s, 4, 4",
+    "1080p/segment0.m4s, 1, 1"
+  })
   @DisplayName(
-      "Should ask for room from the earlier media segment when no place is free for the first start"
-          + " and the request for a later media segment looks first")
-  void shouldAskForRoomFromTheEarlierSegmentWhenNoPlaceIsFreeAndALaterRequestLooksFirst() {
+      "Should ask for room from the variant's earliest media segment that a request waits for when"
+          + " the job attempt reaches the later one from there")
+  void shouldAskForRoomFromTheEarliestAwaitedSegmentWhenTheJobAttemptReachesTheLaterOneFromThere(
+      String earlier, int later, int start) {
     transcodeExecutor.limitJobSlots(ExecutionTargetId.LOCAL, 0);
     transcodeExecutor.makeRoomOn(ExecutionTargetId.LOCAL);
     var session = defaultLadderSessionBuilder().build();
     lifecycle.register(session);
-    var registration = session.getRegistration();
-    var earlier = lifecycle.prepareRequestedVariant(registration, "480p", "480p/segment0.m4s");
-    var later = lifecycle.prepareRequestedVariant(registration, "480p", "480p/segment1.m4s");
+    waitingRequest(session, earlier.split("/")[0], earlier);
 
-    assertThat(recover(later)).isEqualTo(RecoveryResult.WAITING);
-    assertThat(recover(earlier)).isEqualTo(RecoveryResult.WAITING);
+    recover(waitingRequestFor480p(session, later));
 
+    assertAskedForRoomOnceFrom(start);
+  }
+
+  @Test
+  @DisplayName(
+      "Should ask for room from the positioned media segment when a job attempt from an earlier one"
+          + " would not reach the request that looks")
+  void shouldAskForRoomFromThePositionedSegmentWhenAnEarlierStartWouldNotReachTheLookingRequest() {
+    transcodeExecutor.limitEncodes(ExecutionTargetId.LOCAL, 0);
+    transcodeExecutor.makeRoomOn(ExecutionTargetId.LOCAL);
+    var session = defaultLadderSessionBuilder().build();
+    lifecycle.register(session);
+    waitingRequestFor480p(session, 1);
+    waitingRequestFor480p(session, 0);
+
+    recover(waitingRequestFor480p(session, 4));
+
+    assertAskedForRoomOnceFrom(1);
+  }
+
+  private SegmentRequest waitingRequestFor480p(StreamSession session, int index) {
+    return waitingRequest(session, "480p", "480p/segment" + index + ".m4s");
+  }
+
+  private SegmentRequest waitingRequest(
+      StreamSession session, String variantLabel, String segmentName) {
+    var request =
+        lifecycle.prepareRequestedVariant(session.getRegistration(), variantLabel, segmentName);
+    lifecycle.segmentRequestWaits(request);
+    return request;
+  }
+
+  private void assertAskedForRoomOnceFrom(int segment) {
     assertThat(transcodeExecutor.getStartedRequests())
         .extracting(TranscodeRequest::preemptionPolicy, TranscodeRequest::startSequenceNumber)
-        .containsExactly(tuple(PreemptionPolicy.LEFT_VARIANT, 0));
+        .containsExactly(tuple(PreemptionPolicy.LEFT_VARIANT, segment));
   }
 
   private Duration timeUntilStall(StreamSession session) {
@@ -2400,12 +2438,8 @@ class ProducerLifecycleServiceTest {
     var session = startedSession();
     var sessionId = session.getStreamSessionId();
     publishDefaultSegments(session, 0, 4);
-    var older =
-        lifecycle.prepareRequestedVariant(
-            reg(sessionId), StreamSession.defaultVariant(), "segment5.m4s");
-    var newer =
-        lifecycle.prepareRequestedVariant(
-            reg(sessionId), StreamSession.defaultVariant(), "segment6.m4s");
+    var older = waitingRequest(session, StreamSession.defaultVariant(), "segment5.m4s");
+    var newer = waitingRequest(session, StreamSession.defaultVariant(), "segment6.m4s");
     recover(older);
     recover(newer);
     clock.advance(Duration.ofSeconds(11));

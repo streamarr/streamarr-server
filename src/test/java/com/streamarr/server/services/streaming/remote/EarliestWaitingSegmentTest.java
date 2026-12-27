@@ -88,45 +88,6 @@ class EarliestWaitingSegmentTest {
   }
 
   @Test
-  @DisplayName(
-      "Should start at the earlier media segment when only an audio rendition's request waits for"
-          + " it")
-  void shouldStartAtTheEarlierSegmentWhenOnlyAnAudioRenditionsRequestWaitsForIt() throws Exception {
-    var starts = new StartedJobAttempts(playback.connectWorkerChoosingPauses(1));
-    var session = playback.watching480p();
-    try (var audio = playback.requestingAudio(session, 1, "segment0.m4s");
-        var _ = playback.requesting(session, "480p/segment1.m4s")) {
-      playback.holdAtTheNextLook(audio);
-
-      starts.next().refuse();
-
-      assertThat(starts.next().firstSegment()).isZero();
-    }
-  }
-
-  // The audio rendition's request named 480p, the variant that the player requested then.
-  @Test
-  @DisplayName(
-      "Should start the new variant at the earlier media segment when an audio rendition's request"
-          + " from before the switch waits for it")
-  void shouldStartTheNewVariantAtTheEarlierSegmentWhenAnAudioRequestFromBeforeTheSwitchWaits()
-      throws Exception {
-    var starts = new StartedJobAttempts(playback.connectWorkerChoosingPauses(2));
-    var session = playback.watching480p();
-    starts.next();
-    try (var audio = playback.requestingAudio(session, 1, "segment0.m4s")) {
-      playback.holdAtTheNextLook(audio);
-      try (var _ = playback.requesting(session, "1080p/segment1.m4s")) {
-        starts.next().refuse();
-        var asked = starts.next();
-
-        assertThat(asked.variantLabel()).isEqualTo("1080p");
-        assertThat(asked.firstSegment()).isZero();
-      }
-    }
-  }
-
-  @Test
   @DisplayName("Should start at the later media segment when the request for the earlier one ended")
   void shouldStartAtTheLaterSegmentWhenTheRequestForTheEarlierOneEnded() throws Exception {
     var starts = new StartedJobAttempts(playback.connectWorkerChoosingPauses(1));
@@ -157,20 +118,20 @@ class EarliestWaitingSegmentTest {
     }
   }
 
+  // ADR 0019: the older request may not move the variant back.
   @Test
   @DisplayName(
-      "Should start where the player seeks to when a request for a media segment far before it"
-          + " still waits")
-  void shouldStartWhereThePlayerSeeksToWhenARequestFarBeforeItStillWaits() throws Exception {
+      "Should start where the player seeks to when a request from before the seek still waits")
+  void shouldStartWhereThePlayerSeeksToWhenARequestFromBeforeTheSeekStillWaits() throws Exception {
     var starts = new StartedJobAttempts(playback.connectWorkerChoosingPauses(1));
     var session = playback.watching480p();
-    try (var beforeTheSeek = playback.requesting(session, "480p/segment0.m4s")) {
-      starts.next();
+    starts.next();
+    try (var beforeTheSeek = playback.requesting(session, "480p/segment2.m4s")) {
       playback.holdAtTheNextLook(beforeTheSeek);
-      try (var _ = playback.requesting(session, "480p/segment100.m4s")) {
+      try (var _ = playback.requesting(session, "480p/segment5.m4s")) {
         starts.next().refuse();
 
-        assertThat(starts.next().firstSegment()).isEqualTo(100);
+        assertThat(starts.next().firstSegment()).isEqualTo(5);
       }
     }
   }

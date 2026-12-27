@@ -147,9 +147,9 @@ record VariantMedia(@NonNull StreamSession session, @NonNull String label, @NonN
     return timeline().mediaSegmentIndexBefore(neededStart, FORWARD_RELOCATION_GAP);
   }
 
-  /** Whether a job attempt that starts at one segment reaches the other without a relocation. */
-  boolean reachesWithoutRelocation(int start, int index) {
-    return start <= index && start > lastIndexBeforeTheRelocationGap(startWithSourceMedia(index));
+  /** Whether a job attempt that starts at the earlier segment reaches the later one in time. */
+  boolean reachesWithoutRelocation(int start, int later) {
+    return start > lastIndexBeforeTheRelocationGap(startWithSourceMedia(later));
   }
 
   int startWithSourceMedia(int index) {

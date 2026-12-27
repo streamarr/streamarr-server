@@ -5,24 +5,19 @@ import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.stream.Stream;
 
-/**
- * The segment requests of one start of a stream session that have not ended. A request ends without
- * the session mutex.
- */
+/** The segment requests that wait on one start of a stream session. Safe to use from any thread. */
 final class WaitingSegmentRequests {
   private final Set<SegmentRequest> requests = ConcurrentHashMap.newKeySet();
 
-  void add(SegmentRequest request) {
-    requests.add(request);
+  void add(SegmentRequest waiting) {
+    requests.add(waiting);
   }
 
   void remove(SegmentRequest ended) {
     requests.remove(ended);
   }
 
-  /** An audio rendition's request waits for whichever variant the player requests (ADR 0043). */
   Stream<SegmentRequest> forVariant(String label) {
-    return requests.stream()
-        .filter(request -> request.isAudioRendition() || request.variantLabel().equals(label));
+    return requests.stream().filter(request -> request.variantLabel().equals(label));
   }
 }
