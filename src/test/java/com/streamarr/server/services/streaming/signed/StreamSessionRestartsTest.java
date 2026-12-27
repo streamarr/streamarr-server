@@ -4,10 +4,13 @@ import static com.streamarr.server.fixtures.PlaybackProbeServiceFixture.playback
 import static com.streamarr.server.fixtures.PlaybackSessionFixture.endBySweep;
 import static com.streamarr.server.fixtures.PlaybackSessionFixture.playbackServiceBuilder;
 import static com.streamarr.server.fixtures.PlaybackSessionFixture.startPlaybackBuilder;
+import static com.streamarr.server.fixtures.StreamSessionFixture.defaultLadderSessionBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultProbeBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultSessionBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.directPlaySessionBuilder;
+import static com.streamarr.server.fixtures.StreamSessionFixture.fullTranscodeDecisionBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.identityFor;
+import static com.streamarr.server.fixtures.StreamSessionFixture.remuxDecisionBuilder;
 import static com.streamarr.server.support.TokenTestSupport.tokenProperties;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -21,6 +24,8 @@ import com.streamarr.server.domain.streaming.SourceContainer;
 import com.streamarr.server.domain.streaming.StreamDelivery;
 import com.streamarr.server.domain.streaming.StreamSession;
 import com.streamarr.server.domain.streaming.StreamSessionSubtitles;
+import com.streamarr.server.domain.streaming.UploadBudgetCause;
+import com.streamarr.server.domain.streaming.VideoQuality;
 import com.streamarr.server.domain.task.ProbePublication;
 import com.streamarr.server.exceptions.StreamSessionStartsLaterException;
 import com.streamarr.server.fakes.CapturingEventPublisher;
@@ -39,8 +44,11 @@ import com.streamarr.server.services.mutation.Outcome;
 import com.streamarr.server.services.streaming.StreamRequestUrl;
 import com.streamarr.server.services.streaming.delivery.HeldSegmentRequests;
 import com.streamarr.server.services.streaming.events.PlaybackSessionChangedEvent;
+import com.streamarr.server.services.streaming.playbacksession.PlaybackFormatChange;
 import com.streamarr.server.services.streaming.playbacksession.PlaybackSessionRequest;
 import com.streamarr.server.services.streaming.playbacksession.PlaybackSessionService;
+import com.streamarr.server.services.streaming.playbacksession.PlaybackSessionSnapshot;
+import com.streamarr.server.services.streaming.playbacksession.SignedChoice;
 import com.streamarr.server.services.streaming.probe.PlaybackProbeService;
 import com.streamarr.server.support.BoundedTask;
 import com.streamarr.server.support.HangingCleanup;
@@ -51,9 +59,12 @@ import java.nio.file.attribute.BasicFileAttributes;
 import java.time.Clock;
 import java.time.Duration;
 import java.util.Optional;
+import java.util.OptionalInt;
 import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
+import java.util.stream.Stream;
+import lombok.Builder;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
@@ -61,12 +72,16 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
+import org.junit.jupiter.params.provider.MethodSource;
 
 @Tag("UnitTest")
 @DisplayName("Stream Session Restarts Tests")
 class StreamSessionRestartsTest {
 
   private static final Duration BOUND = Duration.ofSeconds(5);
+
+  // The stored probe lists its audio stream after its video stream.
+  private static final OptionalInt AUDIO_STREAM = OptionalInt.of(1);
 
   // The map returns these IDs in this order, so a shutdown closes the first one first.
   private static final UUID FIRST_ID = new UUID(0, 0);
@@ -276,6 +291,152 @@ class StreamSessionRestartsTest {
     }
   }
 
+  @ParameterizedTest(name = "{0}")
+  @MethodSource("movesOfOriginalAndAuto")
+  @DisplayName(
+      "Should keep the requested choice and the format change with its cause when another server"
+          + " instance starts Original or Auto again")
+  void shouldKeepTheRequestedChoiceAndTheFormatChangeWhenAnotherInstanceStartsOriginalOrAutoAgain(
+      Move move) throws Exception {
+    var signed = move.signed();
+
+    var startedAgain = startAgainOnAnotherInstance(move.playing(), signed);
+
+    assertThat(startedAgain.requestedChoice()).isEqualTo(signed.requestedChoice());
+    assertThat(startedAgain.playbackChoice()).isEqualTo(move.plays());
+    assertThat(startedAgain.formatChange()).isEqualTo(signed.formatChange());
+    assertThat(startedAgain.formatChangeCause()).isEqualTo(signed.formatChangeCause());
+    assertThat(startedAgain.offeredChoices())
+        .containsExactly(VideoQuality.ORIGINAL, VideoQuality.AUTO);
+  }
+
+  static Stream<Move> movesOfOriginalAndAuto() {
+    var encodesInAuto =
+        Stream.of(
+                PlaybackFormatChange.COPY_FAILED,
+                PlaybackFormatChange.DIRECT_PLAY_FAILED,
+                PlaybackFormatChange.STARTED_WITH_ENCODE,
+                PlaybackFormatChange.SUBTITLE_TRACK_SWITCHED,
+                PlaybackFormatChange.AUDIO_TRACK_SWITCHED)
+            .map(change ->
+                encodeOf(changed(VideoQuality.ORIGINAL, change)).plays(VideoQuality.AUTO).build());
+    var others =
+        Stream.of(
+            encodeOf(changed(VideoQuality.ORIGINAL, PlaybackFormatChange.AUDIO_TRACK_SWITCHED))
+                .playing(Playing.COPY)
+                .plays(VideoQuality.AUTO)
+                .build(),
+            encodeOf(changed(VideoQuality.ORIGINAL, PlaybackFormatChange.DOLBY_VISION_STRIPPED))
+                .playing(Playing.COPY)
+                .build(),
+            encodeOf(hdrNotKeptOver11MegabitsPerSecond(VideoQuality.AUTO)).build(),
+            encodeOf(changed(VideoQuality.AUTO, PlaybackFormatChange.HDR_NOT_KEPT)).build(),
+            encodeOf(SignedChoice.of(VideoQuality.ORIGINAL)).playing(Playing.DIRECT_PLAY).build(),
+            encodeOf(SignedChoice.of(VideoQuality.ORIGINAL)).playing(Playing.COPY).build(),
+            encodeOf(SignedChoice.of(VideoQuality.AUTO)).playing(Playing.COPY).build(),
+            encodeOf(SignedChoice.of(VideoQuality.AUTO)).build());
+    return Stream.concat(encodesInAuto, others);
+  }
+
+  // The capability declaration that a fixed quality needs isn't signed, so Auto takes its place.
+  @ParameterizedTest(name = "{0}")
+  @MethodSource("causesOfHdrNotKept")
+  @DisplayName(
+      "Should play Auto and keep HDR_NOT_KEPT with its cause when another server instance starts a"
+          + " fixed quality again")
+  void shouldPlayAutoAndKeepHdrNotKeptWithItsCauseWhenAnotherInstanceStartsAFixedQualityAgain(
+      Optional<UploadBudgetCause> cause) throws Exception {
+    var hdrNotKept = Optional.of(PlaybackFormatChange.HDR_NOT_KEPT);
+
+    var startedAgain =
+        startAgainOnAnotherInstance(
+            Playing.ENCODE, new SignedChoice(VideoQuality.FULL_HD_1080P, hdrNotKept, cause));
+
+    assertThatItPlaysAuto(startedAgain);
+    assertThat(startedAgain.formatChange()).isEqualTo(hdrNotKept);
+    assertThat(startedAgain.formatChangeCause()).isEqualTo(cause);
+  }
+
+  static Stream<Optional<UploadBudgetCause>> causesOfHdrNotKept() {
+    return Stream.of(Optional.of(new UploadBudgetCause(11)), Optional.empty());
+  }
+
+  @ParameterizedTest(name = "{0}")
+  @MethodSource("movesOfAFixedQualityWithoutHdrNotKept")
+  @DisplayName(
+      "Should play Auto without a format change when another server instance starts a fixed quality"
+          + " again that names no HDR_NOT_KEPT")
+  void shouldPlayAutoWithoutAFormatChangeWhenAnotherInstanceStartsAFixedQualityWithoutHdrNotKept(
+      Move move) throws Exception {
+    var startedAgain = startAgainOnAnotherInstance(move.playing(), move.signed());
+
+    assertThatItPlaysAuto(startedAgain);
+    assertThat(startedAgain.formatChange()).isEmpty();
+    assertThat(startedAgain.formatChangeCause()).isEmpty();
+  }
+
+  static Stream<Move> movesOfAFixedQualityWithoutHdrNotKept() {
+    var fixed = VideoQuality.FULL_HD_1080P;
+    return Stream.of(
+        encodeOf(changed(fixed, PlaybackFormatChange.COPY_FAILED)).build(),
+        encodeOf(changed(fixed, PlaybackFormatChange.DOLBY_VISION_STRIPPED))
+            .playing(Playing.COPY)
+            .build(),
+        encodeOf(SignedChoice.of(fixed)).playing(Playing.COPY).build(),
+        encodeOf(SignedChoice.of(fixed)).build());
+  }
+
+  private enum Playing {
+    ENCODE,
+    COPY,
+    DIRECT_PLAY
+  }
+
+  // What one server instance plays and signs, and the choice that the next one plays.
+  @Builder
+  private record Move(Playing playing, SignedChoice signed, VideoQuality plays) {}
+
+  // An encode that plays its requested choice.
+  private static Move.MoveBuilder encodeOf(SignedChoice signed) {
+    return Move.builder().playing(Playing.ENCODE).signed(signed).plays(signed.requestedChoice());
+  }
+
+  private static SignedChoice changed(VideoQuality requested, PlaybackFormatChange change) {
+    return new SignedChoice(requested, Optional.of(change), Optional.empty());
+  }
+
+  private static SignedChoice hdrNotKeptOver11MegabitsPerSecond(VideoQuality requested) {
+    return new SignedChoice(
+        requested,
+        Optional.of(PlaybackFormatChange.HDR_NOT_KEPT),
+        Optional.of(new UploadBudgetCause(11)));
+  }
+
+  private static void assertThatItPlaysAuto(PlaybackSessionSnapshot startedAgain) {
+    assertThat(startedAgain.requestedChoice()).isEqualTo(VideoQuality.AUTO);
+    assertThat(startedAgain.playbackChoice()).isEqualTo(VideoQuality.AUTO);
+    assertThat(startedAgain.offeredChoices())
+        .containsExactly(VideoQuality.ORIGINAL, VideoQuality.AUTO);
+  }
+
+  // Returns what a query and a subscription of the playback session both read.
+  private PlaybackSessionSnapshot startAgainOnAnotherInstance(Playing playing, SignedChoice signed)
+      throws Exception {
+    var missing = missingSessionWithAStoredSource(playing).build();
+    authorityAnswers.countDown();
+
+    try (var request = request(missing, signed)) {
+      assertThat(request.await(BOUND)).isTrue();
+    }
+
+    var viewer =
+        new PlaybackSessionRequest(
+            missing.getPlaybackSessionId(), identityFor(missing.getAuthority()));
+    var queried = playbackSessions.access(viewer).orElseThrow();
+    assertThat(playbackSessions.observe(viewer)).contains(queried);
+    return queried;
+  }
+
   private void playUnder(UUID playbackSessionId) {
     playbackSessions.start(startPlaybackBuilder().playbackSessionId(playbackSessionId).build());
   }
@@ -311,10 +472,14 @@ class StreamSessionRestartsTest {
   }
 
   private BoundedTask<Boolean> request(StreamSession missing) {
+    return request(missing, SignedChoice.of(VideoQuality.AUTO));
+  }
+
+  private BoundedTask<Boolean> request(StreamSession missing, SignedChoice signed) {
     var url =
         new StreamRequestUrl(
             missing.getStreamSessionId(),
-            signedDecisions.signedDecisionsOf(missing),
+            signedDecisions.signedDecisionsOf(missing, signed),
             Optional.of(missing.getPlaybackSessionId().toString()));
     return BoundedTask.start(() ->
         restarts.ensureStreamSessionPresent(
@@ -353,8 +518,13 @@ class StreamSessionRestartsTest {
         .build();
   }
 
-  // Its signed decisions name the source file as it is stored, so it can start again.
   private StreamSession.StreamSessionBuilder missingSessionWithAStoredSource() throws IOException {
+    return missingSessionWithAStoredSource(Playing.DIRECT_PLAY);
+  }
+
+  // Its signed decisions name the source file as it is stored, so it can start again.
+  private StreamSession.StreamSessionBuilder missingSessionWithAStoredSource(Playing playing)
+      throws IOException {
     var source = Files.write(directory.resolve("movie.mkv"), new byte[] {1, 2, 3, 4});
     var mediaFile =
         mediaFiles.save(MediaFile.builder().filepathUri(FilepathCodec.encode(source)).build());
@@ -371,11 +541,18 @@ class StreamSessionRestartsTest {
       throw new AssertionError("The stored probe does not play");
     }
 
-    return directPlaySessionBuilder()
-        .mediaFileId(mediaFile.getId())
-        .sourcePath(source)
-        .sourceContainer(SourceContainer.MATROSKA)
-        .mediaProbe(stored);
+    var session =
+        switch (playing) {
+          case ENCODE ->
+              defaultLadderSessionBuilder()
+                  .transcodeDecision(
+                      fullTranscodeDecisionBuilder("h264").audioStreamIndex(AUDIO_STREAM).build());
+          case COPY ->
+              defaultSessionBuilder()
+                  .transcodeDecision(remuxDecisionBuilder().audioStreamIndex(AUDIO_STREAM).build());
+          case DIRECT_PLAY -> directPlaySessionBuilder().sourceContainer(SourceContainer.MATROSKA);
+        };
+    return session.mediaFileId(mediaFile.getId()).sourcePath(source).mediaProbe(stored);
   }
 
   private static StreamSession missingSessionThatDelivers(StreamDelivery delivery) {

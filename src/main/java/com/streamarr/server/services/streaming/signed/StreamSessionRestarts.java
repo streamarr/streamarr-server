@@ -138,6 +138,7 @@ public class StreamSessionRestarts implements MissingStreamSessions {
                   .playbackSessionId(decisions.playbackSessionId())
                   .identity(identity)
                   .streamSession(session)
+                  .signedChoice(StreamSessionDecisions.choiceOf(decisions))
                   .build());
         });
   }

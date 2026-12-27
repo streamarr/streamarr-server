@@ -10,8 +10,12 @@ import com.streamarr.server.domain.streaming.SessionAudioDelivery;
 import com.streamarr.server.domain.streaming.StreamSession;
 import com.streamarr.server.domain.streaming.SubtitleRendition;
 import com.streamarr.server.domain.streaming.TranscodeDecision;
+import com.streamarr.server.domain.streaming.UploadBudgetCause;
 import com.streamarr.server.domain.streaming.VariantEncoder;
+import com.streamarr.server.domain.streaming.VideoQuality;
 import com.streamarr.server.properties.StreamingProperties;
+import com.streamarr.server.services.streaming.playbacksession.PlaybackFormatChange;
+import com.streamarr.server.services.streaming.playbacksession.SignedChoice;
 import java.util.Optional;
 import java.util.OptionalInt;
 import java.util.OptionalLong;
@@ -23,17 +27,25 @@ final class StreamSessionDecisions {
   // Every UUID has the same length.
   private static final UUID ANY_SUBTITLE_EXTRACTION_ATTEMPT = new UUID(0, 0);
 
+  // With its cause, HDR_NOT_KEPT is longer than every other format change.
+  private static final SignedChoice LONGEST_CHOICE =
+      new SignedChoice(
+          VideoQuality.FULL_HD_1080P,
+          Optional.of(PlaybackFormatChange.HDR_NOT_KEPT),
+          Optional.of(new UploadBudgetCause(Integer.MAX_VALUE)));
+
   private StreamSessionDecisions() {}
 
-  static SignedDecisions of(StreamSession session, StreamingProperties properties) {
-    return builderOf(session, properties).build();
+  static SignedDecisions of(
+      StreamSession session, SignedChoice choice, StreamingProperties properties) {
+    return builderOf(session, choice, properties).build();
   }
 
-  // These decisions with the start position, subtitle extraction and starting text track at their
-  // longest. A return after a refused switch decides its delivery again, so the record it signs can
-  // still be longer than this one.
+  // These decisions with the start position, subtitle extraction, starting text track and choice at
+  // their longest. A return after a refused switch decides its delivery again, so the record it
+  // signs can still be longer than this one.
   static SignedDecisions longestInItsPlace(StreamSession session, StreamingProperties properties) {
-    return builderOf(session, properties)
+    return builderOf(session, LONGEST_CHOICE, properties)
         .startPositionNanos(OptionalLong.of(Long.MAX_VALUE))
         .subtitleExtractionAttemptId(Optional.of(ANY_SUBTITLE_EXTRACTION_ATTEMPT))
         .startingSubtitleTrackNumber(OptionalInt.of(Integer.MAX_VALUE))
@@ -41,7 +53,7 @@ final class StreamSessionDecisions {
   }
 
   private static SignedDecisions.SignedDecisionsBuilder builderOf(
-      StreamSession session, StreamingProperties properties) {
+      StreamSession session, SignedChoice choice, StreamingProperties properties) {
     var authority = session.getAuthority();
     return SignedDecisions.builder()
         .playbackSessionId(session.getPlaybackSessionId())
@@ -61,7 +73,22 @@ final class StreamSessionDecisions {
                 .map(position -> OptionalLong.of(position.toNanos()))
                 .orElseGet(OptionalLong::empty))
         .networkRoute(session.getNetworkRoute())
+        .requestedChoice(choice.requestedChoice())
+        .formatChange(choice.formatChange())
+        .formatChangeUploadMegabitsPerSecond(
+            choice.formatChangeCause().stream()
+                .mapToInt(UploadBudgetCause::internetUploadMegabitsPerSecond)
+                .findFirst())
         .delivery(deliveryOf(session, properties));
+  }
+
+  static SignedChoice choiceOf(SignedDecisions decisions) {
+    return new SignedChoice(
+        decisions.requestedChoice(),
+        decisions.formatChange(),
+        decisions.formatChangeUploadMegabitsPerSecond().stream()
+            .mapToObj(UploadBudgetCause::new)
+            .findFirst());
   }
 
   static SignedDecisions.Source sourceOf(SourceFileSnapshot snapshot) {

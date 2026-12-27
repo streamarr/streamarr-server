@@ -298,6 +298,7 @@ public class PlaybackSessionService implements AutoCloseable {
             .id(command.playbackSessionId())
             .identity(command.identity())
             .playing(command.streamSession())
+            .signedChoice(command.signedChoice())
             .clock(clock)
             .recoveryPolicy(recoveryPolicy)
             .streamOwners(streamOwners)

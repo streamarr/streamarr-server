@@ -24,6 +24,7 @@ import com.streamarr.server.domain.streaming.EncoderBackend;
 import com.streamarr.server.domain.streaming.ExecutionTargetId;
 import com.streamarr.server.domain.streaming.MediaProbe;
 import com.streamarr.server.domain.streaming.NetworkRoute;
+import com.streamarr.server.domain.streaming.StreamDelivery;
 import com.streamarr.server.domain.streaming.StreamSession;
 import com.streamarr.server.domain.streaming.StreamSessionRegistration;
 import com.streamarr.server.domain.streaming.StreamSessionSubtitles;
@@ -1100,6 +1101,39 @@ class StreamSessionRestartIT extends AbstractIntegrationTest {
 
   @Test
   @DisplayName(
+      "Should answer the requested choice and the format change when a stream request starts the"
+          + " encode after a failed Original copy again")
+  void shouldAnswerTheRequestedChoiceAndTheFormatChangeWhenAStreamRequestStartsTheEncodeAgain()
+      throws Exception {
+    var directPlay = play(VideoQuality.ORIGINAL);
+    assertThat(directPlay.typename()).isEqualTo("DirectPlayStreamSession");
+    reportFormatFailure(directPlay);
+    var copy = replacementOf(directPlay);
+    assertThat(copiesVideo(copy)).isTrue();
+    reportFormatFailure(copy);
+    var encode = replacementOf(copy);
+    assertThat(copiesVideo(encode)).isFalse();
+    stop(encode);
+
+    assertThat(get(encode.streamUrl()).statusCode()).isEqualTo(200);
+
+    var answer =
+        graphql(
+            encode.playbackSessionId(),
+            """
+            query {
+              playbackSession(id: "%s") { requestedChoice playbackChoice formatChange }
+            }\
+            """
+                .formatted(encode.playbackSessionId()));
+    var session = "$.data.playbackSession";
+    assertThat(answer.read(session + ".requestedChoice", String.class)).isEqualTo("ORIGINAL");
+    assertThat(answer.read(session + ".playbackChoice", String.class)).isEqualTo("AUTO");
+    assertThat(answer.read(session + ".formatChange", String.class)).isEqualTo("COPY_FAILED");
+  }
+
+  @Test
+  @DisplayName(
       "Should answer the closed playback session and keep the stream session when the client"
           + " reports a format failure after a restart")
   void shouldAnswerTheClosedPlaybackSessionWhenTheClientReportsAFormatFailureAfterARestart()
@@ -1321,6 +1355,12 @@ class StreamSessionRestartIT extends AbstractIntegrationTest {
                     .filter(it -> !it.streamSessionId().equals(failed.streamSessionId()))
                     .isPresent())
         .orElseThrow();
+  }
+
+  private boolean copiesVideo(Playing playing) {
+    var session = streamingService.findSession(playing.streamSessionId()).orElseThrow();
+    assertThat(session.getDelivery()).isEqualTo(StreamDelivery.HLS);
+    return session.getTranscodeDecision().transcodeMode().copiesVideo();
   }
 
   private Optional<Playing> currentlyPlaying(UUID playbackSessionId) throws Exception {
