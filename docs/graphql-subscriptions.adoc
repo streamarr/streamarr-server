@@ -504,7 +504,8 @@ Two fields follow the lists on a Profile's page, each for the one Profile that `
 * `profileManagerChanged` follows `profileManagers`.
 A change arrives when an invitation is accepted, when a manager stops managing the Profile or is removed, when a ServerAdmin grants or removes management, and when a manager's Account is deleted.
 A change arrives for the new manager when a ServerAdmin transfers the Profile to another Household, and when the Profile's own Account is deleted and the Profile kept.
-A change also arrives for the Account whose own Personal Profile it is, when that Profile gains its first restriction or loses its last one, when an Account is connected to it, and when its Account is deleted and the Profile kept.
+A change also arrives for the Account whose own Personal Profile it is, when that Profile gains its first restriction or loses its last one.
+While that Profile has no restriction, a change arrives for its Account when the Account is connected to it, and when the Account is deleted and the Profile kept.
 * `managerInvitationChanged` follows `pendingManagerInvitationsForProfile`.
 A change arrives when an invitation is sent, accepted, declined, canceled, replaced or withdrawn by the server.
 
@@ -520,7 +521,7 @@ A Profile that does not exist gets the same answer, so the answer never says whi
 === Who receives a change
 
 The server decides again before it delivers each change.
-A subscriber who no longer manages the Profile receives nothing more, not even the change that removed them.
+A subscriber who may no longer read the lists receives nothing more, not even the change that ended their access.
 The operation stays open and carries no error.
 A manager whom somebody else removes learns of it from their own Notification.
 An Account that stops managing its own Personal Profile because the Profile was restricted gets no Notification.

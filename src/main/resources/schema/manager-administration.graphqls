@@ -135,10 +135,10 @@ extend type Subscription {
     server decides again before it delivers each change. An Account that may no longer read the list
     receives nothing more, the change that ended its access included. The operation stays open
     without an error, and delivers changes again once the Account may read the list. It does not
-    deliver what the Account missed, so run the query again once an edge arrives whose reader is
-    true: the Account manages the Profile again. An Account that was disabled for a while, or was
-    not a ServerAdmin for a while, gets no such edge, and its list is current again after its next
-    query.
+    deliver what the Account missed. Once an edge arrives whose reader is true, the Account manages
+    the Profile again, so run profileManagers and pendingManagerInvitationsForProfile again. An
+    Account that was disabled for a while, or was not a ServerAdmin for a while, gets no such edge,
+    and its lists are current again after its next queries.
 
     To show current state, subscribe first, then query profileManagers. Put a ProfileManagerEdge
     where its orderKey belongs among the list's edges, in place of the edge with the same
@@ -171,10 +171,11 @@ extend type Subscription {
 
     To show current state, subscribe first, then query pendingManagerInvitationsForProfile. Put a
     ManagerInvitationEdge where its orderKey belongs among the list's edges. RemovedFromList says
-    that the invitation no longer waits, so take it out of the list. Whether it was accepted shows
-    in profileManagerChanged, which delivers the new manager. The server reads the invitation when
-    it delivers the change. A new name of the Profile or of the inviter does not arrive here. A change that could not be read arrives as null with an error and never
-    means that an invitation is gone: keep the list and run the query again.
+    that the invitation no longer waits, so take it out of the list. It does not say why. When the
+    invitation was accepted, profileManagerChanged delivers the new manager, in no fixed order with
+    this change. The server reads the invitation when it delivers the change. A new name of the
+    Profile or of the inviter does not arrive here. A change that could not be read arrives as null
+    with an error and never means that an invitation is gone: keep the list and run the query again.
     """
     managerInvitationChanged(
         "The Profile whose waiting invitations to follow."
