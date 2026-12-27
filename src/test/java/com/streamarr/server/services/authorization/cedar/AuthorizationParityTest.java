@@ -8,7 +8,9 @@ import com.streamarr.server.domain.auth.ProfileKind;
 import com.streamarr.server.fakes.FakeProfileRepository;
 import com.streamarr.server.fixtures.AuthenticatedIdentityFixture;
 import com.streamarr.server.fixtures.ProfileFixture;
+import com.streamarr.server.services.authorization.Decision;
 import com.streamarr.server.services.authorization.Intent;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
@@ -303,6 +305,27 @@ class AuthorizationParityTest {
 
     assertThat(required).containsOnlyElementsOf(List.of(FactRequirement.values()));
     assertThat(FactRequirement.values()).allMatch(required::contains);
+  }
+
+  @Test
+  @DisplayName("Should decide every action without parsing again when the server has started")
+  void shouldDecideEveryActionWithoutParsingAgainWhenServerHasStarted() throws Exception {
+    var decider =
+        new CedarAuthorizationDecider(
+            new ParsedOnceEngine(),
+            BUNDLE,
+            new SliceAssembler(ContributorStubs.allWith()),
+            new IntentPlanner(new ProfilePolicyPlanner(new FakeProfileRepository())),
+            ContributorStubs.systemClockFreshness(),
+            new SimpleMeterRegistry());
+    var identity = AuthenticatedIdentityFixture.profileScopedBuilder().build();
+
+    // Caching the policies for a decision parses them again, and fails here for want of room.
+    try (var _ = new FullPolicyCache()) {
+      assertThat(allIntents())
+          .allSatisfy(intent ->
+              assertThat(decider.decide(identity, intent)).isNotInstanceOf(Decision.Failed.class));
+    }
   }
 
   private static JsonNode schemaActions() throws Exception {

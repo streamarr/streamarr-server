@@ -269,9 +269,10 @@ class CedarAuthorizationDeciderTest {
   @DisplayName("Should fail closed when Cedar refuses to decide and the cause cannot be found")
   void shouldFailClosedWhenCedarRefusesToDecideAndCauseCannotBeFound() {
     var identity = identityFor(liveAccount(true, true));
+    var unableToValidateFacts = new ParsedOnceEngine();
 
     assertThat(
-            decider(new ParsedOnceEngine(), malformedFacts())
+            decider(unableToValidateFacts, malformedFacts())
                 .decide(identity, new Intent.AddLibrary()))
         .isEqualTo(new Decision.Failed<>(Decision.FailureCause.ENGINE_FAILURE));
     assertThat(failClosedCount()).isEqualTo(1.0);
@@ -283,11 +284,15 @@ class CedarAuthorizationDeciderTest {
   void shouldDecideWithoutParsingSchemaOrPoliciesAgainWhenFactsAreValid() {
     var parsedOnce =
         decider(new ParsedOnceEngine(), new LivePrincipalAuthorityContributor(accounts));
+    var serverAdmin = identityFor(liveAccount(true, true));
+    var read = new Intent.ViewHouseholds();
 
-    assertThat(parsedOnce.decide(identityFor(liveAccount(true, true)), new Intent.AddLibrary()))
+    assertThat(parsedOnce.decide(serverAdmin, new Intent.AddLibrary()))
         .isEqualTo(new Decision.Allowed<>(AuthorizationUnit.INSTANCE));
     assertThat(parsedOnce.decide(identityFor(liveAccount(false, true)), new Intent.AddLibrary()))
         .isEqualTo(new Decision.Denied<>(Decision.DenialReason.POLICY));
+    assertThat(parsedOnce.decideEach(serverAdmin, Set.of(read)))
+        .containsExactly(Map.entry(read, new Decision.Allowed<>(AuthorizationUnit.INSTANCE)));
   }
 
   @Test
@@ -312,14 +317,16 @@ class CedarAuthorizationDeciderTest {
     var deciding = new HashMap<BoundedTask<Set<Decision<AuthorizationUnit>>>, Caller>();
 
     try {
-      for (var caller : callers) {
-        for (var thread = 0; thread < threadsPerCaller; thread++) {
+      // Neighboring threads expect different answers, so that a mixed-up answer shows on few cores.
+      for (var thread = 0; thread < threadsPerCaller; thread++) {
+        for (var caller : callers) {
           deciding.put(BoundedTask.start(() -> decideRepeatedly(caller, allReady)), caller);
         }
       }
 
       for (var decided : deciding.entrySet()) {
         assertThat(decided.getKey().await(THREAD_BOUND))
+            .as("answers to %s", decided.getValue())
             .containsExactly(decided.getValue().expected());
       }
     } finally {
@@ -350,6 +357,50 @@ class CedarAuthorizationDeciderTest {
                 .decide(identity, new Intent.AddLibrary()))
         .isEqualTo(new Decision.Failed<>(Decision.FailureCause.INVALID_REQUEST));
     assertThat(failClosedCount(Decision.FailureCause.INVALID_REQUEST)).isEqualTo(1.0);
+  }
+
+  @Test
+  @DisplayName("Should fail closed when the action does not apply to the type of the resource")
+  void shouldFailClosedWhenActionDoesNotApplyToTypeOfResource() {
+    var wrongResource =
+        new RewritingEngine(
+            ENGINE,
+            request ->
+                new AuthorizationRequest(
+                    request.principalEUID,
+                    request.actionEUID,
+                    CedarIds.household(UUID.randomUUID()),
+                    request.context,
+                    request.schema,
+                    request.enableRequestValidation));
+    var identity = identityFor(liveAccount(true, true));
+
+    assertThat(
+            decider(wrongResource, new LivePrincipalAuthorityContributor(accounts))
+                .decide(identity, new Intent.AddLibrary()))
+        .isEqualTo(new Decision.Failed<>(Decision.FailureCause.INVALID_REQUEST));
+    assertThat(failClosedCount(Decision.FailureCause.INVALID_REQUEST)).isEqualTo(1.0);
+  }
+
+  @Test
+  @DisplayName(
+      "Should fail closed when parsed policies allow but one of them could not be evaluated")
+  void shouldFailClosedWhenParsedPoliciesAllowButOneOfThemCouldNotBeEvaluated() throws Exception {
+    var erroringPolicies =
+        PolicySet.parsePolicies(
+            """
+            @id("permit-everything")
+            permit (principal, action, resource);
+            @id("erroring-forbid")
+            forbid (principal, action, resource) when { principal.serverAdmin == false };
+            """);
+    erroringPolicies.cache();
+    var engine = new RewritingEngine(new ParsedOnceEngine(), Function.identity(), erroringPolicies);
+    var identity = identityFor(liveAccount(true, true));
+
+    assertThat(decider(engine, contributor(_ -> {})).decide(identity, new Intent.AddLibrary()))
+        .isEqualTo(new Decision.Failed<>(Decision.FailureCause.EVALUATION_ERROR));
+    assertThat(failClosedCount(Decision.FailureCause.EVALUATION_ERROR)).isEqualTo(1.0);
   }
 
   @Test

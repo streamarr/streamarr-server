@@ -8,11 +8,11 @@ final class FullPolicyCache implements AutoCloseable {
 
   private static final int CEDAR_DEFAULT_LIMIT = 1024;
 
-  private final PolicySet onlyEntry;
+  private final PolicySet entry;
 
   FullPolicyCache() throws Exception {
-    onlyEntry = PolicySet.parsePolicies("permit (principal, action, resource);");
-    onlyEntry.cache();
+    entry = PolicySet.parsePolicies("permit (principal, action, resource);");
+    entry.cache();
     PolicySet.setCacheMaxPolicySets(1);
   }
 
@@ -20,6 +20,6 @@ final class FullPolicyCache implements AutoCloseable {
   public void close() {
     PolicySet.setCacheMaxPolicySets(CEDAR_DEFAULT_LIMIT);
     // Cedar removes the entry, and so makes room, once nothing refers to its policy set.
-    Reference.reachabilityFence(onlyEntry);
+    Reference.reachabilityFence(entry);
   }
 }
