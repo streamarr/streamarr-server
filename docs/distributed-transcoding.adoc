@@ -601,8 +601,9 @@ and `export COMPOSE_FILE=docker-compose.yml:deploy/compose/proxy.yml:site.yml`.
 
 Preserve restrictions on published ports. The https://docs.docker.com/reference/compose-file/merge/[Compose merge rules]
 distinguish ports by host IP, target, published port and protocol. Adding a loopback mapping alone leaves the inherited
-all-interface mapping in place. For example, to retain a loopback-only PostgreSQL binding alongside the GPU reservation,
-replace the entire list with `!override` (Compose 2.24.4+) in a private root-level `ports.yml`.
+all-interface mapping in place. For example, releases up to 0.0.11 publish PostgreSQL on all interfaces.
+To keep it on the host's loopback there, alongside the GPU reservation, replace the entire list with `!override`
+(Compose 2.24.4+) in a private root-level `ports.yml`.
 
 [source#compose-loopback-postgres,yaml]
 ----
@@ -610,6 +611,11 @@ services:
   postgres:
     ports: !override ["127.0.0.1:5432:5432"]
 ----
+
+Later releases publish PostgreSQL on the host's loopback only. Docker Engine before 28.0.0 still lets computers on the
+same network segment https://docs.docker.com/engine/network/port-publishing/[reach a loopback port].
+If another computer must reach the database, use the same override with the loopback address and the address of the
+host's network interface, for example `["127.0.0.1:5432:5432", "192.0.2.10:5432:5432"]`.
 
 For direct HTTPS use `overrides=(site.yml ports.yml)` and `export COMPOSE_FILE=docker-compose.yml:site.yml:ports.yml`.
 With the bundled proxy, put `deploy/compose/proxy.yml` before both site files in both lists.
