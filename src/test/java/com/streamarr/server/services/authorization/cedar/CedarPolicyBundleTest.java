@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.cedarpolicy.AuthorizationEngine;
 import com.cedarpolicy.BasicAuthorizationEngine;
+import com.cedarpolicy.model.exception.CacheException;
 import com.cedarpolicy.model.policy.Policy;
 import java.io.IOException;
 import java.io.InputStream;
@@ -104,6 +105,19 @@ class CedarPolicyBundleTest {
     assertThatThrownBy(() -> new CedarPolicyBundle(ENGINE, "namespace {", List.of()))
         .isInstanceOf(CedarBundleException.class)
         .hasMessageContaining("parsed");
+  }
+
+  @Test
+  @DisplayName("Should fail startup when Cedar cannot keep the parsed policies")
+  void shouldFailStartupWhenCedarCannotKeepParsedPolicies() throws Exception {
+    var sources = List.of("@id(\"any\") permit (principal, action, resource);");
+
+    try (var _ = new FullPolicyCache()) {
+      assertThatThrownBy(() -> new CedarPolicyBundle(ENGINE, SCHEMA, sources))
+          .isInstanceOf(CedarBundleException.class)
+          .hasMessageContaining("cached")
+          .hasCauseInstanceOf(CacheException.class);
+    }
   }
 
   @Test

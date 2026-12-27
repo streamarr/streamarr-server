@@ -3,6 +3,7 @@ package com.streamarr.server.services.authorization.cedar;
 import com.cedarpolicy.AuthorizationEngine;
 import com.cedarpolicy.model.AuthorizationRequest;
 import com.cedarpolicy.model.AuthorizationResponse;
+import com.cedarpolicy.model.AuthorizationSuccessResponse;
 import com.cedarpolicy.model.EntityValidationRequest;
 import com.cedarpolicy.model.entity.Entities;
 import com.cedarpolicy.model.entity.Entity;
@@ -108,11 +109,6 @@ class CedarAuthorizationDecider implements AuthorizationDecider {
       AuthenticatedIdentity identity, IntentPlan<T> plan, EntitySlice slice) throws AuthException {
     var check = plan.check();
     var entities = slice.entities();
-    var sliceViolation = sliceViolation(entities);
-    if (sliceViolation.isPresent()) {
-      return failClosed(FailureCause.INVALID_SLICE, check, sliceViolation.get());
-    }
-
     if (!check.action().requiresFreshReauthentication()) {
       return evaluate(check, slice, entities, plan.value());
     }
@@ -181,16 +177,28 @@ class CedarAuthorizationDecider implements AuthorizationDecider {
             true);
     var response =
         engine.isAuthorized(request, bundle.policies(), new Entities(new HashSet<>(entities)));
-    return interpret(response, check, value);
+    if (response.success.isEmpty()) {
+      return failClosedOnRefusal(response, check, entities);
+    }
+
+    return interpret(response.success.get(), check, value);
+  }
+
+  // Cedar's refusal does not name the invalid fact when the schema is cached. Validating the facts
+  // parses the schema again, so only a refusal pays for it.
+  private <T> Decision<T> failClosedOnRefusal(
+      AuthorizationResponse refusal, AuthorizationCheck check, List<Entity> entities)
+      throws AuthException {
+    var sliceViolation = sliceViolation(entities);
+    if (sliceViolation.isPresent()) {
+      return failClosed(FailureCause.INVALID_SLICE, check, sliceViolation.get());
+    }
+
+    return failClosed(FailureCause.INVALID_REQUEST, check, String.valueOf(refusal.errors));
   }
 
   private <T> Decision<T> interpret(
-      AuthorizationResponse response, AuthorizationCheck check, T value) {
-    if (response.success.isEmpty()) {
-      return failClosed(FailureCause.INVALID_REQUEST, check, String.valueOf(response.errors));
-    }
-
-    var success = response.success.get();
+      AuthorizationSuccessResponse success, AuthorizationCheck check, T value) {
     if (!success.getErrors().isEmpty()) {
       return failClosed(FailureCause.EVALUATION_ERROR, check, success.getErrors().toString());
     }
