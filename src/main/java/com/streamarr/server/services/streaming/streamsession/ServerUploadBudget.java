@@ -83,7 +83,7 @@ public class ServerUploadBudget implements UploadBudget {
 
   /**
    * Counts each variant that it leaves out, once per served playlist. When it leaves out the
-   * first-listed variant and the top variant that stays cannot start, the playlist stays whole.
+   * first-listed variant and no variant that stays runs or can start, the playlist stays whole.
    */
   @Override
   public Set<String> withholdFromPlaylist(StreamSession session) {
