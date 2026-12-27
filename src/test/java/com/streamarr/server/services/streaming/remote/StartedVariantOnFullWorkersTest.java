@@ -15,7 +15,6 @@ import com.streamarr.server.services.serversettings.ServerSettingsService;
 import com.streamarr.server.services.streaming.delivery.SegmentDelivery;
 import com.streamarr.server.services.streaming.remote.StartedJobAttempts.Started;
 import com.streamarr.server.services.streaming.streamsession.ServerUploadBudget;
-import java.util.List;
 import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
@@ -75,9 +74,8 @@ class StartedVariantOnFullWorkersTest {
 
       assertThat(request.await(BOUND)).isInstanceOf(SegmentDelivery.Unrecoverable.class);
       assertThat(starts.stopped()).containsExactly(started.jobAttemptId());
-      assertThat(List.of(starts.next(), starts.next()))
-          .extracting(Started::streamSessionId)
-          .doesNotContain(session.getStreamSessionId());
+      assertThat(starts.next().streamSessionId()).isNotEqualTo(session.getStreamSessionId());
+      assertThat(starts.next().streamSessionId()).isNotEqualTo(session.getStreamSessionId());
       assertThat(starts.notHandedOutIds()).isEmpty();
     }
   }
