@@ -22,6 +22,8 @@ import java.util.HashSet;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.stream.IntStream;
+import java.util.stream.Stream;
 import lombok.Builder;
 import lombok.NonNull;
 import lombok.RequiredArgsConstructor;
@@ -396,7 +398,7 @@ abstract sealed class VariantLifecycle permits CopyVariantLifecycle, EncodeVaria
     }
 
     var requested = media.requestedIndex(request.segment().segmentName(), request.latest());
-    var index = earliestWaitingStart(media, requested, requested);
+    var index = earliestWaitingStart(media, requested);
     var observed = dispatch.fullWorkers(media);
     // A job slot can have become free since the refusal.
     if (observed.isEmpty() && startOnDemand(media, request.segment(), index).isEmpty()) {
@@ -611,21 +613,35 @@ abstract sealed class VariantLifecycle permits CopyVariantLifecycle, EncodeVaria
 
   private int replacementStart(VariantMedia media, int requested) {
     var start = positioningStart(media, requested);
-    return waitForRoom.hasBegun() ? earliestWaitingStart(media, start, requested) : start;
+    return waitForRoom.hasBegun() ? earliestWaitingStart(media, start) : start;
   }
 
   // Every waiting request looks again after a refusal, in any order. If a later segment's request
-  // set the start, an earlier one's would move it, and every worker would refuse it again. A
-  // request that is older than the newest positioning one moves nothing (ADR 0019).
-  private int earliestWaitingStart(VariantMedia media, int start, int requested) {
-    return waitingRequests
-        .forVariant(media.label())
-        .filter(waiting -> positionedBy == null || waiting.arrival() >= positionedBy.arrival())
-        .filter(waiting -> !media.stored(waiting.segmentName()))
-        .flatMapToInt(waiting -> SegmentNames.indexOf(waiting.segmentName()).stream())
-        .filter(index -> index < start && media.reachesWithoutRelocation(index, requested))
+  // set the start, an earlier one's would move it, and every worker would refuse it again. The
+  // earlier start must still reach each segment that a request waits for and this start reaches.
+  private int earliestWaitingStart(VariantMedia media, int start) {
+    var waiting =
+        waitingRequests
+            .forVariant(media.label())
+            .filter(request -> !media.stored(request.segmentName()))
+            .toList();
+    var furthest =
+        mediaSegmentsOf(waiting.stream())
+            .filter(index -> media.reachesWithoutRelocation(start, index))
+            .reduce(start, Math::max);
+    return mediaSegmentsOf(waiting.stream().filter(this::mayPosition))
+        .filter(index -> index < start && media.reachesWithoutRelocation(index, furthest))
         .min()
         .orElse(start);
+  }
+
+  private static IntStream mediaSegmentsOf(Stream<SegmentRequest> requests) {
+    return requests.flatMapToInt(request -> SegmentNames.indexOf(request.segmentName()).stream());
+  }
+
+  // Only the newest positioning request, or a newer one, moves the variant (ADR 0019).
+  private boolean mayPosition(SegmentRequest request) {
+    return positionedBy == null || request.arrival() >= positionedBy.arrival();
   }
 
   // Until the newest positioning request is stored a replacement attempt must be able to serve

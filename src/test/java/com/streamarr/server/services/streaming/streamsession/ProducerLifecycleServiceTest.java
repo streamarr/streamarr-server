@@ -81,6 +81,7 @@ import com.streamarr.server.support.HangingCleanup;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayDeque;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -1192,21 +1193,43 @@ class ProducerLifecycleServiceTest {
     assertAskedForRoomOnceFrom(start);
   }
 
-  @Test
+  @ParameterizedTest(name = "the request for segment {0} looks first")
+  @ValueSource(ints = {1, 4})
   @DisplayName(
       "Should ask for room from the positioned media segment when a job attempt from an earlier one"
-          + " would not reach the request that looks")
-  void shouldAskForRoomFromThePositionedSegmentWhenAnEarlierStartWouldNotReachTheLookingRequest() {
+          + " would not reach every waiting request")
+  void shouldAskForRoomFromThePositionedSegmentWhenAnEarlierStartWouldNotReachEveryWaitingRequest(
+      int looksFirst) {
     transcodeExecutor.limitEncodes(ExecutionTargetId.LOCAL, 0);
     transcodeExecutor.makeRoomOn(ExecutionTargetId.LOCAL);
     var session = defaultLadderSessionBuilder().build();
     lifecycle.register(session);
-    waitingRequestFor480p(session, 1);
-    waitingRequestFor480p(session, 0);
+    var waiting = new HashMap<Integer, SegmentRequest>();
+    for (var index : List.of(1, 0, 4)) {
+      waiting.put(index, waitingRequestFor480p(session, index));
+    }
 
-    recover(waitingRequestFor480p(session, 4));
+    recover(waiting.get(looksFirst));
 
     assertAskedForRoomOnceFrom(1);
+  }
+
+  @Test
+  @DisplayName(
+      "Should ask for room from the earliest media segment after a seek back when a request from"
+          + " before the seek still waits")
+  void shouldAskForRoomFromTheEarliestSegmentAfterASeekBackWhenARequestFromBeforeItStillWaits() {
+    transcodeExecutor.limitEncodes(ExecutionTargetId.LOCAL, 0);
+    transcodeExecutor.makeRoomOn(ExecutionTargetId.LOCAL);
+    var session = defaultLadderSessionBuilder().build();
+    lifecycle.register(session);
+    waitingRequestFor480p(session, 100);
+    var positioning = waitingRequestFor480p(session, 1);
+    waitingRequestFor480p(session, 0);
+
+    recover(positioning);
+
+    assertAskedForRoomOnceFrom(0);
   }
 
   private SegmentRequest waitingRequestFor480p(StreamSession session, int index) {
