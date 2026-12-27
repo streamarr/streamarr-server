@@ -155,7 +155,10 @@ class ComposeGuideTests(unittest.TestCase):
                 file = Path(directory) / f"{listing}.yml"
                 file.write_text(block + "\n")
                 files.append(file)
-            services = config(*files)
+            gpu, loopback = files
+            exposed = Path(directory) / "exposed.yml"
+            exposed.write_text('services:\n  postgres:\n    ports: !override ["5432:5432"]\n')
+            services = config(gpu, exposed, loopback)
             ports = services["postgres"]["ports"]
             self.assertEqual([(p.get("host_ip"), p["published"], p["target"], p["protocol"]) for p in ports],
                              [("127.0.0.1", "5432", 5432, "tcp")])
@@ -164,7 +167,8 @@ class ComposeGuideTests(unittest.TestCase):
             self.assertIn("video", devices[0]["capabilities"])
 
             worker = Path("worker-image.env").read_text().strip().split("=", 1)[1]
-            for overrides, host in ((files, "127.0.0.1"), (files[:1], "all interfaces")):
+            for overrides, host in (((gpu,), "127.0.0.1"), ((gpu, exposed), "all interfaces"),
+                                    ((gpu, exposed, loopback), "127.0.0.1")):
                 with self.subTest(postgres=host):
                     result = self.check_prepared(Path(directory), overrides=overrides)
                     self.assertEqual(result.returncode, 0, result.stderr)
@@ -294,7 +298,8 @@ fi
 class ComposeConfigurationTests(unittest.TestCase):
     def test_database_only_development_needs_no_worker_or_web_release(self):
         services = config()
-        self.assertEqual(services["postgres"]["ports"][0]["published"], "5432")
+        self.assertEqual([(p.get("host_ip"), p["published"], p["target"]) for p in services["postgres"]["ports"]],
+                         [("127.0.0.1", "5432", 5432)])
         self.assertFalse(services["postgres"].get("depends_on"))
 
     def test_cold_start_waits_for_database_readiness_before_starting_the_server(self):
