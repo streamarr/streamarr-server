@@ -13,6 +13,7 @@ import com.streamarr.server.domain.streaming.StreamSession;
 import com.streamarr.server.domain.streaming.StreamSessionSubtitles;
 import com.streamarr.server.domain.streaming.SubtitleRendition;
 import com.streamarr.server.fixtures.ProbeFixture;
+import com.streamarr.server.fixtures.UploadBudgetFixture;
 import com.streamarr.server.properties.StreamingProperties;
 import com.streamarr.server.support.HlsPlaylistLines;
 import java.math.BigDecimal;
@@ -56,7 +57,8 @@ class HlsSubtitlePlaylistTest {
       "\"public.accessibility.transcribes-spoken-dialog,"
           + "public.accessibility.describes-music-and-sound\"";
 
-  private final HlsPlaylistService service = new HlsPlaylistService(PROPERTIES);
+  private final HlsPlaylistService service =
+      new HlsPlaylistService(PROPERTIES, UploadBudgetFixture.OFF);
 
   @ParameterizedTest(name = "{0}")
   @MethodSource("renditionsAndTheirAttributes")

@@ -23,15 +23,15 @@ final class FirstStart {
   private Optional<Instant> deadline = Optional.empty();
 
   /** Throws {@link NoFreeJobSlotException} when no worker that can run the start has room. */
-  StreamSession start(StreamSession session) {
+  StreamSession start(StreamSession session, String variantLabel) {
     try {
-      return producerLifecycle.startFirstListedVariant(session);
+      return producerLifecycle.startListedVariant(session, variantLabel);
     } catch (NoFreeJobSlotException noRoom) {
-      if (!producerLifecycle.canAskForRoom(session)) {
+      if (!producerLifecycle.canAskForRoom(session, variantLabel)) {
         throw noRoom;
       }
 
-      waitForRoom(producerLifecycle.firstStartOf(session));
+      waitForRoom(producerLifecycle.firstStartOf(session, variantLabel));
       return session;
     }
   }

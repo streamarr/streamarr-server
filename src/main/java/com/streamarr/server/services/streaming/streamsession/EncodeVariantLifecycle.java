@@ -19,7 +19,7 @@ final class EncodeVariantLifecycle extends VariantLifecycle {
   }
 
   @Override
-  Optional<ShortCopy> completed(VariantMedia media, CompletedJobAttempt completion) {
+  Optional<ShortCopy> shortCopyAfter(VariantMedia media, CompletedJobAttempt completion) {
     return Optional.empty();
   }
 }

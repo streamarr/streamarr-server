@@ -461,6 +461,7 @@ type Mutation {
     code. Requires a ServerAdmin.
     """
     changeShareCodeLimit(input: ChangeShareCodeLimitInput!): ChangeShareCodeLimitPayload
+    changeUploadBudget(input: ChangeUploadBudgetInput!): ChangeUploadBudgetPayload
 }
 
 enum ImageRefreshMode {

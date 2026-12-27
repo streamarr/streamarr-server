@@ -2,6 +2,8 @@ package com.streamarr.server.services.streaming.activestream;
 
 import com.streamarr.server.services.streaming.events.ActiveStreamSnapshotChangedEvent;
 import com.streamarr.server.services.streaming.events.ProducedRangeMayHaveMovedEvent;
+import com.streamarr.server.services.streaming.playbacksession.OtherHolders;
+import com.streamarr.server.services.streaming.streamsession.OtherServerInstancesStreams;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
@@ -11,6 +13,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import lombok.NonNull;
 import lombok.RequiredArgsConstructor;
@@ -23,7 +26,7 @@ import org.springframework.stereotype.Component;
  */
 @Component
 @RequiredArgsConstructor
-public class ActiveStreamSnapshots {
+public class ActiveStreamSnapshots implements OtherServerInstancesStreams, OtherHolders {
 
   /** How often each server instance publishes its snapshot while nothing changes. */
   static final String INTERVAL = "PT5S";
@@ -62,6 +65,22 @@ public class ActiveStreamSnapshots {
     return current().flatMap(kept -> kept.streams().values().stream()).toList();
   }
 
+  @Override
+  public Map<UUID, Long> countedBitrates() {
+    return activeStreams().stream()
+        .filter(stream -> stream.countedBitrate().isPresent())
+        .collect(
+            Collectors.toMap(
+                ActiveStreamState::playbackSessionId,
+                stream -> stream.countedBitrate().getAsLong(),
+                Long::max));
+  }
+
+  @Override
+  public boolean hold(@NonNull UUID playbackSessionId) {
+    return activeStream(playbackSessionId).isPresent();
+  }
+
   Optional<ActiveStreamState> activeStream(@NonNull UUID playbackSessionId) {
     return current()
         .flatMap(kept -> Optional.ofNullable(kept.streams().get(playbackSessionId)).stream())
@@ -90,9 +109,12 @@ public class ActiveStreamSnapshots {
         .forEach(this::announceChange);
   }
 
-  // A change of the produced range alone goes through the same throttle as this instance's own.
+  // No subscriber sees the counted bitrate, so its change alone announces nothing. A change of the
+  // produced range alone goes through the same throttle as this instance's own.
   private void announceStream(Map<UUID, ActiveStreamState> before, ActiveStreamState stream) {
-    var previous = Optional.ofNullable(before.get(stream.playbackSessionId()));
+    var previous =
+        Optional.ofNullable(before.get(stream.playbackSessionId()))
+            .map(kept -> kept.toBuilder().countedBitrate(stream.countedBitrate()).build());
     if (previous.filter(stream::equals).isPresent()) {
       return;
     }

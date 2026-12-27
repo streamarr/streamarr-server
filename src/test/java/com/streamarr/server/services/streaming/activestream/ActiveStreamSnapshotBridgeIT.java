@@ -16,6 +16,7 @@ import com.streamarr.server.fakes.MutableClock;
 import com.streamarr.server.fixtures.NatsServerContainer;
 import com.streamarr.server.fixtures.NatsTraffic;
 import com.streamarr.server.fixtures.StreamingRigFixture;
+import com.streamarr.server.fixtures.UploadBudgetFixture;
 import com.streamarr.server.properties.NatsProperties;
 import com.streamarr.server.properties.StreamingProperties;
 import com.streamarr.server.services.nats.NatsMessaging;
@@ -26,6 +27,7 @@ import io.nats.client.Connection;
 import java.time.Duration;
 import java.util.List;
 import java.util.Optional;
+import java.util.OptionalLong;
 import java.util.UUID;
 import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.LinkedBlockingQueue;
@@ -70,6 +72,7 @@ class ActiveStreamSnapshotBridgeIT {
                   .runtimeRegistry(registry)
                   .build()
                   .lifecycle())
+          .uploadBudget(UploadBudgetFixture.OFF)
           .build();
   private final ServerInstance serverInstance = new ServerInstance();
   private final UUID otherInstance = UUID.randomUUID();
@@ -147,6 +150,7 @@ class ActiveStreamSnapshotBridgeIT {
         .decision(Optional.empty())
         .producedRange(Optional.empty())
         .workers(List.of("worker-session-2"))
+        .countedBitrate(OptionalLong.empty())
         .build();
   }
 

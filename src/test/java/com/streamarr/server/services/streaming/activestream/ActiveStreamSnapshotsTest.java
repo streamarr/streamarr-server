@@ -11,6 +11,7 @@ import com.streamarr.server.services.streaming.events.ProducedRangeMayHaveMovedE
 import java.time.Duration;
 import java.util.List;
 import java.util.Optional;
+import java.util.OptionalLong;
 import java.util.UUID;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
@@ -125,6 +126,44 @@ class ActiveStreamSnapshotsTest {
   }
 
   @Test
+  @DisplayName(
+      "Should announce nothing when only the bitrate that a stream counts against the upload budget"
+          + " changed")
+  void shouldAnnounceNothingWhenOnlyTheBitrateThatAStreamCountsAgainstTheUploadBudgetChanged() {
+    var stream = stream().countedBitrate(OptionalLong.of(5_000_000)).build();
+    snapshots.keep(serverInstance, List.of(stream));
+    events.clear();
+    var switched = stream.toBuilder().countedBitrate(OptionalLong.of(925_000)).build();
+
+    snapshots.keep(serverInstance, List.of(switched));
+
+    assertThat(events.getEventsOfType(Object.class)).isEmpty();
+    assertThat(snapshots.activeStreams()).containsExactly(switched);
+  }
+
+  @Test
+  @DisplayName(
+      "Should announce only that the produced range may have moved when a stream's counted bitrate"
+          + " changed with its produced range")
+  void shouldAnnounceOnlyAMovedProducedRangeWhenAStreamsCountedBitrateChangedWithIt() {
+    var stream =
+        stream().producedRange(rangeOf(0, 30)).countedBitrate(OptionalLong.of(5_000_000)).build();
+    snapshots.keep(serverInstance, List.of(stream));
+    events.clear();
+
+    snapshots.keep(
+        serverInstance,
+        List.of(
+            stream.toBuilder()
+                .producedRange(rangeOf(0, 36))
+                .countedBitrate(OptionalLong.empty())
+                .build()));
+
+    assertThat(events.getEventsOfType(Object.class))
+        .containsExactly(new ProducedRangeMayHaveMovedEvent(stream.playbackSessionId()));
+  }
+
+  @Test
   @DisplayName("Should announce the end of each stream when the sweep drops its expired snapshot")
   void shouldAnnounceTheEndOfEachStreamWhenTheSweepDropsItsExpiredSnapshot() {
     var first = stream().build();
@@ -191,7 +230,8 @@ class ActiveStreamSnapshotsTest {
         .timeline(timelineAt(30))
         .decision(Optional.empty())
         .producedRange(Optional.empty())
-        .workers(List.of("worker-session-1"));
+        .workers(List.of("worker-session-1"))
+        .countedBitrate(OptionalLong.of(5_000_000));
   }
 
   private static Optional<ActiveStream.Timeline> timelineAt(int positionSeconds) {

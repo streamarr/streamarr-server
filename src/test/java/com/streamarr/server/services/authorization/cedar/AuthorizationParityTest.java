@@ -223,7 +223,9 @@ class AuthorizationParityTest {
           VIEW_INVITATION_LIFETIME,
           CHANGE_INVITATION_LIFETIME,
           VIEW_SHARE_CODE_LIMIT,
-          CHANGE_SHARE_CODE_LIMIT ->
+          CHANGE_SHARE_CODE_LIMIT,
+          VIEW_UPLOAD_BUDGET,
+          CHANGE_UPLOAD_BUDGET ->
           "serverAdministration";
       case VIEW_PROFILE_PICKER,
           SELECT_PROFILE,
@@ -405,6 +407,8 @@ class AuthorizationParityTest {
         new Intent.ViewInvitationLifetime(),
         new Intent.ChangeInvitationLifetime(),
         new Intent.ViewShareCodeLimit(),
-        new Intent.ChangeShareCodeLimit());
+        new Intent.ChangeShareCodeLimit(),
+        new Intent.ViewUploadBudget(),
+        new Intent.ChangeUploadBudget());
   }
 }

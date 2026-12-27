@@ -43,6 +43,11 @@ final class VariantDispatcher {
     return connectedWorkers.executionTargets(requirements(media));
   }
 
+  /** Whether a worker that can run the variant has room for it now. */
+  boolean hasRoomFor(VariantMedia media) {
+    return connectedWorkers.availableSlots(requirements(media)) > 0;
+  }
+
   /** The workers that can run the variant when each of them is full, and none otherwise. */
   Set<ExecutionTargetId> fullWorkers(VariantMedia media) {
     return connectedWorkers.availableSlots(requirements(media)) > 0 ? Set.of() : targets(media);

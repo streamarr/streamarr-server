@@ -12,6 +12,7 @@ import com.streamarr.server.domain.streaming.StreamSession;
 import com.streamarr.server.domain.streaming.WrittenSamples;
 import com.streamarr.server.fixtures.StreamMeasurementFixture;
 import com.streamarr.server.fixtures.StreamSessionFixture;
+import com.streamarr.server.fixtures.UploadBudgetFixture;
 import com.streamarr.server.properties.StreamingProperties;
 import java.time.Duration;
 import java.util.Optional;
@@ -44,7 +45,8 @@ class FlacEncodeBandwidthTest {
           StreamingProperties.builder()
               .targetSegmentDuration(Duration.ofSeconds(6))
               .sessionTimeout(Duration.ofSeconds(60))
-              .build());
+              .build(),
+          UploadBudgetFixture.OFF);
 
   // The 1080p variant's 5,000,000 b/s of video advertise 6,000,000 b/s with headroom, and the 720p
   // variant's 3,000,000 b/s 3,600,000.

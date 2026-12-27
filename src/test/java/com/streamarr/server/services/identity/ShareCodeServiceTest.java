@@ -601,7 +601,7 @@ class ShareCodeServiceTest {
         attempts.gate(Clock.fixed(NOW, ZoneOffset.UTC)),
         new HouseholdShareCodesList(shareCodes, Clock.fixed(NOW, ZoneOffset.UTC)),
         drawn,
-        new ServerSettingsService(authorization, serverSettings),
+        new ServerSettingsService(authorization, serverSettings, _ -> {}),
         Clock.fixed(NOW, ZoneOffset.UTC));
   }
 

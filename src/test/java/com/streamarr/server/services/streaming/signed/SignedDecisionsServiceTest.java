@@ -40,6 +40,7 @@ import com.streamarr.server.domain.streaming.EncodeFormat;
 import com.streamarr.server.domain.streaming.EncoderBackend;
 import com.streamarr.server.domain.streaming.EncoderPreset;
 import com.streamarr.server.domain.streaming.ImageSubtitleFormat;
+import com.streamarr.server.domain.streaming.NetworkRoute;
 import com.streamarr.server.domain.streaming.Presence;
 import com.streamarr.server.domain.streaming.ProbedCodecFamily;
 import com.streamarr.server.domain.streaming.SessionAudioDelivery;
@@ -73,6 +74,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Base64;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -138,6 +140,7 @@ class SignedDecisionsServiceTest {
                       .encodeCodecProfile(Optional.of(EncodeCodecProfile.H264_HIGH))
                       .build())
               .startPosition(Duration.ofMillis(90_500))
+              .networkRoute(NetworkRoute.LOCAL_NETWORK)
               .subtitles(StreamSessionSubtitles.of(attemptId, List.of()))
               .variantEncoders(Map.of("480p", NVENC, "1080p", NVENC, "720p", NVENC, "360p", NVENC))
               .build();
@@ -163,6 +166,7 @@ class SignedDecisionsServiceTest {
                       .subtitleExtractionAttemptId(Optional.of(attemptId))
                       .startingSubtitleTrackNumber(OptionalInt.empty())
                       .startPositionNanos(OptionalLong.of(90_500_000_000L))
+                      .networkRoute(NetworkRoute.LOCAL_NETWORK)
                       .delivery(
                           SignedDecisions.Hls.builder()
                               .transcodeMode(TranscodeMode.FULL_TRANSCODE)
@@ -740,6 +744,18 @@ class SignedDecisionsServiceTest {
           .isInstanceOf(Rejected.class);
     }
 
+    // Another release signed them before clients attested their network route (ADR 0104).
+    @Test
+    @DisplayName("Should reject the signed decisions when they name no network route")
+    void shouldRejectTheSignedDecisionsWhenTheyNameNoNetworkRoute() throws Exception {
+      var session = defaultLadderSessionBuilder().build();
+      var signed = service.signedDecisionsOf(session);
+
+      var withoutRoute = resignedWithout(signed, "nr");
+
+      assertThat(verify(withoutRoute, session)).isInstanceOf(Rejected.class);
+    }
+
     @Test
     @DisplayName("Should reject the signed decisions when their claims hold an unexpected field")
     void shouldRejectTheSignedDecisionsWhenTheirClaimsHoldAnUnexpectedField() throws Exception {
@@ -844,6 +860,13 @@ class SignedDecisionsServiceTest {
     var claims = new JWTClaimsSet.Builder(original.getJWTClaimsSet());
     replaced.forEach(claims::claim);
     return signedWithTheCurrentKey(original.getHeader(), claims.build());
+  }
+
+  private String resignedWithout(String signed, String claim) throws ParseException, JOSEException {
+    var original = SignedJWT.parse(signed);
+    var claims = new HashMap<>(original.getJWTClaimsSet().getClaims());
+    assertThat(claims.remove(claim)).isNotNull();
+    return signedWithTheCurrentKey(original.getHeader(), JWTClaimsSet.parse(claims));
   }
 
   // A Dolby Vision profile 7 source: a 10-bit PQ base layer with a full enhancement layer.

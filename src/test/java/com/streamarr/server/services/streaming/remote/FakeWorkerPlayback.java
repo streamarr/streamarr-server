@@ -5,8 +5,10 @@ import static com.streamarr.server.fixtures.RemoteWorkerFixtures.keyframeVerifie
 import static com.streamarr.server.fixtures.RemoteWorkerFixtures.softwareEncoder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultLadderSessionBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultSessionBuilder;
+import static com.streamarr.server.fixtures.StreamSessionFixture.firstListedVariant;
 import static com.streamarr.server.services.streaming.remote.LiveWorkerConnectionRegistryFixture.registration;
 import static com.streamarr.server.services.streaming.remote.protocol.ProtoUuid.fromProto;
+import static com.streamarr.transcode.v1.AudioFeature.AUDIO_FEATURE_RENDITIONS;
 import static com.streamarr.transcode.v1.VideoCodecFamily.VIDEO_CODEC_FAMILY_H264;
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -22,6 +24,7 @@ import com.streamarr.server.fixtures.StreamSessionServiceFixture;
 import com.streamarr.server.fixtures.StreamingRigFixture;
 import com.streamarr.server.properties.StreamingProperties;
 import com.streamarr.server.services.events.watchprogress.StreamSessionTimelineReportedEvent;
+import com.streamarr.server.services.serversettings.ServerSettingsService;
 import com.streamarr.server.services.streaming.VariantWakes;
 import com.streamarr.server.services.streaming.decision.QualityLadderService;
 import com.streamarr.server.services.streaming.decision.TranscodeDecisionService;
@@ -34,6 +37,7 @@ import com.streamarr.server.services.streaming.events.MediaSegmentPublishedEvent
 import com.streamarr.server.services.streaming.remote.PausingSegmentStore.PublicationPause;
 import com.streamarr.server.services.streaming.remote.StartedJobAttempts.Started;
 import com.streamarr.server.services.streaming.remote.variant.RemoteTranscodeExecutor;
+import com.streamarr.server.services.streaming.streamsession.ServerUploadBudget;
 import com.streamarr.server.services.streaming.streamsession.ShortCopyListener;
 import com.streamarr.server.services.streaming.streamsession.StreamSessionService;
 import com.streamarr.server.services.streaming.streamsession.ViewerStatusListener;
@@ -51,9 +55,11 @@ import com.streamarr.transcode.v1.WorkerRegistration;
 import com.streamarr.transcode.v1.WorkerVerifiedVideoEncoder;
 import io.grpc.Status;
 import io.micrometer.core.instrument.MeterRegistry;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicReference;
@@ -215,9 +221,10 @@ final class FakeWorkerPlayback {
   }
 
   private static WorkerRegistration workerWithoutSupport(int slots) {
-    return registration(UUID.randomUUID(), SOFTWARE_ENCODER).toBuilder()
-        .setAvailableSlots(slots)
-        .build();
+    var registration =
+        registration(UUID.randomUUID(), SOFTWARE_ENCODER).toBuilder().setAvailableSlots(slots);
+    registration.getCapabilitiesBuilder().addAudioFeatures(AUDIO_FEATURE_RENDITIONS);
+    return registration.build();
   }
 
   /** A streaming service on these workers. The caller adds its media files and their probes. */
@@ -239,17 +246,29 @@ final class FakeWorkerPlayback {
         .clock(clock);
   }
 
+  /** The upload budget that these server settings hold, for the playlists on these workers. */
+  ServerUploadBudget uploadBudget(ServerSettingsService serverSettings) {
+    return ServerUploadBudget.builder()
+        .serverSettings(serverSettings)
+        .runtimeRegistry(streamSessions)
+        .producerLifecycle(rig.lifecycle())
+        .otherInstances(Map::of)
+        .properties(properties)
+        .meterRegistry(new SimpleMeterRegistry())
+        .build();
+  }
+
   StreamSession watching480p() {
     var session = defaultLadderSessionBuilder().build();
     streamSessions.register(session);
-    return rig.lifecycle().startFirstListedVariant(session);
+    return rig.lifecycle().startListedVariant(session, firstListedVariant(session));
   }
 
   /** A stream session that copies the source's video. */
   StreamSession watchingACopy() {
     var session = defaultSessionBuilder().build();
     streamSessions.register(session);
-    return rig.lifecycle().startFirstListedVariant(session);
+    return rig.lifecycle().startListedVariant(session, firstListedVariant(session));
   }
 
   /** A stream session that started again from its signed decisions, so it has no job attempt. */
@@ -289,6 +308,15 @@ final class FakeWorkerPlayback {
         requestWaits.start(() ->
             rig.coordinator()
                 .deliverAudioRendition(session.getRegistration(), streamIndex, segmentName)));
+  }
+
+  /** A request for an audio rendition of the stream, which its playlist lists. */
+  BoundedTask<SegmentDelivery> startAudioRequest(
+      StreamSession session, int streamIndex, String segmentName) {
+    assertThat(session.getTranscodeDecision().deliversAudioRendition(streamIndex)).isTrue();
+    return requestWaits.start(() ->
+        rig.coordinator()
+            .deliverAudioRendition(session.getRegistration(), streamIndex, segmentName));
   }
 
   /** Returns once the request has looked for its segment and waits for it. */
@@ -334,6 +362,17 @@ final class FakeWorkerPlayback {
   /** As {@link #wake(StreamSession)}, for the stream session that the worker was asked to run. */
   void wake(Started started) {
     rig.coordinator().wakeHeldRequests(registrationOf(started));
+  }
+
+  /** A segment that no running job attempt stored, as the late upload of an ended one can. */
+  void storeLate(StreamSession session, String segmentName) {
+    store.storeSegment(session.getRegistration(), segmentName, new byte[] {1});
+    wake(session);
+  }
+
+  /** The stream session that the worker was asked to run. */
+  StreamSession sessionOf(Started started) {
+    return streamSessions.findById(started.streamSessionId()).orElseThrow();
   }
 
   private StreamSessionRegistration registrationOf(Started started) {

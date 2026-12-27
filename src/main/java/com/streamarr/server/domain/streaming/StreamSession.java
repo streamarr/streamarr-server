@@ -42,6 +42,9 @@ public class StreamSession extends RunningJobAttempts {
   @Getter(lombok.AccessLevel.NONE)
   private final Duration startPosition;
 
+  /** How the client attested that it reached the server. The default counts in the budget. */
+  @NonNull @Builder.Default private final NetworkRoute networkRoute = NetworkRoute.INTERNET;
+
   /** The source container that a direct-play stream session serves. */
   @Getter(lombok.AccessLevel.NONE)
   private final SourceContainer sourceContainer;
@@ -198,11 +201,6 @@ public class StreamSession extends RunningJobAttempts {
     var stream = mediaProbe.audioStreamsInStreamOrder().get(position);
     return Optional.ofNullable(renditions.audioGroupNames(mediaProbe).get(stream.index()))
         .map(RenditionName::name);
-  }
-
-  /** The audio tracks that only a replacement plays, as {@link StreamSessionFacts} says. */
-  public List<ReplacementAudioTrack> getReplacementAudioTracks() {
-    return facts().replacementAudioTracks();
   }
 
   public boolean isOwnedBy(UUID candidateProfileId) {

@@ -14,6 +14,7 @@ public final class ServerSettingsFixture {
   public static ServerSettingsService defaultServerSettings() {
     return new ServerSettingsService(
         new FakeAuthorizationService(accountScopedBuilder().build()),
-        new FakeServerSettingsRepository());
+        new FakeServerSettingsRepository(),
+        _ -> {});
   }
 }

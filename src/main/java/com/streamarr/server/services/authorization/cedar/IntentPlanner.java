@@ -233,6 +233,10 @@ final class IntentPlanner {
       case Intent.MarkNotificationsRead _ ->
           unitPlan(
               AuthorizationCheck.onAccount(Action.MARK_NOTIFICATIONS_READ, identity.accountId()));
+      case Intent.ViewUploadBudget _ ->
+          unitPlan(AuthorizationCheck.onServer(Action.VIEW_UPLOAD_BUDGET));
+      case Intent.ChangeUploadBudget _ ->
+          unitPlan(AuthorizationCheck.onServer(Action.CHANGE_UPLOAD_BUDGET));
     };
   }
 

@@ -6,6 +6,7 @@ import static com.streamarr.server.fixtures.StreamSessionFixture.identityFor;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.streamarr.server.domain.streaming.EncodeFormat;
+import com.streamarr.server.domain.streaming.NetworkRoute;
 import com.streamarr.server.domain.streaming.StreamSessionRegistration;
 import com.streamarr.server.domain.streaming.StreamingOptions;
 import com.streamarr.server.domain.streaming.VideoFormatConstraint;
@@ -55,6 +56,7 @@ class FormatAttemptPlannerTest {
   private static final Duration FOUND_END = Duration.ofMinutes(41);
   private static final StartPlaybackSessionCommand START_COMMAND =
       StartPlaybackSessionCommand.builder()
+          .networkRoute(NetworkRoute.INTERNET)
           .playbackSessionId(UUID.randomUUID())
           .mediaFileId(UUID.randomUUID())
           .identity(identityFor(defaultPlaybackAuthorityBuilder().build()))
@@ -676,6 +678,7 @@ class FormatAttemptPlannerTest {
   // A command on what basisBuilder() holds. Each test names the constraint and the codec family.
   private CreateStreamSessionCommand.CreateStreamSessionCommandBuilder commandBuilder() {
     return CreateStreamSessionCommand.builder()
+        .networkRoute(NetworkRoute.INTERNET)
         .playbackSessionId(START_COMMAND.playbackSessionId())
         .registration(registration)
         .mediaFileId(START_COMMAND.mediaFileId())

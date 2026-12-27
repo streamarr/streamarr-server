@@ -39,4 +39,7 @@ public class ServerSettings extends BaseAuditableEntity<ServerSettings> {
   @Builder.Default private int invitationLifetimeHours = 168;
 
   @Builder.Default private int shareCodeLimit = 10;
+
+  /** Null while the upload budget is off. */
+  private Integer internetUploadMegabitsPerSecond;
 }

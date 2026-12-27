@@ -18,6 +18,7 @@ import com.streamarr.server.services.streaming.playbacksession.PlaybackSessionDe
 import com.streamarr.server.services.streaming.playbacksession.PlaybackSessionSnapshot;
 import com.streamarr.server.services.streaming.playbacksession.StreamSessionDetails;
 import com.streamarr.server.services.streaming.playlist.StreamUrlQuery;
+import com.streamarr.server.services.streaming.playlist.UploadBudget;
 import com.streamarr.server.services.streaming.signed.SignedDecisionsService;
 import com.streamarr.server.services.streaming.subtitle.ReplacementSubtitleTrackDetails;
 import java.time.Duration;
@@ -46,6 +47,7 @@ public class PlaybackSessionDtos {
 
   private final PlaybackTokenIssuer playbackTokenIssuer;
   private final SignedDecisionsService signedDecisionsService;
+  private final UploadBudget uploadBudget;
   private final ServerSettingsService serverSettingsService;
   private final ReplacementSubtitleTrackDetails replacementSubtitleTracks;
 
@@ -60,7 +62,9 @@ public class PlaybackSessionDtos {
       PlaybackSessionSnapshot snapshot,
       AuthenticatedIdentity caller,
       UnaryOperator<Supplier<List<StreamSessionDetails.ReplacementSubtitleTrack>>> tracks) {
-    var details = PlaybackSessionDetails.of(snapshot, signedDecisionsService::signedDecisionsOf);
+    var details =
+        PlaybackSessionDetails.of(
+            snapshot, signedDecisionsService::signedDecisionsOf, uploadBudget::useOf);
     return of(details, caller, tracks.apply(replacementTrackReaderOf(snapshot)));
   }
 
@@ -169,6 +173,7 @@ public class PlaybackSessionDtos {
                       .map(PlaybackSessionDtos::subtitleRendition)
                       .orElse(null))
               .burnedInSubtitleTrackPosition(nullable(hls.burnedInSubtitleTrackPosition()))
+              .uploadBudgetUse(session.uploadBudgetUse().name())
               .build();
       case StreamSessionDetails.DirectPlay directPlay ->
           StreamSessionDto.DirectPlayStreamSession.builder()
@@ -183,6 +188,7 @@ public class PlaybackSessionDtos {
               .startPositionSeconds(startPositionSeconds(session))
               .audioTrackPosition(nullable(directPlay.audioTrackPosition()))
               .audioTracks(audioTracks(directPlay))
+              .uploadBudgetUse(session.uploadBudgetUse().name())
               .build();
     };
   }

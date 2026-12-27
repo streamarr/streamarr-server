@@ -1,6 +1,7 @@
 package com.streamarr.server.services.streaming.streamsession;
 
 import com.streamarr.server.services.streaming.SegmentRequest;
+import com.streamarr.server.services.streaming.segment.SegmentNames;
 import java.util.Optional;
 import java.util.concurrent.atomic.AtomicReference;
 
@@ -10,6 +11,16 @@ import java.util.concurrent.atomic.AtomicReference;
  */
 final class VariantSwitches {
   private final AtomicReference<VariantSwitchState> state = new AtomicReference<>();
+  private final AtomicReference<PlaylistPlace> playlistPlace = new AtomicReference<>();
+
+  /** The place is vacant from when the started variant stops for another one until that starts. */
+  private record PlaylistPlace(String started, boolean vacant, PlaceEnd end) {}
+
+  /** The media-segment request that ends the place, after which a switch may stop its holder. */
+  private enum PlaceEnd {
+    FIRST_FOR_A_VARIANT_NOT_PLAYED,
+    NEXT
+  }
 
   Optional<VariantSwitchState> selection() {
     return Optional.ofNullable(state.get());
@@ -23,13 +34,84 @@ final class VariantSwitches {
 
   /** Whether the player received a segment of the variant before, so no switch to it is pending. */
   boolean alreadyPlays(SegmentRequest delivered) {
-    return selection()
-        .flatMap(VariantSwitchState::playingLabel)
-        .filter(delivered.variantLabel()::equals)
-        .isPresent();
+    return plays(delivered.variantLabel());
   }
 
+  /**
+   * The variant that the server started under the upload budget, or that took its place. A switch
+   * keeps it, and an initialization request may stop it (ADR 0089), until the player requests a
+   * media segment of a variant that it does not play, or any once a later playlist needs no holder.
+   */
+  Optional<String> playlistPlaceHolder() {
+    return place().filter(place -> !place.vacant()).map(PlaylistPlace::started);
+  }
+
+  private Optional<PlaylistPlace> place() {
+    return Optional.ofNullable(playlistPlace.get());
+  }
+
+  /** The holder, or the variant that gave up the place for one that then did not start. */
+  Optional<String> startedForThePlaylist() {
+    return place().map(PlaylistPlace::started);
+  }
+
+  /**
+   * The variant that the server started under the upload budget, until the player requests its
+   * first media segment, whichever variant that request names.
+   */
+  Optional<String> startedBeforeTheFirstMediaRequest() {
+    return latest().isPresent() ? Optional.empty() : startedForThePlaylist();
+  }
+
+  /** Whether the request, for an initialization segment, may stop the holder (ADR 0089). */
+  boolean mayTakePlaylistPlace(SegmentRequest request) {
+    return !request.isAudioRendition()
+        && SegmentNames.indexOf(request.segmentName()).isEmpty()
+        && playlistPlaceHolder()
+            .filter(holder -> !holder.equals(request.variantLabel()))
+            .filter(holder -> !requestsMediaOf(holder))
+            .isPresent();
+  }
+
+  // A served playlist can keep a variant that the player already plays or switches to.
+  private boolean requestsMediaOf(String label) {
+    return latest().map(SegmentRequest::variantLabel).filter(label::equals).isPresent();
+  }
+
+  void holdPlaylistPlace(String label) {
+    playlistPlace.set(new PlaylistPlace(label, false, PlaceEnd.FIRST_FOR_A_VARIANT_NOT_PLAYED));
+  }
+
+  /** The holder stopped for a requested variant, which holds the place only once it starts. */
+  void vacatePlaylistPlace() {
+    place()
+        .ifPresent(
+            place -> playlistPlace.set(new PlaylistPlace(place.started(), true, place.end())));
+  }
+
+  void endPlaylistPlaceWithTheNextMediaRequest() {
+    place()
+        .ifPresent(place ->
+            playlistPlace.set(new PlaylistPlace(place.started(), place.vacant(), PlaceEnd.NEXT)));
+  }
+
+  /** The first-listed variant is again the one that the stream session starts with. */
+  void endPlaylistPlace() {
+    playlistPlace.set(null);
+  }
+
+  boolean plays(String label) {
+    return selection().flatMap(VariantSwitchState::playingLabel).filter(label::equals).isPresent();
+  }
+
+  // A request for the played variant can come from before the player read the playlist that the
+  // holder started for.
   boolean requested(SegmentRequest request) {
+    var place = playlistPlace.get();
+    if (place != null && (place.end() == PlaceEnd.NEXT || !plays(request.variantLabel()))) {
+      endPlaylistPlace();
+    }
+
     var next =
         selection()
             .map(current -> current.requested(request))

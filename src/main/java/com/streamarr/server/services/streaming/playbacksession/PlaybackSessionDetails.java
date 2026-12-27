@@ -2,6 +2,7 @@ package com.streamarr.server.services.streaming.playbacksession;
 
 import com.streamarr.server.domain.streaming.ImageSubtitleTrack;
 import com.streamarr.server.domain.streaming.StreamSession;
+import com.streamarr.server.domain.streaming.UploadBudgetUse;
 import com.streamarr.server.domain.streaming.VideoQuality;
 import com.streamarr.server.services.streaming.PlaybackDecision;
 import java.util.List;
@@ -29,10 +30,14 @@ public record PlaybackSessionDetails(
     @NonNull List<PlaybackDecision> decisions,
     @NonNull Optional<SwitchedTrack> trackSwitchFailure) {
 
-  /** {@code signedDecisions} signs the decisions of the snapshot's ready stream session. */
+  /**
+   * {@code signedDecisions} signs the decisions of the snapshot's ready stream session, and {@code
+   * uploadBudgetUse} answers whether that stream session counts now.
+   */
   public static PlaybackSessionDetails of(
       @NonNull PlaybackSessionSnapshot snapshot,
-      @NonNull Function<StreamSession, String> signedDecisions) {
+      @NonNull Function<StreamSession, String> signedDecisions,
+      @NonNull Function<StreamSession, UploadBudgetUse> uploadBudgetUse) {
     return builder()
         .id(snapshot.playbackSessionId())
         .formatAttemptCount(snapshot.formatAttemptCount())
@@ -48,10 +53,10 @@ public record PlaybackSessionDetails(
                   new FormatAttempt.Pending(registration.streamSessionId());
               case PlaybackFormatAttempt.Ready(var session) ->
                   new FormatAttempt.Ready(
-                      StreamSessionDetails.of(
-                          session,
-                          signedDecisions.apply(session),
-                          snapshot.chosenAudioTrackPosition()));
+                      StreamSessionDetails.builderOf(session, snapshot.chosenAudioTrackPosition())
+                          .signedDecisions(signedDecisions.apply(session))
+                          .uploadBudgetUse(uploadBudgetUse.apply(session))
+                          .build());
               case PlaybackFormatAttempt.Failed(var registration, var reason) ->
                   new FormatAttempt.Failed(registration.streamSessionId(), reason);
             })

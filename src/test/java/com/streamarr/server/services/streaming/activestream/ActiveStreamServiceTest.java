@@ -45,6 +45,7 @@ import com.streamarr.server.fakes.FakeTranscodeExecutor;
 import com.streamarr.server.fakes.MutableClock;
 import com.streamarr.server.fixtures.ProfileFixture;
 import com.streamarr.server.fixtures.StreamingRigFixture;
+import com.streamarr.server.fixtures.UploadBudgetFixture;
 import com.streamarr.server.properties.StreamingProperties;
 import com.streamarr.server.services.streaming.TargetedStart;
 import com.streamarr.server.services.streaming.events.TerminalTranscodeFailureEvent;
@@ -59,6 +60,7 @@ import com.streamarr.server.services.streaming.streamsession.ProducerLifecycleSe
 import java.time.Duration;
 import java.util.List;
 import java.util.Optional;
+import java.util.OptionalLong;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.stream.Collectors;
@@ -450,6 +452,21 @@ class ActiveStreamServiceTest {
     assertThat(stream.producedRange()).contains(rangeOf(24, 54));
   }
 
+  // The upload budget left the first-listed 1080p out, so creation started 720p (ADR 0104).
+  @Test
+  @DisplayName(
+      "Should report the produced range of the variant that creation started under the upload"
+          + " budget when the player has requested no media segment")
+  void shouldReportTheRangeOfTheVariantThatTheBudgetStartedWhenThePlayerRequestedNoMediaSegment() {
+    var session = playingLadderSessionWithStoredSegments();
+    producerLifecycle.startListedVariant(
+        registry.find(session.registration()).orElseThrow(), "720p");
+
+    var stream = service.activeStream(session.playbackSessionId()).orElseThrow();
+
+    assertThat(stream.producedRange()).contains(rangeOf(24, 54));
+  }
+
   private record PlayingSession(UUID playbackSessionId, StreamSessionRegistration registration) {}
 
   // 1080p, listed first, holds only media segment 6; 720p holds media segments 4 to 8.
@@ -508,6 +525,7 @@ class ActiveStreamServiceTest {
         .authorizationService(authorization)
         .jobAttemptControl(executor)
         .producerLifecycle(producerLifecycle)
+        .uploadBudget(UploadBudgetFixture.OFF)
         .profileRepository(profiles)
         .authSessionRepository(authSessions)
         .mediaFileRepository(mediaFiles)
@@ -529,7 +547,8 @@ class ActiveStreamServiceTest {
         .timeline(Optional.of(new ActiveStream.Timeline(12, PlaybackState.PLAYING)))
         .decision(Optional.empty())
         .producedRange(Optional.empty())
-        .workers(List.of("worker-session-2"));
+        .workers(List.of("worker-session-2"))
+        .countedBitrate(OptionalLong.empty());
   }
 
   private static MediaProbe sixtySecondProbe() {

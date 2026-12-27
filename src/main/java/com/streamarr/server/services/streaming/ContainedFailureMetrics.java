@@ -20,6 +20,7 @@ public class ContainedFailureMetrics {
   private final Counter diskSpaceReadFailures;
   private final Counter subtitleExtractionNoticeFailures;
   private final Counter removedMediaFileReadFailures;
+  private final Counter uploadBudgetUseNoticeFailures;
 
   public ContainedFailureMetrics(@NonNull MeterRegistry meterRegistry) {
     learnedStreamEndStoreFailures = failuresOf("learned_stream_end_store", meterRegistry);
@@ -28,6 +29,7 @@ public class ContainedFailureMetrics {
     diskSpaceReadFailures = failuresOf("disk_space_read", meterRegistry);
     subtitleExtractionNoticeFailures = failuresOf("subtitle_extraction_notice", meterRegistry);
     removedMediaFileReadFailures = failuresOf("removed_media_file_read", meterRegistry);
+    uploadBudgetUseNoticeFailures = failuresOf("upload_budget_use_notice", meterRegistry);
   }
 
   private static Counter failuresOf(String operation, MeterRegistry meterRegistry) {
@@ -63,5 +65,10 @@ public class ContainedFailureMetrics {
   /** The database did not say which media files that sessions here play still exist. */
   public void countRemovedMediaFileReadFailure() {
     removedMediaFileReadFailures.increment();
+  }
+
+  /** The announcer could not tell the playback sessions that the upload budget turned on or off. */
+  public void countUploadBudgetUseNoticeFailure() {
+    uploadBudgetUseNoticeFailures.increment();
   }
 }

@@ -21,11 +21,13 @@ import com.streamarr.server.services.streaming.SegmentRequest;
 import com.streamarr.server.services.streaming.SegmentStore;
 import com.streamarr.server.services.streaming.UnservedSegments;
 import com.streamarr.server.services.streaming.events.RequestedVariantChangedEvent;
+import com.streamarr.server.services.streaming.events.StreamSessionSuspensionChangedEvent;
 import com.streamarr.server.services.streaming.segment.MediaSegmentTimelines;
 import com.streamarr.server.services.streaming.segment.SegmentNames;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.List;
 import java.util.Optional;
 import java.util.OptionalInt;
 import java.util.UUID;
@@ -40,6 +42,8 @@ import java.util.function.Predicate;
 import java.util.function.Supplier;
 import lombok.Builder;
 import lombok.NonNull;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.context.ApplicationEventPublisher;
 
 /**
@@ -47,6 +51,7 @@ import org.springframework.context.ApplicationEventPublisher;
  * them, its startup included, until the start leaves the registry. A thread holds at most one
  * session mutex.
  */
+@Slf4j
 public class ProducerLifecycleService {
 
   private final RuntimeStreamSessionRegistry runtimeRegistry;
@@ -335,10 +340,10 @@ public class ProducerLifecycleService {
   }
 
   /**
-   * Starts the variant the multivariant playlist lists first at the session's current segment (ADR
-   * 0089).
+   * Starts a variant that the multivariant playlist lists, at the session's current segment (ADR
+   * 0089). One other than the first-listed variant holds the playlist's place (ADR 0104).
    */
-  public StreamSession startFirstListedVariant(StreamSession session) {
+  public StreamSession startListedVariant(StreamSession session, String variantLabel) {
     var registration = session.getRegistration();
     var sessionId = registration.streamSessionId();
     var started =
@@ -349,11 +354,10 @@ public class ProducerLifecycleService {
                   runtimeRegistry
                       .find(registration)
                       .orElseThrow(() -> new SessionNotFoundException(sessionId));
-              var variant = media.of(current, VariantMedia.firstListed(current));
+              var variant = media.of(current, variantLabel);
               lookup
                   .find()
                   .orElseThrow(() -> new SessionNotFoundException(sessionId))
-                  .lifecycle(variant)
                   .startFirst(variant);
               return current;
             });
@@ -362,8 +366,8 @@ public class ProducerLifecycleService {
   }
 
   /** Whether a worker that can run the first start makes room itself. */
-  boolean canAskForRoom(StreamSession session) {
-    var variant = media.of(session, VariantMedia.firstListed(session));
+  boolean canAskForRoom(StreamSession session, String variantLabel) {
+    var variant = media.of(session, variantLabel);
     return !dispatch.workersThatMakeRoom(dispatch.targets(variant)).isEmpty();
   }
 
@@ -371,10 +375,10 @@ public class ProducerLifecycleService {
    * The first start of a new stream session as a request, which {@link #lookForRoom} repeats while
    * it waits. It asks for room as the player's first initialization request does (ADR 0089).
    */
-  SegmentRequest firstStartOf(StreamSession session) {
+  SegmentRequest firstStartOf(StreamSession session, String variantLabel) {
     return SegmentRequest.builder()
         .registration(session.getRegistration())
-        .variantLabel(VariantMedia.firstListed(session))
+        .variantLabel(variantLabel)
         .segmentName(SegmentNames.INITIALIZATION_SEGMENT_NAME)
         .arrival(requestArrivals.incrementAndGet())
         .build();
@@ -411,6 +415,68 @@ public class ProducerLifecycleService {
     return media.untrackedTimeout();
   }
 
+  /**
+   * Starts the first of the variants that a served multivariant playlist lists, unless a listed one
+   * runs, so that it holds a job slot before the player requests it (ADR 0104). Answers whether a
+   * listed variant runs afterward.
+   */
+  boolean startTopListedVariantUnlessOneRuns(StreamSession session, List<String> listedVariants) {
+    var registration = session.getRegistration();
+    return withSessionVariants(
+        registration,
+        lookup ->
+            runtimeRegistry
+                .find(registration)
+                .map(current -> media.of(current, listedVariants.getFirst()))
+                .flatMap(top ->
+                    lookup
+                        .find()
+                        .map(owner -> owner.startTopListedUnlessOneRuns(top, listedVariants)))
+                .orElse(false));
+  }
+
+  /**
+   * Whether the variant can serve its player without waiting for room: its job attempt runs or has
+   * stored its last segment, or a worker job slot is free for its start.
+   */
+  boolean isPlayable(StreamSession session, String variantLabel) {
+    return runsOrHasCompleted(session.getRegistration(), variantLabel)
+        || dispatch.hasRoomFor(media.of(session, variantLabel));
+  }
+
+  private boolean runsOrHasCompleted(StreamSessionRegistration registration, String variantLabel) {
+    return withSessionVariants(
+        registration,
+        lookup ->
+            runtimeRegistry
+                .find(registration)
+                .map(current -> media.of(current, variantLabel))
+                .flatMap(variant -> lookup.find().map(owner -> owner.runsOrHasCompleted(variant)))
+                .orElse(false));
+  }
+
+  /**
+   * The playlist served now lists the first-listed variant. So the next media-segment request may
+   * stop the variant that the server started for an earlier playlist. When that one has no running
+   * job attempt, the first-listed variant is the one that may ask for room (ADR 0089).
+   */
+  void endPlaylistPlaceOnceUnused(StreamSessionRegistration registration) {
+    if (switchesOf(registration).flatMap(VariantSwitches::startedForThePlaylist).isEmpty()) {
+      return;
+    }
+
+    withSessionVariants(
+        registration,
+        lookup -> {
+          runtimeRegistry
+              .find(registration)
+              .map(session -> media.of(session, VariantMedia.firstListed(session)))
+              .ifPresent(firstListed ->
+                  lookup.find().ifPresent(owner -> owner.endPlaylistPlaceOnceUnused(firstListed)));
+          return null;
+        });
+  }
+
   // Published after the copy's job attempt is dispatched and outside the session mutex. A worker
   // accepts no bitrate scan chunk from the start of a job attempt, so no chunk of the scan that
   // the library then moves forward starts on the job attempt's worker (ADR 0054).
@@ -440,6 +506,9 @@ public class ProducerLifecycleService {
                   .segmentName(segmentName)
                   .arrival(requestArrivals.incrementAndGet())
                   .build();
+          offered(request)
+              .map(VariantMedia::session)
+              .ifPresent(StreamSession::playerRequestedASegment);
           startRequestedVariant(request, lookup);
           return request;
         });
@@ -531,10 +600,11 @@ public class ProducerLifecycleService {
     return withSessionVariants(
         registration,
         lookup -> {
+          runtimeRegistry.find(registration).ifPresent(StreamSession::playerRequestedASegment);
           var request =
               SegmentRequest.builder()
                   .registration(registration)
-                  .variantLabel(requestedVariantOr(registration))
+                  .variantLabel(variantForAudio(registration))
                   .segmentName(storedName)
                   .audioRenditionStreamIndex(OptionalInt.of(streamIndex))
                   .arrival(requestArrivals.incrementAndGet())
@@ -578,20 +648,28 @@ public class ProducerLifecycleService {
 
     return SegmentRequest.builder()
         .registration(request.registration())
-        .variantLabel(requestedVariantOr(request.registration()))
+        .variantLabel(variantForAudio(request.registration()))
         .segmentName(request.segmentName())
         .audioRenditionStreamIndex(request.audioRenditionStreamIndex())
         .arrival(request.arrival())
         .build();
   }
 
-  // The requested variant of the session, or the default variant once the session is gone, so a
-  // stored rendition segment still serves and recovery then answers SESSION_GONE.
-  private String requestedVariantOr(StreamSessionRegistration registration) {
+  // The default variant once the session is gone, so a stored rendition segment still serves and
+  // recovery then answers SESSION_GONE.
+  private String variantForAudio(StreamSessionRegistration registration) {
     return runtimeRegistry
         .find(registration)
-        .map(this::requestedVariant)
+        .map(this::startedOrRequestedVariant)
         .orElse(StreamSession.defaultVariant());
+  }
+
+  // Before the first media-segment request, the variant that the server started under the upload
+  // budget. Otherwise the requested variant.
+  private String startedOrRequestedVariant(StreamSession session) {
+    return switchesOf(session.getRegistration())
+        .flatMap(VariantSwitches::startedBeforeTheFirstMediaRequest)
+        .orElseGet(() -> requestedVariant(session));
   }
 
   /**
@@ -662,7 +740,7 @@ public class ProducerLifecycleService {
     }
 
     dispatch.getJobAttemptControl().stop(registration);
-    session.suspendActiveVariants();
+    session.suspend();
     return true;
   }
 
@@ -740,9 +818,9 @@ public class ProducerLifecycleService {
   }
 
   /**
-   * The media time the requested variant's stored segments cover without a gap around the position;
-   * the requested variant is the newest media-segment request's, else the first listed. Empty for
-   * direct play and when the segment holding the position is not stored.
+   * The media time that the stored segments of one variant cover without a gap around the position:
+   * the requested variant, or before the first media-segment request the one that the upload budget
+   * started. Empty for direct play and when the segment holding the position is not stored.
    */
   public Optional<MediaTimeRange> producedRangeAround(
       @NonNull StreamSession session, @NonNull Duration position) {
@@ -750,10 +828,14 @@ public class ProducerLifecycleService {
       return Optional.empty();
     }
 
-    return media.of(session, requestedVariant(session)).producedRangeAround(position);
+    return media.of(session, startedOrRequestedVariant(session)).producedRangeAround(position);
   }
 
-  private String requestedVariant(StreamSession session) {
+  /**
+   * The variant of the player's newest media-segment request, or the first-listed variant before
+   * the player requests a media segment.
+   */
+  String requestedVariant(StreamSession session) {
     return selection(session.getRegistration())
         .map(VariantSwitchState::requestedLabel)
         .orElseGet(() -> VariantMedia.firstListed(session));
@@ -791,11 +873,17 @@ public class ProducerLifecycleService {
       Consumer<ReentrantLock> afterRelease) {
     var lock = sessionMutex.getMutex(registration);
     var holding = PlaybackLock.STREAM_SESSION.beforeTaking(lock);
+    var suspension = new SuspensionWatch(registration);
     lock.lock();
     try {
-      return holding.call(action::get);
+      return holding.call(() -> suspension.during(action));
     } finally {
       lock.unlock();
+      // A listener that runs under the mutex may take it again. Only the outer section publishes.
+      if (!lock.isHeldByCurrentThread()) {
+        suspension.publishAChange();
+      }
+
       afterRelease.accept(lock);
     }
   }
@@ -806,6 +894,42 @@ public class ProducerLifecycleService {
       StreamSessionRegistration registration, ReentrantLock released) {
     if (!released.isHeldByCurrentThread()) {
       viewerStatusPublisher.sendUpdates(registration);
+    }
+  }
+
+  // Compares under the session mutex and publishes after it. A stream session that starts or ends
+  // in between has no change here.
+  @RequiredArgsConstructor
+  private final class SuspensionWatch {
+
+    private final StreamSessionRegistration registration;
+    private boolean changed;
+
+    private <T> T during(Supplier<T> action) {
+      var before = waitsForItsPlayer();
+      try {
+        return action.get();
+      } finally {
+        var after = waitsForItsPlayer();
+        changed = before.isPresent() && after.isPresent() && !before.equals(after);
+      }
+    }
+
+    private Optional<Boolean> waitsForItsPlayer() {
+      return runtimeRegistry.find(registration).map(StreamSession::waitsForItsPlayer);
+    }
+
+    // A listener that fails changes nothing for the caller, whose work is done.
+    private void publishAChange() {
+      if (!changed) {
+        return;
+      }
+
+      try {
+        eventPublisher.publishEvent(new StreamSessionSuspensionChangedEvent(registration));
+      } catch (RuntimeException e) {
+        log.warn("Could not announce that a stream session lost its player or got it back.", e);
+      }
     }
   }
 }

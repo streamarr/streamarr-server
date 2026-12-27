@@ -13,6 +13,7 @@ import com.streamarr.server.domain.streaming.StreamingOptions;
 import com.streamarr.server.domain.streaming.VideoQuality;
 import com.streamarr.server.fakes.FakeMediaFileContainerInfoRepository;
 import com.streamarr.server.fakes.FakeMediaFileRepository;
+import com.streamarr.server.fixtures.UploadBudgetFixture;
 import com.streamarr.server.services.mutation.Outcome;
 import com.streamarr.server.services.streaming.StartPlaybackSessionRejection;
 import com.streamarr.server.services.streaming.VariantWakes;
@@ -20,32 +21,51 @@ import com.streamarr.server.services.streaming.playbacksession.PlaybackSessionRe
 import com.streamarr.server.services.streaming.playbacksession.PlaybackSessionService;
 import com.streamarr.server.services.streaming.playbacksession.PlaybackSessionSnapshot;
 import com.streamarr.server.services.streaming.playbacksession.StartPlaybackSessionCommand;
+import com.streamarr.server.services.streaming.playlist.UploadBudget;
 import com.streamarr.server.support.BoundedTask;
 import io.micrometer.core.instrument.Counter;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.util.OptionalDouble;
 
-/** Viewers who start playback through the service that the mutation calls, in a 480p encode. */
+/** Viewers who start playback through the service that the mutation calls, as an encode. */
 final class NewViewers {
 
   private final SimpleMeterRegistry meters = new SimpleMeterRegistry();
   private final FakeMediaFileRepository mediaFiles = new FakeMediaFileRepository();
   private final BegunWaits begunWaits = new BegunWaits();
   private final PlaybackSessionService playbackSessions;
+  private final VideoQuality quality;
   private StartPlaybackSessionCommand lastStarted;
 
+  /** Viewers who chose 480p. */
   NewViewers(FakeWorkerPlayback playback) {
     this(playback, playback.wakes());
   }
 
   /** As {@link #NewViewers(FakeWorkerPlayback)}, with starts that wait on these wakes. */
   NewViewers(FakeWorkerPlayback playback, VariantWakes wakes) {
+    this(playback, wakes, UploadBudgetFixture.OFF, VideoQuality.MEDIUM_480P);
+  }
+
+  /** Viewers in Auto, whose playlist lists 480p first and 360p last, under this upload budget. */
+  static NewViewers inAuto(FakeWorkerPlayback playback, UploadBudget uploadBudget) {
+    return new NewViewers(playback, playback.wakes(), uploadBudget, VideoQuality.AUTO);
+  }
+
+  private NewViewers(
+      FakeWorkerPlayback playback,
+      VariantWakes wakes,
+      UploadBudget uploadBudget,
+      VideoQuality quality) {
+    this.quality = quality;
     var probeResults = new FakeMediaFileContainerInfoRepository();
-    probeResults.setDefaultProbe(defaultProbeBuilder().framerate(OptionalDouble.of(24)).build());
+    probeResults.setDefaultProbe(
+        defaultProbeBuilder().videoCodec("hevc").framerate(OptionalDouble.of(24)).build());
     playbackSessions =
         playbackServiceBuilder(
                 playback
                     .streamSessionServiceBuilder(meters)
+                    .uploadBudget(uploadBudget)
                     .mediaFileRepository(mediaFiles)
                     .playbackProbeService(playbackProbeServiceBuilder(probeResults).build())
                     .variantWakes(new SignaledWakes(wakes, begunWaits))
@@ -65,7 +85,7 @@ final class NewViewers {
     var command =
         startPlaybackBuilder()
             .mediaFileId(mediaFile.getId())
-            .options(StreamingOptions.builder().quality(VideoQuality.MEDIUM_480P).build())
+            .options(StreamingOptions.builder().quality(quality).build())
             .build();
     lastStarted = command;
     return BoundedTask.start(() -> playbackSessions.start(command));

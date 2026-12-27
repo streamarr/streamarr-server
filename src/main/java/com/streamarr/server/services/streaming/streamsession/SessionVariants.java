@@ -1,7 +1,6 @@
 package com.streamarr.server.services.streaming.streamsession;
 
 import com.streamarr.server.domain.streaming.ExecutionTargetId;
-import com.streamarr.server.domain.streaming.TranscodeStatus;
 import com.streamarr.server.exceptions.TranscodeException;
 import com.streamarr.server.services.streaming.SegmentRequest;
 import java.time.Clock;
@@ -48,21 +47,20 @@ final class SessionVariants {
   }
 
   void keepForSwitchBack(VariantMedia requested, int index) {
-    var kept = new HashSet<String>();
-    kept.add(requested.label());
     var playing =
         switches
             .selection()
             .flatMap(VariantSwitchState::playingLabel)
             .filter(label -> !label.equals(requested.label()))
             .map(requested::sibling);
+    var kept = withPlaylistPlaceHolder(requested.label());
     playing
         .filter(sibling -> lifecycle(sibling).canProduceWithoutRelocation(sibling, index))
         .ifPresent(sibling -> kept.add(sibling.label()));
     // A suspended variant holds no job slot. Until the requested variant has a job attempt, whose
     // start a worker can refuse, keep it so the player can resume it.
     playing
-        .filter(SessionVariants::isSuspended)
+        .filter(VariantMedia::isSuspended)
         .filter(_ -> requested.handle().isEmpty())
         .ifPresent(sibling -> kept.add(sibling.label()));
     var stopped = stopExcept(requested, kept);
@@ -75,11 +73,12 @@ final class SessionVariants {
     }
   }
 
-  private static boolean isSuspended(VariantMedia media) {
-    return media
-        .handle()
-        .filter(handle -> handle.status() == TranscodeStatus.SUSPENDED)
-        .isPresent();
+  // The variant and the one that holds the playlist's place, which a switch keeps (ADR 0104).
+  private Set<String> withPlaylistPlaceHolder(String label) {
+    var kept = new HashSet<String>();
+    kept.add(label);
+    switches.playlistPlaceHolder().ifPresent(kept::add);
+    return kept;
   }
 
   void completeSwitch(VariantMedia media, SegmentRequest delivered) {
@@ -89,7 +88,7 @@ final class SessionVariants {
 
     List<String> stopped;
     try {
-      stopped = stopExcept(media, Set.of(delivered.variantLabel()));
+      stopped = stopExcept(media, withPlaylistPlaceHolder(delivered.variantLabel()));
     } catch (IllegalStateException | TranscodeException e) {
       // The player already has its segment, so a stop that fails, as one during shutdown does,
       // must not fail the delivery.
@@ -163,6 +162,86 @@ final class SessionVariants {
     return stopped;
   }
 
+  // Only the upload budget starts a new stream session at a variant other than the first-listed
+  // one. That variant holds the playlist's place, so a request of another variant can take it, and
+  // it holds it before its start, so that a refused start can ask full workers for room (ADR 0089).
+  void startFirst(VariantMedia media) {
+    if (!media.label().equals(VariantMedia.firstListed(media.session()))) {
+      switches.holdPlaylistPlace(media.label());
+    }
+
+    lifecycle(media).startFirst(media);
+  }
+
+  /**
+   * Starts the first variant that a served playlist lists, unless a listed one runs. Answers
+   * whether one runs afterward. Starts none while the stream session waits for its player or the
+   * first variant's job attempt waits for recovery (ADR 0104).
+   */
+  boolean startTopListedUnlessOneRuns(VariantMedia top, List<String> listed) {
+    var session = top.session();
+    var running =
+        listed.stream().filter(label -> runsOrHasCompleted(top.sibling(label))).findFirst();
+    if (running.isPresent()) {
+      keepForPlaylist(running.get(), listed);
+      return true;
+    }
+
+    if (session.startsAtOrPastMediaEnd() || session.waitsForItsPlayer() || waitsForRecovery(top)) {
+      return false;
+    }
+
+    var index = top.currentSegment(switches.latest());
+    var refusal = lifecycle(top).startForPlaylist(top, index);
+    if (refusal.isPresent()) {
+      log.warn(
+          "Variant {} of session {} did not start for its playlist at segment {}: {}",
+          top.label(),
+          top.id(),
+          index,
+          refusal.get());
+      return false;
+    }
+
+    switches.holdPlaylistPlace(top.label());
+    return true;
+  }
+
+  /**
+   * A playlist that lists the first-listed variant needs no other one. A variant that runs for an
+   * earlier playlist keeps its place until the next media-segment request (ADR 0089).
+   */
+  void endPlaylistPlaceOnceUnused(VariantMedia firstListed) {
+    var started = switches.startedForThePlaylist().map(firstListed::sibling);
+    if (started.filter(this::runs).isPresent()) {
+      switches.endPlaylistPlaceWithTheNextMediaRequest();
+    } else {
+      switches.endPlaylistPlace();
+    }
+  }
+
+  // Recovery replaces a job attempt for a request of its variant. A variant that stays suspended
+  // after the player resumed another one may never get a request, so it does not wait.
+  private static boolean waitsForRecovery(VariantMedia media) {
+    return media.handle().isPresent() && !media.isSuspended();
+  }
+
+  boolean runsOrHasCompleted(VariantMedia media) {
+    return runs(media) || lifecycle(media).hasCompleted(media);
+  }
+
+  private boolean runs(VariantMedia media) {
+    return dispatch.getJobAttemptControl().isRunning(media.registration(), media.label());
+  }
+
+  // A listed variant that runs, as after an initialization request, counts as started for the
+  // playlist unless the player plays a listed variant (ADR 0104).
+  private void keepForPlaylist(String running, List<String> listed) {
+    if (listed.stream().noneMatch(switches::plays)) {
+      switches.holdPlaylistPlace(running);
+    }
+  }
+
   // Answers why the variant could not start, or nothing when it started or needed no start.
   Optional<String> startOnDemand(VariantMedia media, SegmentRequest request) {
     var variant = lifecycle(media);
@@ -173,8 +252,8 @@ final class SessionVariants {
     var index = media.requestedIndex(request.segmentName(), switches.latest());
     var fullWorkers = dispatch.fullWorkers(media);
     var refusal = variant.startOnDemand(media, request, index);
-    if (refusal.isPresent() && switches.newest(request) && makeRoomOn(fullWorkers, media)) {
-      refusal = variant.startOnDemand(media, request, index);
+    if (refusal.isPresent() && makeRoomFor(request, media, fullWorkers)) {
+      refusal = startInFreedRoom(media, request, index);
     }
 
     refusal.ifPresent(reason ->
@@ -185,6 +264,46 @@ final class SessionVariants {
             index,
             reason));
     return refusal;
+  }
+
+  // A variant that takes the playlist's place holds it for the playlist in turn, once it starts.
+  private Optional<String> startInFreedRoom(VariantMedia media, SegmentRequest request, int index) {
+    var refusal = lifecycle(media).startOnDemand(media, request, index);
+    if (refusal.isEmpty() && !switches.newest(request)) {
+      switches.holdPlaylistPlace(media.label());
+    }
+
+    return refusal;
+  }
+
+  // The newest media-segment request stops this start's other variants. An initialization request
+  // stops only the variant that holds the playlist's place (ADR 0089).
+  private boolean makeRoomFor(
+      SegmentRequest request, VariantMedia media, Set<ExecutionTargetId> fullWorkers) {
+    return switches.newest(request)
+        ? makeRoomOn(fullWorkers, media)
+        : switches.mayTakePlaylistPlace(request) && vacatePlaylistPlace(fullWorkers, media);
+  }
+
+  private boolean vacatePlaylistPlace(Set<ExecutionTargetId> fullWorkers, VariantMedia requested) {
+    var holder =
+        switches
+            .playlistPlaceHolder()
+            .map(requested::sibling)
+            .filter(media -> runsOnOneOf(fullWorkers, media));
+    if (holder.isEmpty()) {
+      return false;
+    }
+
+    var media = holder.get();
+    lifecycle(media).stop(media, media.handle().orElseThrow().attemptId());
+    switches.vacatePlaylistPlace();
+    log.info(
+        "Stopped variant {} that session {} started for its playlist to make room for variant {}",
+        media.label(),
+        requested.id(),
+        requested.label());
+    return true;
   }
 
   RecoveryResult recover(VariantMedia media, SegmentRequest request) {
@@ -198,6 +317,19 @@ final class SessionVariants {
       case VariantLifecycle.Finished(var result) -> result;
       case VariantLifecycle.NeedsRoom(var fullWorkers) ->
           recover(media, request.havingLookedForRoom(makeRoomOn(fullWorkers, media)));
+      case VariantLifecycle.NeedsPlaylistPlace(var fullWorkers) ->
+          recoverInPlaylistPlace(media, request, fullWorkers);
     };
+  }
+
+  private RecoveryResult recoverInPlaylistPlace(
+      VariantMedia media, RecoveryRequest request, Set<ExecutionTargetId> fullWorkers) {
+    var vacated = vacatePlaylistPlace(fullWorkers, media);
+    var result = recover(media, request.havingLookedForRoom(vacated));
+    if (vacated && runs(media)) {
+      switches.holdPlaylistPlace(media.label());
+    }
+
+    return result;
   }
 }

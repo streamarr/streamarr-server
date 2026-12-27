@@ -314,4 +314,5 @@ type Query {
     invitationLifetimeSetting: InvitationLifetimeSetting!
     "How many live share codes a Household may hold at once. Requires a ServerAdmin."
     shareCodeLimitSetting: ShareCodeLimitSetting!
+    uploadBudgetSetting: UploadBudgetSetting!
 }

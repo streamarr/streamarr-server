@@ -3,6 +3,7 @@ package com.streamarr.server.services.streaming.playbacksession;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.streamarr.server.domain.streaming.SourceContainer;
+import com.streamarr.server.domain.streaming.UploadBudgetUse;
 import com.streamarr.server.domain.streaming.VideoRange;
 import java.time.Duration;
 import java.util.List;
@@ -47,6 +48,7 @@ class StreamSessionDetailsTest {
         .mediaEnd(Duration.ofMinutes(90))
         .signedDecisions(SIGNED_DECISIONS)
         .videoRange(VideoRange.SDR)
+        .uploadBudgetUse(UploadBudgetUse.BUDGET_OFF)
         .startPosition(Optional.empty())
         .subtitleTracks(List.of())
         .pgsDocuments(List.of())

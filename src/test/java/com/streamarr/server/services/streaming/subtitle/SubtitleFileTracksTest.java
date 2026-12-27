@@ -39,6 +39,7 @@ import com.streamarr.server.fakes.FakeTranscodeExecutor;
 import com.streamarr.server.fixtures.ProbeFixture;
 import com.streamarr.server.fixtures.StreamingRigFixture;
 import com.streamarr.server.fixtures.SubtitleAttemptFixture;
+import com.streamarr.server.fixtures.UploadBudgetFixture;
 import com.streamarr.server.properties.StreamingProperties;
 import com.streamarr.server.properties.SubtitleProperties;
 import com.streamarr.server.services.filepath.FilepathCodec;
@@ -114,7 +115,8 @@ class SubtitleFileTracksTest {
   private final FakeSubtitleExtractor extractor = new FakeSubtitleExtractor();
   private final FakeMediaFileRepository mediaFiles = new FakeMediaFileRepository();
   private final FakeTranscodeExecutor workers = new FakeTranscodeExecutor();
-  private final HlsPlaylistService playlists = new HlsPlaylistService(PROPERTIES);
+  private final HlsPlaylistService playlists =
+      new HlsPlaylistService(PROPERTIES, UploadBudgetFixture.OFF);
   private SubtitleDocumentStore documents;
   private SubtitleSegments segments;
   private StoredSubtitleRenditions renditions;

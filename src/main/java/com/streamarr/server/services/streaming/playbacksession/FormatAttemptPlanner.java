@@ -50,6 +50,7 @@ final class FormatAttemptPlanner {
         .identity(command.identity())
         .options(command.options().toBuilder().quality(basis.playing().playbackChoice()).build())
         .capabilityDeclaration(command.capabilityDeclaration())
+        .networkRoute(command.networkRoute())
         .videoFormatConstraint(
             planned.widestVideoFormatConstraint().narrowerOf(history.videoFormatConstraint()))
         .softwareContinuation(planned.softwareContinuation())

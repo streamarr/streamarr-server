@@ -39,6 +39,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.BooleanSupplier;
+import java.util.function.Consumer;
 import java.util.function.Function;
 import java.util.function.Predicate;
 import java.util.stream.Collectors;
@@ -95,6 +96,7 @@ public class FakeTranscodeExecutor implements ConnectedWorkers, JobAttemptContro
   private final Set<ProcessKey> endingAfterNextLivenessCheck = ConcurrentHashMap.newKeySet();
   private final SimpleMeterRegistry heldRequestsMetrics = new SimpleMeterRegistry();
   private final HeldSegmentRequests heldRequests = new HeldSegmentRequests(heldRequestsMetrics);
+  private volatile Consumer<TranscodeRequest> afterEachStart = _ -> {};
   private final Object observationMonitor = new Object();
   private int availableSlots = ConnectedWorkers.UNBOUNDED_SLOTS;
   private volatile int jobSlots = ConnectedWorkers.UNBOUNDED_SLOTS;
@@ -115,6 +117,7 @@ public class FakeTranscodeExecutor implements ConnectedWorkers, JobAttemptContro
   private final AtomicReference<Runnable> beforeNextSlotCount = new AtomicReference<>();
   private final AtomicReference<Runnable> beforeNextStart = new AtomicReference<>();
   private final AtomicReference<Runnable> duringNextStreamSessionEnd = new AtomicReference<>();
+  private final AtomicReference<Runnable> afterNextVariantStop = new AtomicReference<>();
   private final AtomicReference<RuntimeException> nextViewerStatusFailure = new AtomicReference<>();
   private final AtomicReference<WorkerChange> workerChangeAroundNextVerifiedFamiliesRead =
       new AtomicReference<>();
@@ -268,6 +271,7 @@ public class FakeTranscodeExecutor implements ConnectedWorkers, JobAttemptContro
     started.add(new ProcessKey(request.registration().streamSessionId(), request.variantLabel()));
     tellViewerStatus(request.attemptId(), request.viewerStatusSource());
     startedRequests.add(request);
+    afterEachStart.accept(request);
     var handle =
         new TranscodeHandle(
             1L, request.attemptId(), TranscodeStatus.ACTIVE, request.startSequenceNumber());
@@ -404,6 +408,12 @@ public class FakeTranscodeExecutor implements ConnectedWorkers, JobAttemptContro
 
     end(variant);
     stoppedVariants.add(sessionId + "/" + variantLabel);
+    Optional.ofNullable(afterNextVariantStop.getAndSet(null)).ifPresent(Runnable::run);
+  }
+
+  /** Runs once when the next variant's job attempt stopped and left its job slot. */
+  public void afterNextVariantStop(Runnable callback) {
+    afterNextVariantStop.set(callback);
   }
 
   /**
@@ -412,6 +422,11 @@ public class FakeTranscodeExecutor implements ConnectedWorkers, JobAttemptContro
    */
   public HeldSegmentRequests heldSegmentRequests() {
     return heldRequests;
+  }
+
+  /** Runs after each job attempt starts, as a worker's first output follows its start. */
+  public void afterEachStart(Consumer<TranscodeRequest> action) {
+    afterEachStart = action;
   }
 
   /**

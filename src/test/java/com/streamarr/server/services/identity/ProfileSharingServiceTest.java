@@ -114,7 +114,7 @@ class ProfileSharingServiceTest {
             attempts.gate(CLOCK),
             new HouseholdShareCodesList(shareCodes, CLOCK),
             codes,
-            new ServerSettingsService(authorization, new FakeServerSettingsRepository()),
+            new ServerSettingsService(authorization, new FakeServerSettingsRepository(), _ -> {}),
             CLOCK);
     service =
         new ProfileSharingService(

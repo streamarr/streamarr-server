@@ -27,6 +27,7 @@ import com.streamarr.server.services.streaming.streamsession.MediaSegmentPublica
 import com.streamarr.server.services.streaming.streamsession.ProducerLifecycleService;
 import com.streamarr.server.support.BoundedTask;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
@@ -95,9 +96,14 @@ class AudioRenditionDeliveryTest {
     requests.forEach(BoundedTask::close);
   }
 
-  // A ladder session whose audio tracks 1 and 2 are audio renditions, and whose first-listed
-  // variant, 480p, runs from segment 0.
+  // The first-listed variant, 480p, runs from segment 0.
   private UUID startedRenditionsSession() {
+    return startedRenditionsSession("480p");
+  }
+
+  // A ladder session whose audio tracks 1 and 2 are audio renditions, and whose variant with this
+  // label runs from segment 0.
+  private UUID startedRenditionsSession(String variantLabel) {
     var session =
         defaultLadderSessionBuilder()
             .transcodeDecision(
@@ -105,7 +111,7 @@ class AudioRenditionDeliveryTest {
             .build();
     runtimeRegistry.register(session);
     sessionIds.add(session.getStreamSessionId());
-    lifecycle.startFirstListedVariant(session);
+    lifecycle.startListedVariant(session, variantLabel);
     return session.getStreamSessionId();
   }
 
@@ -308,6 +314,40 @@ class AudioRenditionDeliveryTest {
 
     assertThat(answer(delivery)).isInstanceOf(SegmentDelivery.Ready.class);
     assertThat(starts(sessionId)).containsExactly("480p@0", "480p@100");
+  }
+
+  // The upload budget left the first-listed 480p out, so creation started 360p (ADR 0104).
+  @Test
+  @DisplayName(
+      "Should relocate the variant that creation started under the upload budget, and start no other"
+          + " variant, when an audio rendition's segment lies far ahead of its job attempt and the"
+          + " player has requested no video segment")
+  void shouldRelocateTheVariantThatTheBudgetStartedWhenAudioLiesFarAheadBeforeAnyVideoRequest()
+      throws Exception {
+    var sessionId = startedRenditionsSession("360p");
+
+    var delivery = relocatingAudio(sessionId, OTHER_TRACK, "segment100.m4s");
+    uploadRendition(sessionId, OTHER_TRACK, "segment100.m4s");
+
+    assertThat(answer(delivery)).isInstanceOf(SegmentDelivery.Ready.class);
+    assertThat(starts(sessionId)).containsExactly("360p@0", "360p@100");
+  }
+
+  @Test
+  @DisplayName(
+      "Should resume the variant that creation started under the upload budget, and start no other"
+          + " variant, when an audio rendition's request follows a suspension and the player has"
+          + " requested no video segment")
+  void shouldResumeTheVariantThatTheBudgetStartedWhenAudioFollowsASuspensionBeforeAnyVideoRequest()
+      throws Exception {
+    var sessionId = startedRenditionsSession("360p");
+    lifecycle.suspendIfLastAccessedBefore(reg(sessionId), Instant.MAX);
+
+    var delivery = relocatingAudio(sessionId, OTHER_TRACK, "segment1.m4s");
+    uploadRendition(sessionId, OTHER_TRACK, "segment1.m4s");
+
+    assertThat(answer(delivery)).isInstanceOf(SegmentDelivery.Ready.class);
+    assertThat(starts(sessionId)).containsExactly("360p@0", "360p@1");
   }
 
   @Test

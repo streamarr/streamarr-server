@@ -20,6 +20,8 @@ final class SteeredTranscodeExecutor extends ForwardingTranscodeExecutor {
   private final AtomicReference<Runnable> beforeTheNextLookForEncoders = new AtomicReference<>();
   private final AtomicReference<Runnable> afterTheNextChoiceOfAnEncoder = new AtomicReference<>();
 
+  private final AtomicReference<Runnable> afterTheNextVariantStop = new AtomicReference<>();
+
   SteeredTranscodeExecutor(RemoteTranscodeExecutor delegate) {
     super(delegate);
   }
@@ -69,6 +71,18 @@ final class SteeredTranscodeExecutor extends ForwardingTranscodeExecutor {
     var targets = super.executionTargets(requirements);
     runOnce(afterTheNextLookForWorkers);
     return targets;
+  }
+
+  /** Runs once, right after the server stopped the next variant, whose job slot is free by then. */
+  void afterTheNextVariantStop(Runnable callback) {
+    afterTheNextVariantStop.set(callback);
+  }
+
+  @Override
+  public void stopVariant(
+      StreamSessionRegistration registration, String variantLabel, UUID attemptId) {
+    super.stopVariant(registration, variantLabel, attemptId);
+    runOnce(afterTheNextVariantStop);
   }
 
   private static void runOnce(AtomicReference<Runnable> callback) {

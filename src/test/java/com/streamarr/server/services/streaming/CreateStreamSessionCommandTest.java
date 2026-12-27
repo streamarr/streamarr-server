@@ -7,6 +7,7 @@ import static com.streamarr.server.fixtures.StreamSessionFixture.playbackAuthori
 import static org.assertj.core.api.Assertions.assertThatNullPointerException;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import com.streamarr.server.domain.streaming.NetworkRoute;
 import com.streamarr.server.domain.streaming.StreamSessionRegistration;
 import com.streamarr.server.domain.streaming.StreamingOptions;
 import com.streamarr.server.domain.streaming.VideoQuality;
@@ -39,6 +40,7 @@ class CreateStreamSessionCommandTest {
   void shouldRefuseACommandWhenItCarriesNoCapabilityDeclaration() {
     var command =
         CreateStreamSessionCommand.builder()
+            .networkRoute(NetworkRoute.INTERNET)
             .playbackSessionId(UUID.randomUUID())
             .registration(StreamSessionRegistration.forNewStreamSession())
             .mediaFileId(UUID.randomUUID())

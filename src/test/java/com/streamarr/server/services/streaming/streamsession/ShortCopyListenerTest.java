@@ -8,6 +8,7 @@ import static com.streamarr.server.fixtures.ProbeFixture.audioStreamBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultLadderSessionBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultProbeBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultSessionBuilder;
+import static com.streamarr.server.fixtures.StreamSessionFixture.firstListedVariant;
 import static com.streamarr.server.fixtures.StreamSessionFixture.sessionWithDurationBuilder;
 import static com.streamarr.server.services.streaming.streamsession.AudioSessionRig.STEREO;
 import static com.streamarr.server.services.streaming.streamsession.AudioSessionRig.declaring;
@@ -28,6 +29,7 @@ import com.streamarr.server.domain.streaming.TranscodeStatus;
 import com.streamarr.server.fakes.CapturingEventPublisher;
 import com.streamarr.server.fakes.FakeRuntimeStreamSessionRegistry;
 import com.streamarr.server.fakes.FakeSegmentStore;
+import com.streamarr.server.fixtures.UploadBudgetFixture;
 import com.streamarr.server.properties.StreamingProperties;
 import com.streamarr.server.services.streaming.PlaybackDelivery;
 import com.streamarr.server.services.streaming.events.CopiedVariantRanShortEvent;
@@ -354,7 +356,8 @@ class ShortCopyListenerTest {
         new HlsPlaylistService(
             StreamingProperties.builder()
                 .targetSegmentDuration(AudioSessionRig.SEGMENT_DURATION)
-                .build());
+                .build(),
+            UploadBudgetFixture.OFF);
     assertThat(playlists.generateMediaPlaylist(copy, StreamSession.defaultVariant(), "t"))
         .contains("segment4.m4s");
     return new StartedCopy(copy, playbackRequest(initial, command));
@@ -377,7 +380,7 @@ class ShortCopyListenerTest {
 
   private StreamSession started(StreamSession session) {
     runtimeRegistry.register(session);
-    return lifecycle.startFirstListedVariant(session);
+    return lifecycle.startListedVariant(session, firstListedVariant(session));
   }
 
   private void storeSegments(StreamSession session, int count) {

@@ -34,6 +34,7 @@ import com.streamarr.server.domain.streaming.WrittenSamples;
 import com.streamarr.server.fixtures.ProbeFixture;
 import com.streamarr.server.fixtures.StreamMeasurementFixture;
 import com.streamarr.server.fixtures.StreamSessionFixture;
+import com.streamarr.server.fixtures.UploadBudgetFixture;
 import com.streamarr.server.properties.StreamingProperties;
 import com.streamarr.server.services.streaming.decision.TranscodeDecisionRequest;
 import com.streamarr.server.services.streaming.decision.TranscodeDecisionService;
@@ -81,7 +82,8 @@ class AudioRenditionBandwidthTest {
           StreamingProperties.builder()
               .targetSegmentDuration(Duration.ofSeconds(6))
               .sessionTimeout(Duration.ofSeconds(60))
-              .build());
+              .build(),
+          UploadBudgetFixture.OFF);
 
   @Test
   @DisplayName(

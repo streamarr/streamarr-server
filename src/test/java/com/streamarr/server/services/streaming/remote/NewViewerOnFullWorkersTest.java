@@ -1,5 +1,6 @@
 package com.streamarr.server.services.streaming.remote;
 
+import static com.streamarr.server.fixtures.UploadBudgetFixture.keepingAtMost;
 import static com.streamarr.server.services.streaming.remote.FakeWorkerPlayback.BOUND;
 import static com.streamarr.server.services.streaming.remote.FakeWorkerPlayback.startedJobs;
 import static com.streamarr.server.services.streaming.remote.FakeWorkerPlayback.stoppedJobAttempts;
@@ -54,6 +55,26 @@ class NewViewerOnFullWorkersTest {
       assertThat(started.currentFormatAttempt().streamSessionId())
           .isEqualTo(asked.streamSessionId());
       assertThat(viewers.capacityRefusals()).isZero();
+    }
+  }
+
+  @Test
+  @DisplayName(
+      "Should ask the full worker to make room for 360p when the upload budget leaves the"
+          + " first-listed 480p out")
+  void shouldAskTheFullWorkerToMakeRoomFor360pWhenTheUploadBudgetLeavesTheFirstListed480pOut()
+      throws Exception {
+    var starts = new StartedJobAttempts(playback.connectWorkerChoosingPauses(1));
+    playback.watching480p();
+    starts.next();
+
+    try (var start = NewViewers.inAuto(playback, keepingAtMost("360p")).waitingStart()) {
+      var asked = starts.next();
+      assertThat(asked.variantLabel()).isEqualTo("360p");
+      assertThat(asked.preemptionPolicy()).isEqualTo(PREEMPTION_POLICY_LEFT_VARIANT);
+      asked.reportStarted();
+
+      accepted(start.await(BOUND));
     }
   }
 
