@@ -94,8 +94,22 @@ class PackBuildActionTest {
         .containsSequence("--env", "BPE_DEFAULT_LANG=C.UTF-8");
   }
 
+  @Test
+  @DisplayName("Should put the direct memory limit before an operator's JVM options")
+  void shouldPutDirectMemoryLimitBeforeOperatorsJvmOptions() throws Exception {
+    var command = build();
+
+    var result = run(command);
+
+    assertThat(result.exitCode()).as(result.output()).isZero();
+    assertThat(Files.readAllLines(directory.resolve("pack-arguments")))
+        .containsSequence(
+            "--env", "BPE_PREPEND_JAVA_TOOL_OPTIONS=-XX:MaxDirectMemorySize=256M",
+            "--env", "BPE_DELIM_JAVA_TOOL_OPTIONS= ");
+  }
+
   @ParameterizedTest
-  @ValueSource(strings = {"server", "cedar", "metaspace"})
+  @ValueSource(strings = {"server", "cedar", "metaspace", "direct-memory"})
   @DisplayName("Should leave the registry untouched when a native image check fails")
   void shouldLeaveRegistryUntouchedWhenNativeImageCheckFails(String failedCheck) throws Exception {
     var command = build();
@@ -211,7 +225,7 @@ class PackBuildActionTest {
         """);
     stub("git", "printf '%040d' 1\n");
     stub("uname", "echo x86_64\n");
-    for (var check : List.of("server", "cedar", "metaspace")) {
+    for (var check : List.of("server", "cedar", "metaspace", "direct-memory")) {
       stub(
           "workflow-action/verify-" + check + "-image.sh",
           "[ -f local-image ] || exit 24\n[ \"${FAILED_CHECK:-}\" != " + check + " ] || exit 23\n");

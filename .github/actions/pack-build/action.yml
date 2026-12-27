@@ -37,6 +37,9 @@ runs:
         # and late class loading grow it: a library scan crossed the 227 MB limit. 150% allows
         # about 333 MB, which commits on use but comes out of -Xmx.
         metaspace_class_adjustment=150
+        # Paketo allows 10 MB of direct memory, and the server drops its workers beyond it. Two workers
+        # used 92 MB in a measurement. The limit comes out of -Xmx, and Java uses it only on demand.
+        direct_memory_megabytes=256
         pack_args=(
           --builder paketobuildpacks/ubuntu-noble-builder:0.0.250
           --buildpack paketo-buildpacks/java
@@ -47,6 +50,9 @@ runs:
           --env "BP_OCI_REVISION=${image_revision}"
           --env "BP_OCI_VERSION=${INPUT_IMAGE_VERSION}"
           --env "BPE_DEFAULT_BPL_JVM_CLASS_ADJUSTMENT=${metaspace_class_adjustment}%"
+          # The JVM obeys the last flag, so an operator's JAVA_TOOL_OPTIONS must follow this one.
+          --env "BPE_PREPEND_JAVA_TOOL_OPTIONS=-XX:MaxDirectMemorySize=${direct_memory_megabytes}M"
+          --env "BPE_DELIM_JAVA_TOOL_OPTIONS= "
           # Java converts filenames through the locale. Applies only when LANG is unset, so an
           # operator's LANG, LC_CTYPE or LC_ALL still wins.
           --env BPE_DEFAULT_LANG=C.UTF-8
@@ -78,4 +84,5 @@ runs:
 
         "${ACTION_PATH}/verify-cedar-image.sh" "${build_image}"
         "${ACTION_PATH}/verify-metaspace-image.sh" "${build_image}" "${metaspace_class_adjustment}"
+        "${ACTION_PATH}/verify-direct-memory-image.sh" "${build_image}" "${direct_memory_megabytes}"
         echo "image=${build_image}" >> "${GITHUB_OUTPUT}"

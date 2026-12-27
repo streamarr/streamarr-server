@@ -14,6 +14,7 @@ import com.streamarr.server.services.streaming.remote.WorkerSessionServer;
 import com.streamarr.server.services.streaming.remote.WorkerSessions;
 import com.streamarr.server.services.streaming.remote.variant.RemoteTranscodeExecutor;
 import io.micrometer.core.instrument.MeterRegistry;
+import io.micrometer.core.instrument.binder.MeterBinder;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.time.Duration;
 import org.junit.jupiter.api.DisplayName;
@@ -93,6 +94,31 @@ class WorkerSessionConfigurationTest {
         .run(context -> {
           assertThat(context).hasNotFailed();
           assertThat(context.getBean(WorkerSessionServer.class).port()).isPositive();
+        });
+  }
+
+  @Test
+  @DisplayName("Should report the direct memory in use and its limit when a worker is connected")
+  void shouldReportDirectMemoryInUseAndItsLimitWhenWorkerIsConnected() {
+    contextRunner
+        .withPropertyValues("streaming.worker-session.port=0")
+        .run(context -> {
+          var meters = new SimpleMeterRegistry();
+          context.getBeansOfType(MeterBinder.class).values().forEach(b -> b.bindTo(meters));
+          var port = context.getBean(WorkerSessionServer.class).port();
+
+          try (var _ =
+              LoopbackProbeWorker.builder()
+                  .sessions(context.getBean(WorkerSessions.class))
+                  .port(port)
+                  .probeVersion(ProbeVersion.CURRENT)
+                  .build()) {
+            var used = meters.get("streamarr.streaming.worker_sessions_direct_memory_used").gauge();
+            var limit =
+                meters.get("streamarr.streaming.worker_sessions_direct_memory_limit").gauge();
+
+            assertThat(used.value()).isPositive().isLessThanOrEqualTo(limit.value());
+          }
         });
   }
 
