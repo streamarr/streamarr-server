@@ -1346,7 +1346,9 @@ class LibraryOperationExecutionTest {
         inFlightWhilePosterPending.compareAndSet(null, scanTasksInFlight());
         heldArtwork.scheduling().runPendingSteps();
       });
-      var service = libraryManagementServiceWithArtwork(heldArtwork);
+      // The gauge also counts the admission that the walk holds while it looks for the next file.
+      // With a limit of one, the walk gets none until the file's task returns its own.
+      var service = libraryManagementServiceWithArtwork(heldArtwork, new FixedLimitAdmissions(1));
       matchMovieWithPoster("About Time");
 
       BoundedTask.runWithin(SCAN_BOUND, () -> service.scanLibrary(savedLibraryId));
@@ -1856,6 +1858,11 @@ class LibraryOperationExecutionTest {
   }
 
   private OperationRunner libraryManagementServiceWithArtwork(ArtworkFixture artwork) {
+    return libraryManagementServiceWithArtwork(artwork, new AdaptiveAdmissions());
+  }
+
+  private OperationRunner libraryManagementServiceWithArtwork(
+      ArtworkFixture artwork, AdaptiveAdmissions admissions) {
     var artworkMovieService =
         MovieService.builder()
             .movieRepository(fakeMovieRepository)
@@ -1877,6 +1884,7 @@ class LibraryOperationExecutionTest {
                         fakeMediaFileRepository))
                 .fileDiscoveryRuns(artworkFileDiscoveryRuns)
                 .artworkRunWaiter(artwork.artworkRunWaiter())
+                .libraryOperationAdmissions(admissionsWith(admissions))
                 .build())
         .fileDiscoveryRuns(artworkFileDiscoveryRuns)
         .build();

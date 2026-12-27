@@ -297,7 +297,9 @@ class LibraryRefreshServiceTest {
         inFlightWhilePosterPending.compareAndSet(null, refreshTasksInFlight());
         heldArtwork.scheduling().runPendingSteps();
       });
-      var service = refreshServiceWith(heldArtwork, admissionsWith(new AdaptiveAdmissions()));
+      // The gauge also counts the admission that the walk holds while it looks for the next movie.
+      // With a limit of one, the walk gets none until the movie's task returns its own.
+      var service = refreshServiceWith(heldArtwork, admissionsWith(new FixedLimitAdmissions(1)));
 
       BoundedTask.runWithin(
           Duration.ofSeconds(5),
