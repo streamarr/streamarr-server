@@ -2,6 +2,7 @@ package com.streamarr.server.graphql.subscriptions;
 
 import com.streamarr.server.domain.auth.InvitationListReader;
 import com.streamarr.server.domain.auth.WaitingInvitationChange;
+import java.util.Arrays;
 import java.util.List;
 import java.util.UUID;
 import lombok.NonNull;
@@ -15,14 +16,9 @@ public record ManagerInvitationAudience(
     @NonNull UUID profileId, @NonNull InvitationListReader reader) {
 
   static List<ManagerInvitationAudience> of(WaitingInvitationChange change) {
-    var serverAdmins =
-        new ManagerInvitationAudience(change.profileId(), InvitationListReader.SERVER_ADMIN);
-    return switch (change.readers()) {
-      case SERVER_ADMINS -> List.of(serverAdmins);
-      case MANAGERS_AND_SERVER_ADMINS ->
-          List.of(
-              new ManagerInvitationAudience(change.profileId(), InvitationListReader.MANAGER),
-              serverAdmins);
-    };
+    return Arrays.stream(InvitationListReader.values())
+        .filter(change.readers()::include)
+        .map(reader -> new ManagerInvitationAudience(change.profileId(), reader))
+        .toList();
   }
 }

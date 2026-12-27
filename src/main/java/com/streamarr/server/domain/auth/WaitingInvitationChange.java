@@ -6,7 +6,7 @@ import lombok.NonNull;
 
 /**
  * A write that changed which invitations wait to manage a Profile, as some readers of that list
- * read it (ADR 0024 §Read authorization).
+ * read it (ADR 0024).
  */
 public record WaitingInvitationChange(
     @NonNull UUID profileId, @NonNull UUID invitationId, @NonNull Readers readers) {
@@ -15,7 +15,15 @@ public record WaitingInvitationChange(
   public enum Readers {
     MANAGERS_AND_SERVER_ADMINS,
     /** The invitation still waits to the Profile's managers, who must not learn of the write. */
-    SERVER_ADMINS
+    SERVER_ADMINS;
+
+    /** Whether the write changed the list as this reader reads it. */
+    public boolean include(@NonNull InvitationListReader reader) {
+      return switch (this) {
+        case MANAGERS_AND_SERVER_ADMINS -> true;
+        case SERVER_ADMINS -> reader == InvitationListReader.SERVER_ADMIN;
+      };
+    }
   }
 
   /**

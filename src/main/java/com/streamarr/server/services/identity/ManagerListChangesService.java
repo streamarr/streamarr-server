@@ -4,7 +4,6 @@ import com.streamarr.server.domain.auth.InvitationListReader;
 import com.streamarr.server.domain.auth.ProfileManagerInvitation;
 import com.streamarr.server.domain.auth.ProfileManagerInvitationsFilter;
 import com.streamarr.server.domain.auth.WaitingInvitationChange;
-import com.streamarr.server.domain.auth.WaitingInvitationChange.Readers;
 import com.streamarr.server.repositories.auth.ProfileRepository;
 import com.streamarr.server.services.auth.AuthenticatedIdentity;
 import com.streamarr.server.services.authorization.AuthorizationService;
@@ -80,7 +79,7 @@ public class ManagerListChangesService {
 
     // The reader may have stopped being a ServerAdmin since the operation opened.
     var reader = readerOf(identity);
-    if (change.readers() == Readers.SERVER_ADMINS && reader != InvitationListReader.SERVER_ADMIN) {
+    if (!change.readers().include(reader)) {
       return Optional.empty();
     }
 
