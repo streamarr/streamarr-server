@@ -554,6 +554,15 @@ class PlaybackSessionIdIT extends AbstractIntegrationTest {
             }
             """),
         named(
+            "sharePlaybackReport",
+            """
+            mutation {
+              sharePlaybackReport(input: {
+                playbackSessionId: "%1$s", streamSessionId: "%2$s", submissionId: "%2$s", player: {}
+              }) { userErrors { __typename } }
+            }
+            """),
+        named(
             "destroyPlaybackSession",
             """
             mutation {

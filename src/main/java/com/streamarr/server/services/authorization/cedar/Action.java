@@ -507,6 +507,16 @@ enum Action {
       ResourceKind.SERVER,
       Authorizes.READ,
       FactRequirement.LIVE_PRINCIPAL_AUTHORITY),
+  VIEW_PLAYBACK_REPORTS(
+      "viewPlaybackReports",
+      ResourceKind.SERVER,
+      Authorizes.READ,
+      FactRequirement.LIVE_PRINCIPAL_AUTHORITY),
+  MARK_PLAYBACK_REPORT_READ(
+      "markPlaybackReportRead",
+      ResourceKind.SERVER,
+      Authorizes.WRITE,
+      FactRequirement.LIVE_PRINCIPAL_AUTHORITY),
   VIEW_NOTIFICATION_RETENTION(
       "viewNotificationRetention",
       ResourceKind.SERVER,

@@ -208,6 +208,15 @@ class CedarIdentityPoliciesTest {
     }
 
     @Test
+    @DisplayName("Should allow playback when a linked TV asks")
+    void shouldAllowPlaybackWhenALinkedTvAsks() {
+      var device =
+          onDevice(identityBuilder().scope(TokenScope.PROFILE).profileId(personal.getId()).build());
+
+      assertThat(decide(device, new Intent.Playback())).isEqualTo(ALLOWED);
+    }
+
+    @Test
     @DisplayName("Should deny playback when the session is revoked")
     void shouldDenyPlaybackWhenSessionIsRevoked() {
       sessions.revoke(session.getId(), SessionRevocationReason.LOGOUT, Instant.now());
@@ -1823,6 +1832,41 @@ class CedarIdentityPoliciesTest {
       accounts.save(account);
 
       assertThat(decide(onDevice(atHome()), viewActiveStreams)).isEqualTo(DENIED);
+    }
+  }
+
+  @Nested
+  @DisplayName("Playback reports")
+  class PlaybackReports {
+
+    private final List<Intent.UnitIntent> playbackReportIntents =
+        List.of(new Intent.ViewPlaybackReports(), new Intent.MarkPlaybackReportRead());
+
+    @Test
+    @DisplayName("Should allow reading and marking playback reports when the caller is ServerAdmin")
+    void shouldAllowReadingAndMarkingPlaybackReportsWhenTheCallerIsServerAdmin() {
+      account.setServerAdmin(true);
+      accounts.save(account);
+
+      assertThat(playbackReportIntents)
+          .allSatisfy(intent -> assertThat(decide(atHome(), intent)).isEqualTo(ALLOWED));
+    }
+
+    @Test
+    @DisplayName("Should deny the playback reports when the caller is not ServerAdmin")
+    void shouldDenyThePlaybackReportsWhenTheCallerIsNotServerAdmin() {
+      assertThat(playbackReportIntents)
+          .allSatisfy(intent -> assertThat(decide(atHome(), intent)).isEqualTo(DENIED));
+    }
+
+    @Test
+    @DisplayName("Should deny the playback reports when the ServerAdmin session is device-bound")
+    void shouldDenyThePlaybackReportsWhenTheServerAdminSessionIsDeviceBound() {
+      account.setServerAdmin(true);
+      accounts.save(account);
+
+      assertThat(playbackReportIntents)
+          .allSatisfy(intent -> assertThat(decide(onDevice(atHome()), intent)).isEqualTo(DENIED));
     }
   }
 

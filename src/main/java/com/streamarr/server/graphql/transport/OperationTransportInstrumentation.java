@@ -127,6 +127,7 @@ class OperationTransportInstrumentation extends SimplePerformantInstrumentation 
       case "reportPlaybackFormatFailure",
           "switchPlaybackAudioTrack",
           "switchPlaybackSubtitleTrack",
+          "sharePlaybackReport",
           "destroyPlaybackSession" ->
           inputId(field, variables).flatMap(OperationTransportInstrumentation::uuidOf);
       case "reportStreamSessionTimeline" ->

@@ -242,6 +242,30 @@ class PlaybackSession {
     return locked(() -> isClosed() ? Optional.empty() : Optional.of(readSnapshot()));
   }
 
+  /**
+   * What a report about the format attempt on {@code streamSessionId} holds, or empty once the
+   * playback session closed. Reading it counts as the client's access.
+   */
+  Optional<ReportablePlayback> reportable(@NonNull UUID streamSessionId) {
+    return locked(() -> {
+      if (isClosed()) {
+        return Optional.empty();
+      }
+
+      lastAccessedAt = clock.instant();
+      return Optional.of(reportablePlayback(state.decidedPlaybackOf(streamSessionId)));
+    });
+  }
+
+  private ReportablePlayback reportablePlayback(Optional<DecidedPlayback> decided) {
+    return ReportablePlayback.builder()
+        .mediaFileId(origin.mediaFileId())
+        .decided(decided)
+        .capabilityDeclaration(
+            origin.command().map(StartPlaybackSessionCommand::capabilityDeclaration))
+        .build();
+  }
+
   /** Subscription deliveries leave the viewer's last access time alone. */
   Optional<PlaybackSessionSnapshot> observedState() {
     return locked(() -> isClosed() ? Optional.empty() : Optional.of(state.snapshot(shown())));

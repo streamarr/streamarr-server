@@ -301,6 +301,27 @@ type Query {
         last: Int
         before: String
     ): ProfileActivityConnection!
+    """
+    The playback reports that viewers shared, newest first. Requires a ServerAdmin. Every other caller gets
+    FORBIDDEN, and so does a ServerAdmin's device-bound session.
+    """
+    playbackReports(
+        "The page size forward from after, or from the start. Maximum 500. Not with last or before."
+        first: Int
+        after: String
+        "The page size backward from before, or from the end. Maximum 500. Not with first or after."
+        last: Int
+        before: String
+    ): PlaybackReportConnection!
+    """
+    One playback report. Null when no report has the ID, as once the server deleted it. The same access as
+    playbackReports.
+    """
+    playbackReport(id: ID!): PlaybackReport
+    """
+    How many playback reports no ServerAdmin has marked read. The same access as playbackReports.
+    """
+    unreadPlaybackReportCount: Int!
     encoderPresetSetting: EncoderPresetSetting!
     idleSegmentRetentionSetting: IdleSegmentRetentionSetting!
     "How long the server keeps read news and resolved requests. Requires a ServerAdmin."

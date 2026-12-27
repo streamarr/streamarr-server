@@ -327,6 +327,16 @@ public class PlaybackSessionService implements AutoCloseable {
         .flatMap(PlaybackSession::snapshot);
   }
 
+  /**
+   * What a playback report holds of the viewer's open playback session, for the format attempt on
+   * {@code streamSessionId}. Empty for another viewer's.
+   */
+  public Optional<ReportablePlayback> reportable(
+      @NonNull PlaybackSessionRequest request, @NonNull UUID streamSessionId) {
+    return accessibleSession(request.playbackSessionId(), request.identity())
+        .flatMap(playback -> playback.reportable(streamSessionId));
+  }
+
   /** Check permission again when the operation actually registers, even if playback just ended. */
   public boolean ownsOpenSession(@NonNull PlaybackSessionRequest request) {
     return readThenRequireLiveAuthority(

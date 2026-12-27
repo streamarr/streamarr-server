@@ -27,6 +27,7 @@ import com.streamarr.server.jooq.generated.tables.MovieGenre;
 import com.streamarr.server.jooq.generated.tables.MoviePerson;
 import com.streamarr.server.jooq.generated.tables.Notification;
 import com.streamarr.server.jooq.generated.tables.PasswordResetCode;
+import com.streamarr.server.jooq.generated.tables.PlaybackReport;
 import com.streamarr.server.jooq.generated.tables.ProfileHouseholdShare;
 import com.streamarr.server.jooq.generated.tables.ProfileManager;
 import com.streamarr.server.jooq.generated.tables.ProfileManagerInvitation;
@@ -104,6 +105,8 @@ public class Indexes {
     public static final Index IDX_NOTIFICATION_RECIPIENT_UNREAD = Internal.createIndex(DSL.name("idx_notification_recipient_unread"), Notification.NOTIFICATION, new OrderField[] { Notification.NOTIFICATION.RECIPIENT_TYPE, Notification.NOTIFICATION.RECIPIENT_ID }, false);
     public static final Index IDX_NOTIFICATION_SUBJECT = Internal.createIndex(DSL.name("idx_notification_subject"), Notification.NOTIFICATION, new OrderField[] { Notification.NOTIFICATION.SUBJECT_TYPE, Notification.NOTIFICATION.SUBJECT_ID }, false);
     public static final Index IDX_PASSWORD_RESET_CODE_ISSUER = Internal.createIndex(DSL.name("idx_password_reset_code_issuer"), PasswordResetCode.PASSWORD_RESET_CODE, new OrderField[] { PasswordResetCode.PASSWORD_RESET_CODE.ISSUER_ACCOUNT_ID }, false);
+    public static final Index IDX_PLAYBACK_REPORT_PROFILE = Internal.createIndex(DSL.name("idx_playback_report_profile"), PlaybackReport.PLAYBACK_REPORT, new OrderField[] { PlaybackReport.PLAYBACK_REPORT.PROFILE_ID, PlaybackReport.PLAYBACK_REPORT.SHARED_AT }, false);
+    public static final Index IDX_PLAYBACK_REPORT_SHARED_AT = Internal.createIndex(DSL.name("idx_playback_report_shared_at"), PlaybackReport.PLAYBACK_REPORT, new OrderField[] { PlaybackReport.PLAYBACK_REPORT.SHARED_AT, PlaybackReport.PLAYBACK_REPORT.ID }, false);
     public static final Index IDX_PM_INVITATION_PENDING_EXPIRY = Internal.createIndex(DSL.name("idx_pm_invitation_pending_expiry"), ProfileManagerInvitation.PROFILE_MANAGER_INVITATION, new OrderField[] { ProfileManagerInvitation.PROFILE_MANAGER_INVITATION.EXPIRES_AT }, false);
     public static final Index IDX_PM_INVITATION_PROFILE = Internal.createIndex(DSL.name("idx_pm_invitation_profile"), ProfileManagerInvitation.PROFILE_MANAGER_INVITATION, new OrderField[] { ProfileManagerInvitation.PROFILE_MANAGER_INVITATION.PROFILE_ID }, false);
     public static final Index IDX_PM_INVITATION_RECIPIENT = Internal.createIndex(DSL.name("idx_pm_invitation_recipient"), ProfileManagerInvitation.PROFILE_MANAGER_INVITATION, new OrderField[] { ProfileManagerInvitation.PROFILE_MANAGER_INVITATION.RECIPIENT_ACCOUNT_ID }, false);

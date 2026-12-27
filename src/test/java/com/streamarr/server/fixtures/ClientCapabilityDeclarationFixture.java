@@ -4,13 +4,18 @@ import com.streamarr.server.domain.streaming.AudioCapabilityEntry;
 import com.streamarr.server.domain.streaming.AudioCodec;
 import com.streamarr.server.domain.streaming.ClientCapabilityDeclaration;
 import com.streamarr.server.domain.streaming.CompatibleBase;
+import com.streamarr.server.domain.streaming.DolbyVisionProfile;
+import com.streamarr.server.domain.streaming.DolbyVisionProfileCapability;
 import com.streamarr.server.domain.streaming.ProbedCodecFamily;
 import com.streamarr.server.domain.streaming.SourceContainer;
+import com.streamarr.server.domain.streaming.SubtitleLayerFormat;
 import com.streamarr.server.domain.streaming.VideoCapabilityEntry;
 import com.streamarr.server.domain.streaming.VideoCodecProfile;
 import com.streamarr.server.domain.streaming.VideoCodecProfileCapability;
+import com.streamarr.server.domain.streaming.VideoSampleEntry;
 import java.util.Arrays;
 import java.util.List;
+import java.util.OptionalInt;
 import lombok.experimental.UtilityClass;
 
 /** Client capability declarations of an SDR player that plays its entries over HLS. */
@@ -125,5 +130,36 @@ public class ClientCapabilityDeclarationFixture {
         .dolbyVisionProfiles(List.of())
         .hdr10Plus(false)
         .hls(true);
+  }
+
+  /** A declaration that gives every field a value of its own. */
+  public static ClientCapabilityDeclaration.ClientCapabilityDeclarationBuilder
+      everyDeclaredValueBuilder() {
+    return ClientCapabilityDeclaration.builder()
+        .video(
+            List.of(
+                h264EntryBuilder().build(),
+                hevcEntryBuilder()
+                    .compatibleBases(List.of(CompatibleBase.SDR, CompatibleBase.PQ))
+                    .dolbyVisionProfiles(
+                        List.of(
+                            DolbyVisionProfileCapability.builder()
+                                .profile(DolbyVisionProfile.PROFILE_8_1)
+                                .maxLevel(6)
+                                .build()))
+                    .hdr10Plus(true)
+                    .directPlayContainers(List.of(SourceContainer.MP4))
+                    .directPlaySampleEntries(List.of(VideoSampleEntry.HVC1))
+                    .build()))
+        .audio(
+            List.of(
+                aacEntryBuilder().build(),
+                audioEntryBuilder(AudioCodec.FLAC)
+                    .maxChannels(6)
+                    .directPlayContainers(List.of(SourceContainer.MATROSKA))
+                    .minBlockSize(OptionalInt.of(4096))
+                    .build()))
+        .selectsAudioTrackInDirectPlay(true)
+        .subtitleLayerFormats(List.of(SubtitleLayerFormat.PGS, SubtitleLayerFormat.ASS));
   }
 }

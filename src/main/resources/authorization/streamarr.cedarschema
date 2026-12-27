@@ -491,6 +491,16 @@ namespace Streamarr {
     resource: Server,
     context: {},
   };
+  action viewPlaybackReports in serverAdministration appliesTo {
+    principal: Account,
+    resource: Server,
+    context: {},
+  };
+  action markPlaybackReportRead in serverAdministration appliesTo {
+    principal: Account,
+    resource: Server,
+    context: {},
+  };
   action viewNotificationRetention in serverAdministration appliesTo {
     principal: Account,
     resource: Server,

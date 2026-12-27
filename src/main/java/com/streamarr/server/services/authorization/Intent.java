@@ -316,6 +316,12 @@ public sealed interface Intent {
   /** See every active stream on the server and why it plays as it does; a whole-surface gate. */
   record ViewActiveStreams() implements UnitIntent {}
 
+  /** Read every playback report that viewers shared (ADR 0088); a whole-surface gate. */
+  record ViewPlaybackReports() implements UnitIntent {}
+
+  /** Mark a playback report read for every ServerAdmin (ADR 0088); a whole-surface gate. */
+  record MarkPlaybackReportRead() implements UnitIntent {}
+
   /** Read how long the server keeps Notification history (ADR 0063); a whole-surface gate. */
   record ViewNotificationRetention() implements UnitIntent {}
 
