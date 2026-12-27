@@ -10,8 +10,9 @@ import lombok.extern.slf4j.Slf4j;
 
 @Slf4j
 final class CopyVariantLifecycle extends VariantLifecycle {
-  CopyVariantLifecycle(VariantDispatcher dispatch, Clock clock) {
-    super(dispatch, clock);
+  CopyVariantLifecycle(
+      VariantDispatcher dispatch, Clock clock, WaitingSegmentRequests waitingRequests) {
+    super(dispatch, clock, waitingRequests);
   }
 
   @Override

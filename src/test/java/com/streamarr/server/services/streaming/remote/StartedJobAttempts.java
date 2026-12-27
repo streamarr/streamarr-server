@@ -54,6 +54,10 @@ final class StartedJobAttempts {
       return command.getJob().getVariant().getVariantLabel();
     }
 
+    int firstSegment() {
+      return command.getJob().getExecution().getStartSequenceNumber();
+    }
+
     /** What the worker may stop to run this job attempt. */
     PreemptionPolicy preemptionPolicy() {
       return command.getPreemptionPolicy();

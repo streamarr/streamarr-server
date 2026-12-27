@@ -42,6 +42,10 @@ final class WaitForRoom {
     outcome = Outcome.OPEN;
   }
 
+  boolean hasBegun() {
+    return firstRefusal.isPresent();
+  }
+
   /** Empty while no worker has refused the start. */
   Optional<Instant> deadline(Duration longestWait) {
     return firstRefusal.map(refusal -> refusal.plus(longestWait));

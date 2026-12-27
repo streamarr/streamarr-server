@@ -134,13 +134,22 @@ record VariantMedia(@NonNull StreamSession session, @NonNull String label, @NonN
       return handle;
     }
 
-    var probeIndex = timeline().mediaSegmentIndexBefore(neededStart, FORWARD_RELOCATION_GAP);
+    var probeIndex = lastIndexBeforeTheRelocationGap(neededStart);
     if (probeIndex < startSequenceNumber
         || (runningJobAttempt().hasStored(probeIndex) && stored(probeIndex))) {
       return Optional.empty();
     }
 
     return handle;
+  }
+
+  private int lastIndexBeforeTheRelocationGap(int neededStart) {
+    return timeline().mediaSegmentIndexBefore(neededStart, FORWARD_RELOCATION_GAP);
+  }
+
+  /** Whether a job attempt that starts at one segment reaches the other without a relocation. */
+  boolean reachesWithoutRelocation(int start, int index) {
+    return start <= index && start > lastIndexBeforeTheRelocationGap(startWithSourceMedia(index));
   }
 
   int startWithSourceMedia(int index) {

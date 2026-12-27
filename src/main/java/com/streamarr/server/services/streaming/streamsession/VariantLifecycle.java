@@ -36,6 +36,7 @@ import lombok.extern.slf4j.Slf4j;
 abstract sealed class VariantLifecycle permits CopyVariantLifecycle, EncodeVariantLifecycle {
   private final VariantDispatcher dispatch;
   private final Clock clock;
+  private final WaitingSegmentRequests waitingRequests;
   private final WaitForRoom waitForRoom = new WaitForRoom();
   private SegmentRequest positionedBy;
   private VariantDeliveryState delivery;
@@ -255,35 +256,14 @@ abstract sealed class VariantLifecycle permits CopyVariantLifecycle, EncodeVaria
     var index = SegmentNames.indexOf(name).orElseThrow();
     // A failed dispatch still leaves the seek for recovery to finish.
     dispatch.seekStarted(media, request);
-    var askedForRoom = workerAskedForRoom(media);
     if (!stopAndCheckCurrentAttempt(media, observed.get().attemptId())) {
       return false;
     }
 
-    startRelocated(media, index, askedForRoom);
+    dispatch.start(media, index);
     registry().touch(media.registration(), Instant.now());
     log.info("Relocated variant {} of session {} to segment {}", media.label(), media.id(), index);
     return true;
-  }
-
-  // Its report that the job attempt has started can still wait for the session mutex.
-  private Optional<ExecutionTargetId> workerAskedForRoom(VariantMedia media) {
-    return media
-        .handle()
-        .map(TranscodeHandle::attemptId)
-        .filter(waitForRoom::isMakingRoomFor)
-        .flatMap(
-            _ -> jobAttemptControl().runningExecutionTarget(media.registration(), media.label()));
-  }
-
-  // Every worker refused a start that may stop no left variant, so the worker that was asked for
-  // room is asked again.
-  private void startRelocated(
-      VariantMedia media, int index, Optional<ExecutionTargetId> askedForRoom) {
-    var started = askedForRoom.filter(worker -> startMakingRoomOn(worker, media, index).isEmpty());
-    if (started.isEmpty()) {
-      dispatch.start(media, index);
-    }
   }
 
   private enum Positioning {
@@ -415,7 +395,9 @@ abstract sealed class VariantLifecycle permits CopyVariantLifecycle, EncodeVaria
       return false;
     }
 
-    var index = media.requestedIndex(request.segment().segmentName(), request.latest());
+    var index =
+        earliestWaitingFor(
+            media, media.requestedIndex(request.segment().segmentName(), request.latest()));
     var observed = dispatch.fullWorkers(media);
     // A job slot can have become free since the refusal.
     if (observed.isEmpty() && startOnDemand(media, request.segment(), index).isEmpty()) {
@@ -524,7 +506,7 @@ abstract sealed class VariantLifecycle permits CopyVariantLifecycle, EncodeVaria
     }
 
     var start =
-        media.includingMissingAudio(delivery.runStart(), positioningStart(media, pending.index()));
+        media.includingMissingAudio(delivery.runStart(), replacementStart(media, pending.index()));
     // An immediate publication by this dispatch must count as new progress.
     var firstUnstored = media.firstUnstored(start);
     var current = media.refresh(registry()).orElse(null);
@@ -626,6 +608,23 @@ abstract sealed class VariantLifecycle permits CopyVariantLifecycle, EncodeVaria
 
     log.warn("Recovery exhausted for session {} variant {}: {}", media.id(), media.label(), reason);
     return new Finished(RecoveryResult.EXHAUSTED);
+  }
+
+  private int replacementStart(VariantMedia media, int requested) {
+    var start = positioningStart(media, requested);
+    return waitForRoom.hasBegun() ? earliestWaitingFor(media, start) : start;
+  }
+
+  // Every waiting request looks again after a refusal, in any order. If a later segment's request
+  // set the start, an earlier one's would move it, and every worker would refuse it again.
+  private int earliestWaitingFor(VariantMedia media, int start) {
+    return waitingRequests
+        .forVariant(media.label())
+        .filter(waiting -> !media.stored(waiting.segmentName()))
+        .flatMapToInt(waiting -> SegmentNames.indexOf(waiting.segmentName()).stream())
+        .filter(index -> media.reachesWithoutRelocation(index, start))
+        .min()
+        .orElse(start);
   }
 
   // Until the newest positioning request is stored a replacement attempt must be able to serve

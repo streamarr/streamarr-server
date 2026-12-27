@@ -441,6 +441,7 @@ public class ProducerLifecycleService {
                   .arrival(requestArrivals.incrementAndGet())
                   .build();
           startRequestedVariant(request, lookup);
+          lookup.find().ifPresent(owner -> owner.requestWaits(request));
           return request;
         });
   }
@@ -541,6 +542,7 @@ public class ProducerLifecycleService {
                   .build();
           noteRequestedAudio(request);
           startTheFirstProducer(request, lookup);
+          lookup.find().ifPresent(owner -> owner.requestWaits(request));
           return request;
         });
   }
@@ -595,10 +597,12 @@ public class ProducerLifecycleService {
   }
 
   /**
-   * Ends the seek that the request started. Called once for each segment request when it ends, with
-   * its segment, without it or with a failure.
+   * Ends the seek that the request started, and no start waits for its segment any more. Called
+   * once for each segment request when it ends, with its segment, without it or with a failure.
    */
   public void segmentRequestEnded(@NonNull SegmentRequest ended) {
+    Optional.ofNullable(sessions.get(ended.registration()))
+        .ifPresent(owner -> owner.requestEnded(ended));
     viewerStatusPublisher.requestEnded(ended);
     viewerStatusPublisher.sendUpdates(ended.registration());
   }

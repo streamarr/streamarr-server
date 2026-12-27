@@ -75,8 +75,8 @@ final class FakeWorkerPlayback {
 
   private final MutableClock clock = new MutableClock();
   private final SegmentRequestWaits requestWaits = new SegmentRequestWaits();
-  private final PausingSegmentStore store =
-      new PausingSegmentStore(new FakeSegmentStore(), requestWaits::looks);
+  private final FakeSegmentStore segments = new FakeSegmentStore();
+  private final PausingSegmentStore store = new PausingSegmentStore(segments, requestWaits::looks);
   private final FakeRuntimeStreamSessionRegistry streamSessions =
       new FakeRuntimeStreamSessionRegistry();
   private final InProcessListener listener =
@@ -164,6 +164,11 @@ final class FakeWorkerPlayback {
   /** The disk with the media segments of every stream session. */
   PausingSegmentStore disk() {
     return store;
+  }
+
+  /** Stores a media segment as an earlier job attempt's late upload, and wakes no request. */
+  void storeWithoutAWake(StreamSession session, String segmentName) {
+    segments.addSegment(session.getRegistration(), segmentName, new byte[] {1});
   }
 
   /**

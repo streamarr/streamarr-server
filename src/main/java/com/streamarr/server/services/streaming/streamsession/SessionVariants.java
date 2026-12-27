@@ -19,7 +19,8 @@ import lombok.extern.slf4j.Slf4j;
 
 /**
  * What the session mutex guards for one start of a stream session: its variants and its variant
- * switches. Only the variant switches are read without the session mutex.
+ * switches. Only the variant switches are read without the session mutex, and only the end of a
+ * request comes without it.
  */
 @RequiredArgsConstructor
 @Slf4j
@@ -28,9 +29,18 @@ final class SessionVariants {
   private final VariantDispatcher dispatch;
   private final Clock clock;
   private final VariantSwitches switches = new VariantSwitches();
+  private final WaitingSegmentRequests waitingRequests = new WaitingSegmentRequests();
 
   VariantSwitches switches() {
     return switches;
+  }
+
+  void requestWaits(SegmentRequest request) {
+    waitingRequests.add(request);
+  }
+
+  void requestEnded(SegmentRequest ended) {
+    waitingRequests.remove(ended);
   }
 
   VariantLifecycle lifecycle(VariantMedia media) {
@@ -38,8 +48,8 @@ final class SessionVariants {
         media.label(),
         _ ->
             media.session().getTranscodeDecision().transcodeMode().copiesVideo()
-                ? new CopyVariantLifecycle(dispatch, clock)
-                : new EncodeVariantLifecycle(dispatch, clock));
+                ? new CopyVariantLifecycle(dispatch, clock, waitingRequests)
+                : new EncodeVariantLifecycle(dispatch, clock, waitingRequests));
   }
 
   Duration timeUntilStall(VariantMedia media) {

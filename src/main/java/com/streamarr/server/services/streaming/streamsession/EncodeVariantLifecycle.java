@@ -8,8 +8,9 @@ import java.time.Duration;
 import java.util.Optional;
 
 final class EncodeVariantLifecycle extends VariantLifecycle {
-  EncodeVariantLifecycle(VariantDispatcher dispatch, Clock clock) {
-    super(dispatch, clock);
+  EncodeVariantLifecycle(
+      VariantDispatcher dispatch, Clock clock, WaitingSegmentRequests waitingRequests) {
+    super(dispatch, clock, waitingRequests);
   }
 
   @Override
