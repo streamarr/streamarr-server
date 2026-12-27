@@ -5,8 +5,8 @@ dispatches probe and transcode jobs over gRPC. FFmpeg runs in a standalone worke
 
 ## Before you change anything
 
-- **Naming a concept** — read `../streamarr-adr/CONTEXT.md` if present, otherwise fetch the
-  [shared glossary](https://github.com/streamarr/streamarr-adr/blob/main/CONTEXT.md).
+- **Naming a concept** — read `../streamarr-adr/GLOSSARY.md` if present, otherwise fetch the
+  [shared glossary](https://github.com/streamarr/streamarr-adr/blob/main/GLOSSARY.md).
   Use a glossary term when you mean that concept. Its _Avoid_ list names words that are
   wrong **for that concept** only. Ordinary words such as `job`, `status` or `task` are
   fine in their usual software meaning. Most classes need no glossary term. Prefer a plain,
