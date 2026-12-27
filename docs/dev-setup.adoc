@@ -28,7 +28,7 @@ Run `./mvnw clean` once after you pull the change that adds Error Prone, because
 docker compose up -d postgres
 ----
 
-This starts PostgreSQL on `localhost:5432` with credentials from `.env`. Other computers cannot reach it.
+This starts PostgreSQL on `localhost:5432` with credentials from `.env`. With Docker Engine 28 or later, other computers cannot reach it.
 No worker image, web release or certificate is needed for PostgreSQL alone.
 For the full stack, follow link:distributed-transcoding.adoc#_docker_compose[Docker Compose].
 

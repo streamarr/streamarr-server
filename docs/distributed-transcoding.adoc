@@ -612,8 +612,10 @@ services:
     ports: !override ["127.0.0.1:5432:5432"]
 ----
 
-Later releases publish PostgreSQL on the host's loopback only. If another computer must reach the database,
-use the same override with the address of the host's network interface, for example `192.0.2.10:5432:5432`.
+Later releases publish PostgreSQL on the host's loopback only. Docker Engine before 28.0.0 still lets computers on the
+same network segment https://docs.docker.com/engine/network/port-publishing/[reach a loopback port].
+If another computer must reach the database, use the same override with the loopback address and the address of the
+host's network interface, for example `["127.0.0.1:5432:5432", "192.0.2.10:5432:5432"]`.
 
 For direct HTTPS use `overrides=(site.yml ports.yml)` and `export COMPOSE_FILE=docker-compose.yml:site.yml:ports.yml`.
 With the bundled proxy, put `deploy/compose/proxy.yml` before both site files in both lists.
