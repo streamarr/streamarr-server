@@ -191,7 +191,13 @@ final class StartDecider {
   // without looking for one (ADR 0089). A stream session keeps its encoder, so each encoder that
   // such workers offer gets a plan of its own.
   private StartDecision askForRoom(RoomRequest room) {
-    var offered = connectedWorkers.encoders(MAKES_ROOM).without(room.asked());
+    return askForRoom(room, List.of());
+  }
+
+  // An unusable encoder had no worker that makes room and can run the job. The next plan looks at
+  // it again, because another worker with that encoder can connect during the wait for room.
+  private StartDecision askForRoom(RoomRequest room, List<WorkerVerifiedEncoder> unusable) {
+    var offered = connectedWorkers.encoders(MAKES_ROOM).without(room.asked()).without(unusable);
     if (offered.isEmpty()) {
       return room.refusal().get();
     }
@@ -200,25 +206,32 @@ final class StartDecider {
         withEncoders(room.request(), offered).toBuilder()
             .videoFormatConstraint(VideoFormatConstraint.ENCODE_ONLY)
             .build();
-    return transcodeDecisionService
-        .decide(request)
-        .flatMap(decision -> playableAdmission(request, decision))
-        .flatMap(admission -> planMakingRoom(room, admission))
-        .orElseGet(room.refusal());
-  }
+    var admission =
+        transcodeDecisionService
+            .decide(request)
+            .flatMap(decision -> playableAdmission(request, decision));
+    if (admission.isEmpty()) {
+      return room.refusal().get();
+    }
 
-  private Optional<StartDecision> planMakingRoom(RoomRequest room, Admission admission) {
-    var decision = admission.decision();
-    return connectedWorkers
-        .encoders(MAKES_ROOM, decision)
-        .without(room.asked())
-        .preferredFor(decision)
-        .map(encoder ->
-            hls(room.request(), admission)
-                .variantEncoders(everyVariantOn(encoder, admission))
-                .asksFullWorkers(true)
-                .whenNoWorkerHasRoom(() -> askForRoom(room.havingAsked(encoder)))
-                .build());
+    var decision = admission.get().decision();
+    var encoder =
+        connectedWorkers
+            .encoders(MAKES_ROOM, decision)
+            .without(room.asked())
+            .preferredFor(decision);
+    if (encoder.isEmpty()) {
+      return offered
+          .preferredFor(decision)
+          .map(another -> askForRoom(room, with(unusable, another)))
+          .orElseGet(room.refusal());
+    }
+
+    return hls(room.request(), admission.get())
+        .variantEncoders(everyVariantOn(encoder.get(), admission.get()))
+        .asksFullWorkers(true)
+        .whenNoWorkerHasRoom(() -> askForRoom(room.havingAsked(encoder.get())))
+        .build();
   }
 
   private StartDecision decideWith(

@@ -303,6 +303,67 @@ class StreamSessionOnFullWorkersTest {
     assertThat(workerOf(session)).contains(AV1_WORKER);
   }
 
+  // ADR 0009 prefers H.264 to software AV1, but the H.264 worker delivers no audio renditions.
+  @Test
+  @DisplayName(
+      "Should encode AV1 in software on the full worker that delivers the audio renditions when the"
+          + " full H.264 worker delivers none")
+  void shouldEncodeAv1OnTheFullWorkerThatDeliversTheAudioRenditionsWhenTheH264WorkerDoesNot() {
+    connectAFullH264WorkerWithoutAudioRenditions();
+    connectFull(SOFTWARE_WORKER, libsvtav1());
+    transcodeExecutor.makeRoomOn(SOFTWARE_WORKER);
+
+    var session = create(commandDeclaring(av1AndH264Declaration()));
+
+    assertThat(session.getTranscodeDecision().audioRenditionStreamIndexes()).containsExactly(1, 2);
+    assertThat(session.getTranscodeDecision().videoCodecFamily()).isEqualTo("av1");
+    assertThat(workerOf(session)).contains(SOFTWARE_WORKER);
+    assertThat(transcodeExecutor.getStartedRequests())
+        .extracting(TranscodeRequest::preemptionPolicy)
+        .containsExactly(PreemptionPolicy.LEFT_VARIANT);
+  }
+
+  @Test
+  @DisplayName(
+      "Should refuse the stream session for lack of capacity when no full worker that makes room"
+          + " delivers the audio renditions")
+  void shouldRefuseForLackOfCapacityWhenNoFullWorkerThatMakesRoomDeliversTheAudioRenditions() {
+    connectAFullH264WorkerWithoutAudioRenditions();
+    connectFull(SOFTWARE_WORKER, libsvtav1());
+    connectFull(RENDITION_WORKER, libx264());
+    transcodeExecutor.makeRoomOn(SOFTWARE_WORKER);
+    transcodeExecutor.refuseAudioRenditions(SOFTWARE_WORKER);
+
+    assertRefusedForLackOfCapacity(commandDeclaring(av1AndH264Declaration()));
+  }
+
+  @Test
+  @DisplayName(
+      "Should ask a worker that has just connected for room when the server has ruled out the same"
+          + " encoder on a worker without audio renditions")
+  void shouldAskAWorkerThatHasJustConnectedForRoomWhenItsEncoderWasRuledOutOnAnotherWorker() {
+    connectAFullH264WorkerWithoutAudioRenditions();
+    connectFull(SOFTWARE_WORKER, libsvtav1());
+    transcodeExecutor.refuseRoomOn(SOFTWARE_WORKER);
+    transcodeExecutor.runBeforeNextStart(() -> {
+      connectFull(RENDITION_WORKER, libx264());
+      transcodeExecutor.makeRoomOn(RENDITION_WORKER);
+    });
+
+    var session = create(commandDeclaring(av1AndH264Declaration()));
+
+    assertThat(session.getTranscodeDecision().videoCodecFamily()).isEqualTo("h264");
+    assertThat(workerOf(session)).contains(RENDITION_WORKER);
+  }
+
+  private void connectAFullH264WorkerWithoutAudioRenditions() {
+    connectFull(H264_WORKER, libx264());
+    transcodeExecutor.makeRoomOn(H264_WORKER);
+    transcodeExecutor.setDeliversAudioRenditions(true);
+    transcodeExecutor.refuseAudioRenditions(H264_WORKER);
+    probeResults.setDefaultProbe(inEnglishAndFrench(encodedSourceProbeBuilder().build()));
+  }
+
   private enum LastPlaceTaken {
     BEFORE_THE_FREE_PLACES_ARE_COUNTED(FakeTranscodeExecutor::runBeforeNextSlotCount),
     BEFORE_THE_ENCODER_IS_CHOSEN(FakeTranscodeExecutor::runBeforeNextDecisionEncoderRead),
