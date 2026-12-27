@@ -1,7 +1,6 @@
 package com.streamarr.server.services.streaming.streamsession;
 
-import static com.streamarr.server.fixtures.StreamSessionFixture.defaultSessionBuilder;
-import static com.streamarr.server.fixtures.StreamSessionFixture.defaultVariantBuilder;
+import static com.streamarr.server.fixtures.StreamSessionFixture.abrSessionBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.firstListedVariant;
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -16,7 +15,6 @@ import com.streamarr.server.fixtures.UnservedSegmentsFixture;
 import com.streamarr.server.properties.StreamingProperties;
 import com.streamarr.server.services.concurrency.MutexFactory;
 import java.time.Duration;
-import java.util.List;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
@@ -39,23 +37,7 @@ class ProducerLifecycleEndRaceTest {
     var transcodeExecutor = new StartGatingExecutor(raceGate);
     var runtimeRegistry = new FakeRuntimeStreamSessionRegistry();
     var lifecycle = lifecycleWith(transcodeExecutor, raceGate.mutexFactory(), runtimeRegistry);
-    var session =
-        defaultSessionBuilder()
-            .variants(
-                List.of(
-                    defaultVariantBuilder()
-                        .width(1920)
-                        .height(1080)
-                        .videoBitrate(5_000_000L)
-                        .label("1080p")
-                        .build(),
-                    defaultVariantBuilder()
-                        .width(1280)
-                        .height(720)
-                        .videoBitrate(3_000_000L)
-                        .label("720p")
-                        .build()))
-            .build();
+    var session = abrSessionBuilder().build();
     runtimeRegistry.register(session);
 
     try (var executor = Executors.newVirtualThreadPerTaskExecutor()) {

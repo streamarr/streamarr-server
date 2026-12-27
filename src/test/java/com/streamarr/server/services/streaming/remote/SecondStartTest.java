@@ -10,17 +10,24 @@ import static com.streamarr.transcode.v1.PreemptionPolicy.PREEMPTION_POLICY_NEVE
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.streamarr.server.domain.streaming.StreamSession;
+import com.streamarr.server.fixtures.UploadBudgetFixture;
 import com.streamarr.server.services.streaming.delivery.SegmentDelivery;
+import com.streamarr.server.services.streaming.events.VariantRecoveryExhaustedEvent;
 import com.streamarr.server.services.streaming.remote.StartedJobAttempts.Started;
 import com.streamarr.server.support.BoundedTask;
 import com.streamarr.transcode.v1.VariantJob;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.function.BiConsumer;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Named;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 /** The start that lets a full worker stop a left variant (ADR 0089). */
@@ -31,6 +38,7 @@ class SecondStartTest {
   private static final Duration LONGEST_WAIT = Duration.ofSeconds(16);
 
   private final FakeWorkerPlayback playback = new FakeWorkerPlayback();
+  private final List<Object> announced = new CopyOnWriteArrayList<>();
 
   @ParameterizedTest
   @ValueSource(strings = {"480p/segment0.m4s", "480p/init.mp4"})
@@ -193,6 +201,93 @@ class SecondStartTest {
 
       assertThat(request.await(BOUND)).isInstanceOf(SegmentDelivery.Unrecoverable.class);
       assertThat(starts.stopped()).containsExactly(asked.jobAttemptId());
+    }
+  }
+
+  // A worker that is still busy when the wait ends has failed no job attempt (ADR 0089).
+  @ParameterizedTest(name = "when the worker {0}")
+  @MethodSource("startsWithoutAnAnswerInTime")
+  @DisplayName(
+      "Should try the full worker again for the next request and keep a copy's lower variants when"
+          + " it did not answer an earlier request in time")
+  void shouldTryTheFullWorkerAgainWhenItDidNotAnswerAnEarlierRequestInTime(
+      BiConsumer<FakeWorkerPlayback, Started> afterTheWait) throws Exception {
+    var starts = new StartedJobAttempts(playback.connectWorkerChoosingPauses(1));
+    var session = watchingACopyAboveLowerVariants(starts);
+    try (var request = playback.requesting(session, "480p/segment0.m4s")) {
+      starts.next().refuse();
+      var asked = starts.next();
+      playback.clock().advance(LONGEST_WAIT);
+      afterTheWait.accept(playback, asked);
+      playback.wake(session);
+      assertThat(request.await(BOUND)).isInstanceOf(SegmentDelivery.Unrecoverable.class);
+    }
+
+    try (var _ = playback.requesting(session, "480p/segment0.m4s")) {
+      var again = starts.next();
+      assertThat(again.variantLabel()).isEqualTo("480p");
+      assertThat(again.preemptionPolicy()).isEqualTo(PREEMPTION_POLICY_NEVER);
+      assertThat(announced).noneMatch(VariantRecoveryExhaustedEvent.class::isInstance);
+    }
+  }
+
+  private static Stream<Named<BiConsumer<FakeWorkerPlayback, Started>>>
+      startsWithoutAnAnswerInTime() {
+    return Stream.of(
+        Named.of("does not answer", (_, _) -> {}),
+        Named.of("refuses it too late", (_, asked) -> asked.refuse()),
+        Named.of(
+            "refuses it just after the server looked for a refusal",
+            (playback, asked) ->
+                playback.transcodeExecutor().afterTheNextLookFindsNoRefusal(asked::refuse)));
+  }
+
+  @Test
+  @DisplayName(
+      "Should keep a copy's lower variants when a video and an audio request wait for a worker that"
+          + " does not answer")
+  void shouldKeepTheLowerVariantsWhenTwoRequestsWaitForAWorkerThatDoesNotAnswer() throws Exception {
+    var starts = new StartedJobAttempts(playback.connectWorkerChoosingPauses(1));
+    var session = watchingACopyAboveLowerVariants(starts);
+    try (var video = playback.requesting(session, "480p/segment0.m4s")) {
+      starts.next().refuse();
+      starts.next();
+      try (var audio =
+          playback.awaitWaiting(playback.startAudioRequest(session, 1, "segment0.m4s"))) {
+        playback.clock().advance(LONGEST_WAIT);
+        playback.wake(session);
+
+        assertThat(video.await(BOUND)).isInstanceOf(SegmentDelivery.Unrecoverable.class);
+        assertThat(audio.await(BOUND)).isInstanceOf(SegmentDelivery.Unrecoverable.class);
+        assertThat(announced).noneMatch(VariantRecoveryExhaustedEvent.class::isInstance);
+      }
+    }
+  }
+
+  @Test
+  @DisplayName(
+      "Should try a worker without support again when it did not answer in time and the full worker"
+          + " disconnected")
+  void shouldTryAWorkerWithoutSupportAgainWhenItDidNotAnswerAndTheFullOneDisconnected()
+      throws Exception {
+    var starts =
+        new StartedJobAttempts(
+            playback.connectWorkerWithoutSupport(1), playback.connectWorkerWithoutSupport(1));
+    var session = watchingACopyAboveLowerVariants(starts);
+    Started silent;
+    try (var request = playback.requesting(session, "480p/segment0.m4s")) {
+      var full = starts.next();
+      full.refuse();
+      silent = starts.next();
+      playback.clock().advance(LONGEST_WAIT);
+      playback.wake(session);
+      assertThat(request.await(BOUND)).isInstanceOf(SegmentDelivery.Unrecoverable.class);
+      full.worker().disconnect();
+    }
+
+    try (var _ = playback.requesting(session, "480p/segment0.m4s")) {
+      assertThat(starts.next().worker()).isSameAs(silent.worker());
+      assertThat(announced).noneMatch(VariantRecoveryExhaustedEvent.class::isInstance);
     }
   }
 
@@ -359,6 +454,13 @@ class SecondStartTest {
 
       assertThat(request.await(BOUND)).isInstanceOf(SegmentDelivery.Ready.class);
     }
+  }
+
+  private StreamSession watchingACopyAboveLowerVariants(StartedJobAttempts starts)
+      throws Exception {
+    playback.announceTo(announced::add);
+    NewViewers.ofACopyAboveLowerVariants(playback, UploadBudgetFixture.OFF).startOnAFreePlace();
+    return playback.sessionOf(starts.next());
   }
 
   private BoundedTask<SegmentDelivery> switching(StreamSession session) {

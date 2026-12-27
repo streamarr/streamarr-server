@@ -3,6 +3,7 @@ package com.streamarr.server.services.streaming.playbacksession;
 import static java.util.stream.Collectors.toUnmodifiableSet;
 
 import com.streamarr.server.domain.streaming.DecisionReason;
+import com.streamarr.server.domain.streaming.LowerVariantEncode;
 import com.streamarr.server.domain.streaming.ShortCopy;
 import com.streamarr.server.domain.streaming.StreamSessionFacts;
 import com.streamarr.server.domain.streaming.StreamSessionRegistration;
@@ -171,11 +172,11 @@ record PlaybackSessionState(
           Transition.quiet(knowing(shortCopy, playbackMoved));
       case StreamSessionStarted started -> afterTheStart(started);
       case StreamSessionNotStarted notStarted -> afterNoStart(notStarted);
-      case PlaybackSessionEvent.FormatErrorReported(var streamSessionId, var reason, var next) ->
-          recoveringLater(afterAFormatErrorIn(streamSessionId, reason, next));
+      case PlaybackSessionEvent.FormatErrorReported reported ->
+          recoveringLater(afterAFormatErrorIn(reported));
       case PlaybackSessionEvent.WorkerReportedFailure(var failure, var reported, var next) ->
           recoveringLater(afterAWorkersReport(failure, reported, next));
-      case TrackSwitchRequested(var request, var shown) -> afterTheRequest(request, shown);
+      case TrackSwitchRequested requested -> afterTheRequest(requested);
       case PlaybackSessionEvent.TrackSwitchAnswered(var id) ->
           Transition.quiet(withTrackSwitches(trackSwitches.answered(id, current)));
       case PlaybackSessionEvent.MediaSegmentStored(var registration) ->
@@ -274,7 +275,7 @@ record PlaybackSessionState(
     withTheReplaced.put(
         replaced.registration(),
         RetiredStreamSession.builder()
-            .output(StreamSessionOutput.of(replaced.streamSession()))
+            .streamSession(replaced.streamSession())
             .playing(replaced.choice())
             .startingTrackSwitch(startingTrackSwitch().isPresent())
             .build());
@@ -327,8 +328,7 @@ record PlaybackSessionState(
     }
 
     var adopted = adopting(started, pending).revertingIfTrackMissing(started);
-    var continued =
-        pending.hardwareEncoderFailed() ? adopted.continuingInSoftwareAsItStarted(event) : adopted;
+    var continued = adopted.continuingAsItStarted(pending, event);
     return retiringFor(continued, Place.ON_THE_EXECUTOR, Transition::announcing);
   }
 
@@ -350,10 +350,7 @@ record PlaybackSessionState(
     }
 
     var completed = now.completing(beside, started);
-    var continued =
-        beside.stage().hardwareEncoderFailed()
-            ? completed.continuingInSoftwareAsItStarted(event)
-            : completed;
+    var continued = completed.continuingAsItCompleted(beside.stage(), event);
     var step =
         EndStreamSessions.builder()
             .registrations(Set.of(beside.trackSwitch().replaced()))
@@ -457,6 +454,35 @@ record PlaybackSessionState(
         QualityLadderService.offeredChoicesFor(
             started.mediaProbe(), origin.command().orElseThrow().capabilityDeclaration());
     return withOffer(SourceOffer.of(choices, started.mediaProbe()));
+  }
+
+  // A worker reported the failure while the switch's stream session started, and that failure does
+  // not fail the switch.
+  private PlaybackSessionState continuingAsItCompleted(
+      OpenTrackSwitch.StartingBeside stage, StreamSessionStarted event) {
+    if (stage.lowerVariantFailed()) {
+      return playingTheCopyAloneAsItStarted(event);
+    }
+
+    return stage.hardwareEncoderFailed() ? continuingInSoftwareAsItStarted(event) : this;
+  }
+
+  // As for a switch, but the playback session waited for the stream session.
+  private PlaybackSessionState continuingAsItStarted(
+      CurrentFormatAttempt.Pending pending, StreamSessionStarted event) {
+    if (pending.lowerVariantFailed()) {
+      return playingTheCopyAloneAsItStarted(event);
+    }
+
+    return pending.hardwareEncoderFailed() ? continuingInSoftwareAsItStarted(event) : this;
+  }
+
+  // A lower variant of the stream session failed before the playback session adopted it.
+  private PlaybackSessionState playingTheCopyAloneAsItStarted(StreamSessionStarted event) {
+    return recovering(
+        new StreamSessionFailure.LowerVariantFailed(current.registration()),
+        Optional.empty(),
+        event.next());
   }
 
   // The hardware encoder of the stream session failed before the playback session adopted it.
@@ -615,16 +641,32 @@ record PlaybackSessionState(
   }
 
   private PlaybackSessionState afterAFormatErrorIn(
-      UUID streamSessionId, PlaybackFormatFailure reason, StreamSessionRegistration next) {
-    return registrationOf(streamSessionId)
-        .map(failed -> new StreamSessionFailure.ClientReportedFormatError(failed, reason))
-        .map(failure -> afterAFailureOf(failure, Optional.empty(), next))
+      PlaybackSessionEvent.FormatErrorReported reported) {
+    return registrationOf(reported.streamSessionId())
+        .map(
+            failed -> new StreamSessionFailure.ClientReportedFormatError(failed, reported.reason()))
+        .map(failure -> afterAClientsReport(failure, reported))
         .orElse(this);
+  }
+
+  // Without a known variant, the failure counts as the first-listed copy's. The server knows none
+  // before the first media request, or once the stream session ended.
+  private PlaybackSessionState afterAClientsReport(
+      StreamSessionFailure.ClientReportedFormatError failure,
+      PlaybackSessionEvent.FormatErrorReported reported) {
+    var encode =
+        factsOf(failure.registration())
+            .flatMap(session -> reported.playedVariant().flatMap(session::lowerVariantEncodeOf));
+    if (encode.isPresent()) {
+      return afterAFailedLowerVariant(encode.get(), failure, reported.next());
+    }
+
+    return afterAFailureOf(failure, Optional.empty(), reported.next());
   }
 
   // A client names a stream session by its identifier. The playback session starts each of its
   // stream sessions once, so an identifier belongs to one registration here.
-  private Optional<StreamSessionRegistration> registrationOf(UUID streamSessionId) {
+  Optional<StreamSessionRegistration> registrationOf(UUID streamSessionId) {
     return streamSessions.stream()
         .filter(registration -> registration.streamSessionId().equals(streamSessionId))
         .findFirst();
@@ -639,8 +681,60 @@ record PlaybackSessionState(
       return learned;
     }
 
+    var encode = learned.lowerVariantThatFailed(failure, reported);
+    if (encode.isPresent()) {
+      return learned.afterAFailedLowerVariant(encode.get(), failure, next);
+    }
+
     return learned.afterAFailureOf(
         failure, reported.streamSession().map(StreamSessionOutput::of), next);
+  }
+
+  // The copy's own job attempts would name the same copied streams without samples, so that failure
+  // is never a lower variant's alone.
+  private Optional<LowerVariantEncode> lowerVariantThatFailed(
+      StreamSessionFailure failure, ReportedStreamSession reported) {
+    if (failure instanceof StreamSessionFailure.CopiedStreamsWithoutSamples) {
+      return Optional.empty();
+    }
+
+    var session =
+        waitsForTheStartOf(failure.registration())
+            ? reported.streamSession()
+            : factsOf(failure.registration());
+    return session.flatMap(facts -> facts.lowerVariantEncodeOf(reported.failedVariant()));
+  }
+
+  // A worker can fail a job before the playback session adopts the stream session. Only the
+  // streaming service knows until then what that stream session lists.
+  private boolean waitsForTheStartOf(StreamSessionRegistration registration) {
+    return switch (roleOf(registration)) {
+      case CurrentFormatAttempt.Pending _, StartsBeside _ -> true;
+      case CurrentFormatAttempt.Ready _, RetiredStreamSession _, Unknown _ -> false;
+    };
+  }
+
+  // What the playback session holds of a stream session, also once another one replaced it.
+  private Optional<StreamSessionFacts> factsOf(StreamSessionRegistration registration) {
+    return switch (roleOf(registration)) {
+      case CurrentFormatAttempt.Ready playing -> Optional.of(playing.streamSession());
+      case RetiredStreamSession retiredOne -> Optional.of(retiredOne.streamSession());
+      case CurrentFormatAttempt.Pending _, StartsBeside _, Unknown _ -> Optional.empty();
+    };
+  }
+
+  // No software encoder continues a lower variant, but its hardware encoder still failed for its
+  // codec family (ADR 0086).
+  private PlaybackSessionState afterAFailedLowerVariant(
+      LowerVariantEncode encode, StreamSessionFailure failure, StreamSessionRegistration next) {
+    var learned =
+        failure instanceof StreamSessionFailure.RequestedVariantHardwareEncoderFailed
+            ? withoutTheHardwareEncoderOf(encode.codecProfile().codecFamilyName())
+            : this;
+    return learned.afterAFailureOf(
+        new StreamSessionFailure.LowerVariantFailed(failure.registration()),
+        Optional.empty(),
+        next);
   }
 
   // Keep the end before reserving recovery: creation can return and retire the old session while
@@ -654,8 +748,8 @@ record PlaybackSessionState(
   }
 
   // The streaming service {@code found} what the stream session played, also before the playback
-  // session adopted it. A hardware encoder can fail then too. That failure counts at once, and the
-  // encode continues in software later (ADR 0100).
+  // session adopted it. The failure of a hardware encoder counts at once. What follows it, or a
+  // failed lower variant, waits for the start, which tells what the source offers (ADR 0100).
   private PlaybackSessionState afterAFailureOf(
       StreamSessionFailure failure,
       Optional<StreamSessionOutput> found,
@@ -669,6 +763,9 @@ record PlaybackSessionState(
               .map(learned ->
                   learned.withCurrent(pending.toBuilder().hardwareEncoderFailed(true).build()))
               .orElse(this);
+      case CurrentFormatAttempt.Pending pending
+          when failure instanceof StreamSessionFailure.LowerVariantFailed ->
+          withCurrent(pending.toBuilder().lowerVariantFailed(true).build());
       case CurrentFormatAttempt.Pending _, CurrentFormatAttempt.Ready _ ->
           recoveringOrHoldingBack(failure, found, next);
       case RetiredStreamSession late ->
@@ -677,7 +774,8 @@ record PlaybackSessionState(
     };
   }
 
-  // The replaced stream session still plays, so the failure fails only the switch.
+  // The replaced stream session still plays, so the failure fails only the switch. A failed
+  // hardware encoder or lower variant leaves the switch to complete.
   private PlaybackSessionState afterAFailureBeside(
       StartsBeside beside, StreamSessionFailure failure, Optional<StreamSessionOutput> found) {
     if (beside.stage().failed()) {
@@ -692,6 +790,8 @@ record PlaybackSessionState(
               .map(this::withoutTheHardwareEncoderOf)
               .map(learned -> learned.withTrackSwitch(trackSwitch.withAFailedHardwareEncoder()))
               .orElse(this);
+      case StreamSessionFailure.LowerVariantFailed _ ->
+          withTrackSwitch(trackSwitch.in(beside.stage().withAFailedLowerVariant()));
       case StreamSessionFailure.CopyFailed _,
           StreamSessionFailure.TranscodeFailedTerminally _,
           StreamSessionFailure.CopiedStreamsWithoutSamples _ ->
@@ -701,7 +801,11 @@ record PlaybackSessionState(
   }
 
   private PlaybackSessionState withoutTheHardwareEncoderOf(FailedFormatAttempt.Encode encode) {
-    return withFormatRecovery(formatRecovery.withoutTheHardwareEncoderOf(encode));
+    return withoutTheHardwareEncoderOf(encode.codecFamily());
+  }
+
+  private PlaybackSessionState withoutTheHardwareEncoderOf(String codecFamily) {
+    return withFormatRecovery(formatRecovery.withoutTheHardwareEncoderOf(codecFamily));
   }
 
   // A failure of the current format attempt waits while a track switch starts beside it. That
@@ -741,7 +845,8 @@ record PlaybackSessionState(
           FailedFormatAttempt.Encode.in(current.output()).isEmpty();
       case StreamSessionFailure.CopyFailed _,
           StreamSessionFailure.TranscodeFailedTerminally _,
-          StreamSessionFailure.CopiedStreamsWithoutSamples _ ->
+          StreamSessionFailure.CopiedStreamsWithoutSamples _,
+          StreamSessionFailure.LowerVariantFailed _ ->
           false;
     };
   }
@@ -755,8 +860,9 @@ record PlaybackSessionState(
       return this;
     }
 
-    // Without the declaration, only a terminal failure, which no format attempt follows, changes a
-    // playback session started again. The client's own recovery starts a new one (ADR 0119).
+    // Without the declaration, only a terminal failure of the copy or the encode, which no format
+    // attempt follows, changes a playback session started again. The client's own recovery starts a
+    // new one (ADR 0119).
     if (origin.startedAgain()
         && !(failure instanceof StreamSessionFailure.TranscodeFailedTerminally)) {
       return this;
@@ -776,14 +882,16 @@ record PlaybackSessionState(
       case FormatRecovery.PlaybackEnds(_, var reason) -> learned.failing(reason);
       case FormatRecovery.AnotherFormatAttempt(_, var next) -> learned.recoveringWith(next);
       case FormatRecovery.ContinueInSoftware(_, var next) ->
-          learned.recoveringWith(next).continuingASwitchInSoftware(current.registration(), next);
+          learned.recoveringWith(next).continuingASwitchOn(current.registration(), next);
+      case FormatRecovery.CopyAlone(_, var next) ->
+          learned.recoveringWith(next).continuingASwitchOn(current.registration(), next);
     };
   }
 
   // The failed stream session retires as its starting switch's before that switch moves on.
-  private PlaybackSessionState continuingASwitchInSoftware(
+  private PlaybackSessionState continuingASwitchOn(
       StreamSessionRegistration failed, CurrentFormatAttempt.Pending continuation) {
-    return withTrackSwitches(trackSwitches.continuedInSoftware(failed, continuation.planned()));
+    return withTrackSwitches(trackSwitches.continuedOn(failed, continuation.planned()));
   }
 
   // A switch's stream session that fails before its first media segment returns to the earlier
@@ -829,10 +937,11 @@ record PlaybackSessionState(
         && !trackSwitch.earlierFormatChange().equals(hdrNotKept);
   }
 
-  private Transition afterTheRequest(TrackSwitchRequest request, PlaybackFormatAttempt shown) {
+  private Transition afterTheRequest(PlaybackSessionEvent.TrackSwitchRequested requested) {
+    var request = requested.request();
     var id = request.id();
     if (namesAnotherStreamSession(request.streamSessionId())) {
-      var replaced = new TrackSwitchError.StreamSessionReplaced(snapshot(shown));
+      var replaced = new TrackSwitchError.StreamSessionReplaced(snapshot(requested.shown()));
       return refusingAtOnce(id, replaced).countingAsAccess();
     }
 
@@ -846,7 +955,7 @@ record PlaybackSessionState(
       case TrackSwitching.Refused(var failure) -> refusingAtOnce(id, failure);
       case TrackSwitching.PlaysAlready(var media) -> playingOn(media);
       case TrackSwitching.LooksUp(var audio, var query) -> Transition.lookingUp(this, audio, query);
-      case TrackSwitching.NeedsAStreamSession(var track) -> starting(id, track, request.next());
+      case TrackSwitching.NeedsAStreamSession(var track) -> starting(requested, track);
     };
   }
 
@@ -879,11 +988,12 @@ record PlaybackSessionState(
 
   // An encode ends before its replacement starts, also when the switch returned to the earlier
   // track before that. The call waits for both, because its answer depends on them.
-  private Transition starting(TrackSwitchId id, ChosenTrack track, StreamSessionRegistration next) {
+  private Transition starting(
+      PlaybackSessionEvent.TrackSwitchRequested requested, ChosenTrack track) {
     return retiringFor(
-        opening(id, track, next),
+        opening(requested, track),
         Place.IN_THE_CALL,
-        opened -> Transition.startingBeside(opened, next));
+        opened -> Transition.startingBeside(opened, requested.request().next()));
   }
 
   // A copy can find where every source stream ended while it plays (ADR 0107).
@@ -896,13 +1006,14 @@ record PlaybackSessionState(
   }
 
   // A worker with one transcode slot refuses an encode beside another, so an encode ends before its
-  // replacement.
+  // replacement, also one that only writes a lower variant beside a copy.
   private PlaybackSessionState opening(
-      TrackSwitchId id, ChosenTrack track, StreamSessionRegistration next) {
+      PlaybackSessionEvent.TrackSwitchRequested requested, ChosenTrack track) {
+    var next = requested.request().next();
     var output = StreamSessionOutput.of(playing().orElseThrow());
     var before = knowingTheEndThatTheCopyFound();
-    var opened = before.openedOnTheEarlierChoices(id, track);
-    if (output instanceof FailedFormatAttempt.Encode) {
+    var opened = before.openedOnTheEarlierChoices(requested.request().id(), track);
+    if (output instanceof FailedFormatAttempt.Encode || requested.lowerVariantRuns()) {
       return before.choosing(track).startingAfterTheEncode(opened, track, next);
     }
 

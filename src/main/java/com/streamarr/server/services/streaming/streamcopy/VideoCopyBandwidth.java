@@ -391,7 +391,7 @@ public final class VideoCopyBandwidth {
    * Whether the server measured the copied video over a media playlist that a stream copy lists, or
    * the probe knows its bitrate or the container bitrate.
    */
-  static boolean isKnown(@NonNull MediaProbe source, @NonNull CopyMediaPlaylist playlist) {
+  public static boolean isKnown(@NonNull MediaProbe source, @NonNull CopyMediaPlaylist playlist) {
     return (playlist.isKnown() && measuredVideo(source).isPresent())
         || copiedStreamBitrate(source).isPresent()
         || source.bitrate() > 0;

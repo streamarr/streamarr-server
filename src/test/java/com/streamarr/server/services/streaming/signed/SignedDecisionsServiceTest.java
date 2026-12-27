@@ -1,5 +1,6 @@
 package com.streamarr.server.services.streaming.signed;
 
+import static com.streamarr.server.fixtures.StreamSessionFixture.copyLadderSessionBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultLadderSessionBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultProbeBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultSessionBuilder;
@@ -394,6 +395,26 @@ class SignedDecisionsServiceTest {
               BitstreamRewrite.NORMALIZE_DOLBY_VISION_RECORD);
       assertThat(video.dolbyVisionOutput())
           .contains(new SignedDecisions.DolbyVision(DolbyVisionProfile.PROFILE_8_1, 6));
+    }
+
+    @Test
+    @DisplayName(
+        "Should read the encode and the encoder of the lower variants when the stream session lists"
+            + " them beside its copy")
+    void shouldReadTheEncodeAndTheEncoderOfTheLowerVariantsWhenTheSessionListsThemBesideItsCopy() {
+      var session =
+          copyLadderSessionBuilder()
+              .variantEncoders(Map.of("480p", NVENC, "1080p", NVENC, "720p", NVENC, "360p", NVENC))
+              .build();
+
+      var hls = hlsOf(verify(service.signedDecisionsOf(session), session));
+
+      assertThat(hls.transcodeMode()).isEqualTo(TranscodeMode.REMUX);
+      assertThat(hls.video().encodeCodecProfile()).contains(EncodeCodecProfile.H264_HIGH);
+      assertThat(hls.encoder().map(SignedDecisions.Encoder::name)).contains("h264_nvenc");
+      assertThat(hls.ladder())
+          .extracting(SignedDecisions.Variant::label)
+          .containsExactly("480p", "1080p", "720p", "360p");
     }
 
     @Test

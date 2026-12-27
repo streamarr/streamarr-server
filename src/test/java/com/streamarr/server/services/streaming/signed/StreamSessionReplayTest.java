@@ -1,9 +1,13 @@
 package com.streamarr.server.services.streaming.signed;
 
+import static com.streamarr.server.fixtures.StreamSessionFixture.copyLadderSessionBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultLadderSessionBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultProbeBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.directPlaySessionBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.fullTranscodeDecision;
+import static com.streamarr.server.fixtures.StreamSessionFixture.remuxDecisionBuilder;
+import static com.streamarr.server.fixtures.VideoPlaybackFactsFixture.rangeWithoutEnhancement;
+import static com.streamarr.server.fixtures.VideoPlaybackFactsFixture.sdrH264FactsBuilder;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.streamarr.server.domain.media.SourceFileSnapshot;
@@ -12,8 +16,12 @@ import com.streamarr.server.domain.streaming.AudioMode;
 import com.streamarr.server.domain.streaming.AudioRendition;
 import com.streamarr.server.domain.streaming.BurnedInSubtitle;
 import com.streamarr.server.domain.streaming.ChannelLayout;
+import com.streamarr.server.domain.streaming.CompatibleBase;
+import com.streamarr.server.domain.streaming.EncodeCodecProfile;
+import com.streamarr.server.domain.streaming.EncodeFormat;
 import com.streamarr.server.domain.streaming.EncoderInventory;
 import com.streamarr.server.domain.streaming.ImageSubtitleFormat;
+import com.streamarr.server.domain.streaming.LowerVariantEncode;
 import com.streamarr.server.domain.streaming.MediaProbe;
 import com.streamarr.server.domain.streaming.NetworkRoute;
 import com.streamarr.server.domain.streaming.RenditionName;
@@ -23,6 +31,7 @@ import com.streamarr.server.domain.streaming.StreamDelivery;
 import com.streamarr.server.domain.streaming.StreamSession;
 import com.streamarr.server.domain.streaming.StreamSessionSubtitles;
 import com.streamarr.server.domain.streaming.SubtitleRendition;
+import com.streamarr.server.domain.streaming.VideoRange;
 import com.streamarr.server.domain.streaming.WrittenSamples;
 import com.streamarr.server.fixtures.ProbeFixture;
 import com.streamarr.server.properties.StreamingProperties;
@@ -33,11 +42,14 @@ import java.util.Optional;
 import java.util.OptionalInt;
 import java.util.Set;
 import java.util.UUID;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.EnumSource;
+import org.junit.jupiter.params.provider.MethodSource;
 
 @Tag("UnitTest")
 @DisplayName("Stream session replay")
@@ -73,6 +85,42 @@ class StreamSessionReplayTest {
     assertThat(decision.audioDelivery()).isEqualTo(recorded.audioDelivery());
     assertThat(decision.audioStreamIndex()).isEqualTo(recorded.audioStreamIndex());
     assertThat(decision.burnedInSubtitle()).isEqualTo(recorded.burnedInSubtitle());
+  }
+
+  @ParameterizedTest
+  @MethodSource("copiesBesideLowerVariants")
+  @DisplayName(
+      "Should rebuild the encode of the lower variants when the record lists them beside a copy")
+  void shouldRebuildTheEncodeOfTheLowerVariantsWhenTheRecordListsThemBesideACopy(
+      MediaProbe stored, LowerVariantEncode lowerVariants) {
+    var session =
+        copyLadderSessionBuilder()
+            .mediaProbe(stored.withSessionAudioTrackAt(0))
+            .transcodeDecision(
+                remuxDecisionBuilder()
+                    .videoCodecFamily(stored.videoCodec())
+                    .videoSource(stored.videoPlaybackFacts())
+                    .audioStreamIndex(OptionalInt.of(1))
+                    .lowerVariantEncode(Optional.of(lowerVariants))
+                    .build())
+            .build();
+
+    var rebuilt = replayed(session, storedSource(session).probe(stored)).orElseThrow();
+
+    assertThat(rebuilt.getTranscodeDecision().lowerVariantEncode()).contains(lowerVariants);
+    assertThat(rebuilt.decisionOf("720p")).isEqualTo(session.decisionOf("720p"));
+  }
+
+  static Stream<Arguments> copiesBesideLowerVariants() {
+    var anyH264 = new LowerVariantEncode(EncodeCodecProfile.H264_HIGH, EncodeFormat.SDR_8_BIT);
+    var softwareH264 =
+        new LowerVariantEncode(EncodeCodecProfile.H264_HIGH, EncodeFormat.SDR_8_BIT, true);
+    var pqH265 =
+        new LowerVariantEncode(EncodeCodecProfile.HEVC_MAIN_10, EncodeFormat.hdr(VideoRange.PQ));
+    return Stream.of(
+        Arguments.of(STORED_PROBE, anyH264),
+        Arguments.of(STORED_PROBE, softwareH264),
+        Arguments.of(storedHdr10Probe(), pqH265));
   }
 
   @Test
@@ -261,6 +309,19 @@ class StreamSessionReplayTest {
         .bitrate(samples.averageBitrate(layout.getChannels()))
         .channelLayout(Optional.of(layout))
         .writtenSamples(Optional.of(samples))
+        .build();
+  }
+
+  private static MediaProbe storedHdr10Probe() {
+    return STORED_PROBE.toBuilder()
+        .videoCodec("hevc")
+        .videoPlaybackFacts(
+            Optional.of(
+                sdrH264FactsBuilder()
+                    .codecString(Optional.of("hvc1.2.4.L120.90"))
+                    .bitDepth(OptionalInt.of(10))
+                    .dynamicRange(rangeWithoutEnhancement(CompatibleBase.PQ))
+                    .build()))
         .build();
   }
 

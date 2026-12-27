@@ -167,7 +167,7 @@ class CopiedStreamsWithoutSamplesRegistryTest {
     failWithoutSamples(job, streamsWithoutSamples(report.named()));
 
     var streamSessionId = fromProto(job.getStreamSessionId());
-    assertThat(sessions.terminalFailure(reg(streamSessionId)))
+    assertThat(sessions.terminalFailure(reg(streamSessionId), "720p"))
         .contains(TranscodeFailure.COPIED_STREAMS_WITHOUT_SAMPLES);
     assertThat(events.getEventsOfType(CopiedStreamsWithoutSamplesEvent.class))
         .containsExactly(
@@ -227,7 +227,8 @@ class CopiedStreamsWithoutSamplesRegistryTest {
 
     failWithoutSamples(job, named);
 
-    assertThat(sessions.terminalFailure(reg(fromProto(job.getStreamSessionId())))).isEmpty();
+    assertThat(sessions.terminalFailure(reg(fromProto(job.getStreamSessionId())), "720p"))
+        .isEmpty();
     assertThat(events.getEventsOfType(CopiedStreamsWithoutSamplesEvent.class)).isEmpty();
     assertThat(events.getEventsOfType(TerminalTranscodeFailureEvent.class)).isEmpty();
     assertThat(meterRegistry.find(TERMINAL_FAILURES).counters()).isEmpty();
@@ -247,7 +248,8 @@ class CopiedStreamsWithoutSamplesRegistryTest {
             .addAllStreamsWithoutSamples(streamsWithoutSamples(List.of(2)))
             .build());
 
-    assertThat(sessions.terminalFailure(reg(fromProto(job.getStreamSessionId())))).isEmpty();
+    assertThat(sessions.terminalFailure(reg(fromProto(job.getStreamSessionId())), "720p"))
+        .isEmpty();
     assertThat(events.getEventsOfType(CopiedStreamsWithoutSamplesEvent.class)).isEmpty();
   }
 

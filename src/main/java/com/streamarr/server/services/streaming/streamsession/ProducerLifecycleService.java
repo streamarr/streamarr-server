@@ -22,7 +22,6 @@ import com.streamarr.server.services.streaming.SegmentStore;
 import com.streamarr.server.services.streaming.UnservedSegments;
 import com.streamarr.server.services.streaming.events.RequestedVariantChangedEvent;
 import com.streamarr.server.services.streaming.events.StreamSessionSuspensionChangedEvent;
-import com.streamarr.server.services.streaming.segment.MediaSegmentTimelines;
 import com.streamarr.server.services.streaming.segment.SegmentNames;
 import java.time.Clock;
 import java.time.Duration;
@@ -85,7 +84,7 @@ public class ProducerLifecycleService {
     this.clock = clock == null ? Clock.systemUTC() : clock;
     this.media = new VariantMedia.Source(segmentStore, properties);
     this.timeBetweenAccesses = properties.sessionTimeout().dividedBy(2);
-    var requests = new VariantJobRequests(session -> MediaSegmentTimelines.of(session, properties));
+    var requests = new VariantJobRequests(properties);
     this.viewerStatusPublisher =
         ViewerStatusPublisher.builder()
             .jobAttemptControl(jobAttemptControl)
@@ -361,7 +360,7 @@ public class ProducerLifecycleService {
                   .startFirst(variant);
               return current;
             });
-    publishUnmeasuredCopyStart(started);
+    publishUnmeasuredCopyStart(started, variantLabel);
     return started;
   }
 
@@ -480,8 +479,8 @@ public class ProducerLifecycleService {
   // Published after the copy's job attempt is dispatched and outside the session mutex. A worker
   // accepts no bitrate scan chunk from the start of a job attempt, so no chunk of the scan that
   // the library then moves forward starts on the job attempt's worker (ADR 0054).
-  private void publishUnmeasuredCopyStart(StreamSession session) {
-    if (!session.getTranscodeDecision().transcodeMode().copiesVideo()
+  private void publishUnmeasuredCopyStart(StreamSession session, String variantLabel) {
+    if (!session.decisionOf(variantLabel).transcodeMode().copiesVideo()
         || session.getMediaProbe().streamMeasurements().isPresent()) {
       return;
     }
@@ -689,6 +688,27 @@ public class ProducerLifecycleService {
   /** Tells the workers what they do not know yet about the stream session's viewer. */
   void sendViewerStatus(@NonNull StreamSessionRegistration registration) {
     viewerStatusPublisher.sendUpdates(registration);
+  }
+
+  /**
+   * The variant that the player plays, or that it waits for before its first segment. Empty when
+   * the start ended, or before the player requests a media segment of a playlist whose first-listed
+   * variant started.
+   */
+  public Optional<String> playedVariantOf(@NonNull StreamSessionRegistration registration) {
+    return Optional.ofNullable(sessions.get(registration))
+        .flatMap(session -> session.switches().played());
+  }
+
+  /** Whether an encoded lower variant runs beside the stream session's copy (ADR 0050). */
+  public boolean runsALowerVariant(@NonNull StreamSessionRegistration registration) {
+    var jobAttempts = dispatch.getJobAttemptControl();
+    return runtimeRegistry.find(registration).stream()
+        .flatMap(session ->
+            session.getVariants().stream()
+                .filter(
+                    variant -> session.facts().lowerVariantEncodeOf(variant.label()).isPresent()))
+        .anyMatch(variant -> jobAttempts.isRunning(registration, variant.label()));
   }
 
   /**

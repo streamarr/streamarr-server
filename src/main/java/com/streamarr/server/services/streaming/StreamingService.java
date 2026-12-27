@@ -54,6 +54,19 @@ public interface StreamingService {
   }
 
   /**
+   * The variant of this start that the player plays, or that it waits for before its first segment.
+   * Empty when the server knows none, as for a start that ended.
+   */
+  default Optional<String> playedVariantOf(StreamSessionRegistration registration) {
+    return Optional.empty();
+  }
+
+  /** Whether an encoded lower variant runs beside this start's copy, and takes a job slot. */
+  default boolean runsALowerVariant(StreamSessionRegistration registration) {
+    return false;
+  }
+
+  /**
    * System end of one start, which leaves a later start of the same stream session playing. It
    * takes no caller identity; playback sessions, the reaper, cleanup and shutdown use it.
    */

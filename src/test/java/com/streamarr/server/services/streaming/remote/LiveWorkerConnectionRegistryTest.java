@@ -3215,7 +3215,8 @@ class LiveWorkerConnectionRegistryTest {
       assertThat(wake.await(Duration.ZERO)).isTrue();
       assertThat(published).isFalse();
       assertThat(encode.isRunning()).isFalse();
-      assertThat(sessions.terminalFailure(reg(stream))).isEmpty();
+      assertThat(sessions.terminalFailure(reg(stream), job.getVariant().getVariantLabel()))
+          .isEmpty();
       assertThat(encode.events().getEventsOfType(TerminalTranscodeFailureEvent.class)).isEmpty();
       encode.worker().reportStopped(job.getJobAttemptId());
       assertThat(sessions.availableSlots(SOURCE_NAMESPACE_ID)).isOne();

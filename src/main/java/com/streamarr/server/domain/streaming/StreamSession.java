@@ -254,12 +254,32 @@ public class StreamSession extends RunningJobAttempts {
   }
 
   /**
+   * The transcode decision that the variant's job attempts run. The variants of a copy's ladder run
+   * the encode of its lower variants, and the copy runs the stream session's decision (ADR 0050).
+   */
+  public TranscodeDecision decisionOf(@NonNull String variantLabel) {
+    if (DEFAULT_VARIANT.equals(variantLabel)) {
+      return transcodeDecision;
+    }
+
+    return transcodeDecision.lowerVariantDecision().orElse(transcodeDecision);
+  }
+
+  /**
+   * Whether the multivariant playlist lists the default variant beside the ladder's variants: the
+   * only variant without a ladder, or a copy, which it lists first (ADR 0050).
+   */
+  public boolean listsDefaultVariant() {
+    return variants.isEmpty() || transcodeDecision.transcodeMode().copiesVideo();
+  }
+
+  /**
    * Whether the stream session offers this variant: a variant of its ladder, or the default variant
-   * when the session has no ladder.
+   * when the multivariant playlist lists it.
    */
   public boolean offersVariant(String variantLabel) {
-    if (variants.isEmpty()) {
-      return DEFAULT_VARIANT.equals(variantLabel);
+    if (DEFAULT_VARIANT.equals(variantLabel) && listsDefaultVariant()) {
+      return true;
     }
 
     return variants.stream().anyMatch(variant -> variant.label().equals(variantLabel));

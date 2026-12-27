@@ -9,9 +9,9 @@ import lombok.Builder;
 import lombok.NonNull;
 
 /**
- * Only a copy holds bitstream rewrites and Dolby Vision output; only an encode, a codec profile. A
- * copy holds 8-bit SDR as {@code videoEncodeFormat} (#397) and keeps {@code assumedSourceMatrix}
- * for its encoded lower variants; its own job carries it only with that rewrite (ADR 0013).
+ * Only an encode holds a codec profile; only a copy, rewrites, Dolby Vision output and the encode
+ * of its lower variants. A copy's {@code videoEncodeFormat} is 8-bit SDR. Its {@code
+ * assumedSourceMatrix} is for them, and for its own job only to write that matrix (ADR 0013).
  */
 @Builder(toBuilder = true)
 public record TranscodeDecision(
@@ -31,7 +31,8 @@ public record TranscodeDecision(
     @NonNull EncodeFormat videoEncodeFormat,
     @NonNull Optional<AssumedSourceMatrix> assumedSourceMatrix,
     @NonNull SessionAudioDelivery audioDelivery,
-    @NonNull Optional<BurnedInSubtitle> burnedInSubtitle) {
+    @NonNull Optional<BurnedInSubtitle> burnedInSubtitle,
+    @NonNull Optional<LowerVariantEncode> lowerVariantEncode) {
 
   public TranscodeDecision {
     var copiesVideo = transcodeMode != null && transcodeMode.copiesVideo();
@@ -53,6 +54,10 @@ public record TranscodeDecision(
       throw new IllegalArgumentException(
           "A decision that encodes the video cannot hold a Dolby Vision output");
     }
+
+    requireLowerVariantsInTheCopysFormat(
+        lowerVariantEncode, videoSource.filter(_ -> copiesVideo), videoBitstreamRewrites);
+    requireLowerVariantsInTheCopysCodecFamily(lowerVariantEncode, videoCodecFamily);
 
     videoBitstreamRewrites = List.copyOf(videoBitstreamRewrites);
     reasons = List.copyOf(reasons);
@@ -88,6 +93,42 @@ public record TranscodeDecision(
     if (burnedInSubtitle.isPresent()) {
       throw new IllegalArgumentException(
           "A decision that copies the video cannot burn in a subtitle");
+    }
+  }
+
+  // Only a copy lists lower variants. A bandwidth dip must not move a television between HDR and
+  // SDR, so they keep the copy's range and bit depth (ADR 0050).
+  private static void requireLowerVariantsInTheCopysFormat(
+      Optional<LowerVariantEncode> lowerVariants,
+      Optional<VideoPlaybackFacts> copiedVideo,
+      List<BitstreamRewrite> rewrites) {
+    if (lowerVariants.isEmpty()) {
+      return;
+    }
+
+    if (copiedVideo.isEmpty()) {
+      throw new IllegalArgumentException(
+          "A decision that encodes the video cannot hold a lower variant encode");
+    }
+
+    var copyFormat =
+        PlannedVideoOutput.StreamCopy.of(copiedVideo.get(), rewrites)
+            .encodeFormatInItsRangeAndBitDepth();
+    if (!lowerVariants.map(LowerVariantEncode::format).equals(copyFormat)) {
+      throw new IllegalArgumentException(
+          "A copy's lower variants must keep the copy's range and bit depth");
+    }
+  }
+
+  // A player moves down and back up only between variants of one codec family, so a copy's lower
+  // variants keep the copy's (ADR 0050).
+  private static void requireLowerVariantsInTheCopysCodecFamily(
+      Optional<LowerVariantEncode> lowerVariants, String copyCodecFamily) {
+    if (lowerVariants
+        .filter(encode -> !encode.codecProfile().codecFamilyName().equals(copyCodecFamily))
+        .isPresent()) {
+      throw new IllegalArgumentException(
+          "A copy's lower variants must stay in the copy's codec family");
     }
   }
 
@@ -150,6 +191,30 @@ public record TranscodeDecision(
     }
 
     return Stream.concat(reasons.stream(), Stream.of(added)).toList();
+  }
+
+  /**
+   * The decision that the encoded lower variants beside this decision's copy run: the lower variant
+   * encode of the same video stream, with this decision's audio and subtitles. Empty for a decision
+   * without lower variants.
+   */
+  public Optional<TranscodeDecision> lowerVariantDecision() {
+    return lowerVariantEncode.map(encode ->
+        toBuilder()
+            .transcodeMode(TranscodeMode.of(false, audioDecision.mode()))
+            .videoCodecFamily(encode.codecProfile().codecFamilyName())
+            .encodeCodecProfile(Optional.of(encode.codecProfile()))
+            .videoEncodeFormat(encode.format())
+            .softwareEncoder(encode.softwareEncoder())
+            .videoBitstreamRewrites(List.of())
+            .videoDolbyVisionOutput(Optional.empty())
+            .lowerVariantEncode(Optional.empty())
+            .build());
+  }
+
+  /** This copy without its lower variants. */
+  public TranscodeDecision withoutLowerVariants() {
+    return toBuilder().lowerVariantEncode(Optional.empty()).build();
   }
 
   /**
@@ -233,5 +298,6 @@ public record TranscodeDecision(
     private Optional<AssumedSourceMatrix> assumedSourceMatrix = Optional.empty();
     private SessionAudioDelivery audioDelivery = new SessionAudioDelivery.Multiplexed();
     private Optional<BurnedInSubtitle> burnedInSubtitle = Optional.empty();
+    private Optional<LowerVariantEncode> lowerVariantEncode = Optional.empty();
   }
 }

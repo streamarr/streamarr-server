@@ -9,6 +9,7 @@ import static com.streamarr.server.support.OutcomeTestSupport.accepted;
 
 import com.streamarr.server.domain.media.MediaFile;
 import com.streamarr.server.domain.media.MediaFileStatus;
+import com.streamarr.server.domain.streaming.MediaProbe;
 import com.streamarr.server.domain.streaming.StreamingOptions;
 import com.streamarr.server.domain.streaming.VideoQuality;
 import com.streamarr.server.fakes.FakeMediaFileContainerInfoRepository;
@@ -27,15 +28,23 @@ import io.micrometer.core.instrument.Counter;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.util.OptionalDouble;
 
-/** Viewers who start playback through the service that the mutation calls, as an encode. */
+/** Viewers who start playback through the service that the mutation calls. */
 final class NewViewers {
 
   private final SimpleMeterRegistry meters = new SimpleMeterRegistry();
   private final FakeMediaFileRepository mediaFiles = new FakeMediaFileRepository();
   private final BegunWaits begunWaits = new BegunWaits();
   private final PlaybackSessionService playbackSessions;
-  private final VideoQuality quality;
+  private final Choice choice;
   private StartPlaybackSessionCommand lastStarted;
+
+  /** What the viewers play, and what the server's upload budget leaves them. */
+  private record Choice(VideoQuality quality, MediaProbe source, UploadBudget uploadBudget) {
+
+    static Choice ofAnEncode(VideoQuality quality, UploadBudget uploadBudget) {
+      return new Choice(quality, sourceAt24("hevc"), uploadBudget);
+    }
+  }
 
   /** Viewers who chose 480p. */
   NewViewers(FakeWorkerPlayback playback) {
@@ -44,28 +53,38 @@ final class NewViewers {
 
   /** As {@link #NewViewers(FakeWorkerPlayback)}, with starts that wait on these wakes. */
   NewViewers(FakeWorkerPlayback playback, VariantWakes wakes) {
-    this(playback, wakes, UploadBudgetFixture.OFF, VideoQuality.MEDIUM_480P);
+    this(playback, wakes, Choice.ofAnEncode(VideoQuality.MEDIUM_480P, UploadBudgetFixture.OFF));
   }
 
   /** Viewers in Auto, whose playlist lists 480p first and 360p last, under this upload budget. */
   static NewViewers inAuto(FakeWorkerPlayback playback, UploadBudget uploadBudget) {
-    return new NewViewers(playback, playback.wakes(), uploadBudget, VideoQuality.AUTO);
+    return new NewViewers(
+        playback, playback.wakes(), Choice.ofAnEncode(VideoQuality.AUTO, uploadBudget));
   }
 
-  private NewViewers(
-      FakeWorkerPlayback playback,
-      VariantWakes wakes,
-      UploadBudget uploadBudget,
-      VideoQuality quality) {
-    this.quality = quality;
+  /** Viewers in Auto, whose playlist lists a copy above encoded variants of 480p and 360p. */
+  static NewViewers ofACopyAboveLowerVariants(
+      FakeWorkerPlayback playback, UploadBudget uploadBudget) {
+    return new NewViewers(
+        playback,
+        playback.wakes(),
+        new Choice(VideoQuality.AUTO, sourceAt24("h264"), uploadBudget));
+  }
+
+  // The viewers' player plays H.264 alone.
+  private static MediaProbe sourceAt24(String videoCodec) {
+    return defaultProbeBuilder().videoCodec(videoCodec).framerate(OptionalDouble.of(24)).build();
+  }
+
+  private NewViewers(FakeWorkerPlayback playback, VariantWakes wakes, Choice choice) {
+    this.choice = choice;
     var probeResults = new FakeMediaFileContainerInfoRepository();
-    probeResults.setDefaultProbe(
-        defaultProbeBuilder().videoCodec("hevc").framerate(OptionalDouble.of(24)).build());
+    probeResults.setDefaultProbe(choice.source());
     playbackSessions =
         playbackServiceBuilder(
                 playback
                     .streamSessionServiceBuilder(meters)
-                    .uploadBudget(uploadBudget)
+                    .uploadBudget(choice.uploadBudget())
                     .mediaFileRepository(mediaFiles)
                     .playbackProbeService(playbackProbeServiceBuilder(probeResults).build())
                     .variantWakes(new SignaledWakes(wakes, begunWaits))
@@ -85,7 +104,7 @@ final class NewViewers {
     var command =
         startPlaybackBuilder()
             .mediaFileId(mediaFile.getId())
-            .options(StreamingOptions.builder().quality(quality).build())
+            .options(StreamingOptions.builder().quality(choice.quality()).build())
             .build();
     lastStarted = command;
     return BoundedTask.start(() -> playbackSessions.start(command));

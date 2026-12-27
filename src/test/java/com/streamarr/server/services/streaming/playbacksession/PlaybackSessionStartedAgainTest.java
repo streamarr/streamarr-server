@@ -1,6 +1,7 @@
 package com.streamarr.server.services.streaming.playbacksession;
 
 import static com.streamarr.server.fixtures.ProbeFixture.audioStreamBuilder;
+import static com.streamarr.server.fixtures.StreamSessionFixture.copyLadderSessionBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultLadderSessionBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultPlaybackAuthorityBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultProbeBuilder;
@@ -358,6 +359,27 @@ class PlaybackSessionStartedAgainTest {
     service.reapExpired(clock.instant(), RETENTION);
 
     assertThat(service.holds(playbackSessionId)).isFalse();
+  }
+
+  // Nothing can replace the stream session without the declaration (ADR 0119), and the lower
+  // variant's failure says nothing about the copy.
+  @Test
+  @DisplayName(
+      "Should keep the copy playing when a lower variant of a stream session started again fails"
+          + " terminally")
+  void shouldKeepTheCopyPlayingWhenALowerVariantOfAStreamSessionStartedAgainFailsTerminally() {
+    var playing = copyLadderSessionBuilder().authority(authority).build();
+    service.startAgain(startAgain(playing));
+
+    service.onTerminalTranscodeFailure(
+        TerminalTranscodeFailureEvent.builder()
+            .registration(playing.getRegistration())
+            .jobAttemptId(UUID.randomUUID())
+            .variantLabel(playing.getVariants().getFirst().label())
+            .failure(TranscodeFailure.OUTPUT_MISMATCH)
+            .build());
+
+    assertThatThePlaybackSessionStillPlays(playing);
   }
 
   @Test

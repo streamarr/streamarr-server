@@ -206,7 +206,7 @@ class WorkerSessionsTest {
     assertNotStarted(() -> sessions.stopVariant(reg(UUID.randomUUID()), "720p", UUID.randomUUID()));
     assertNotStarted(() -> sessions.stopStreamSession(reg(UUID.randomUUID())));
     assertNotStarted(() -> sessions.isRunningWithoutKnownFailure(reg(UUID.randomUUID()), "720p"));
-    assertNotStarted(() -> sessions.terminalFailure(reg(UUID.randomUUID())));
+    assertNotStarted(() -> sessions.terminalFailure(reg(UUID.randomUUID()), "720p"));
     assertNotStarted(
         () -> sessions.takeStartRefusedAsFull(reg(UUID.randomUUID()), UUID.randomUUID()));
     assertNotStarted(() -> sessions.stopStreamSessionAndForgetFailures(reg(UUID.randomUUID())));

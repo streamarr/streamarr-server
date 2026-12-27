@@ -121,7 +121,7 @@ class StreamSessionEndTest {
     assertThat(events.getEventsOfType(TerminalTranscodeFailureEvent.class))
         .as("the server accepted the failure before the stop took effect")
         .hasSize(1);
-    assertThat(sessions.terminalFailure(reg(streamSessionId))).isEmpty();
+    assertThat(sessions.terminalFailure(reg(streamSessionId), VARIANT)).isEmpty();
   }
 
   @Test
@@ -161,7 +161,7 @@ class StreamSessionEndTest {
     assertThat(events.getEventsOfType(TerminalTranscodeFailureEvent.class))
         .as("the server accepted the failure before the end")
         .hasSize(1);
-    assertThat(sessions.terminalFailure(reg(streamSessionId))).isEmpty();
+    assertThat(sessions.terminalFailure(reg(streamSessionId), VARIANT)).isEmpty();
   }
 
   // A stream session that started again has a registration of its own for the same identifier.
@@ -189,8 +189,8 @@ class StreamSessionEndTest {
 
     worker.reportFailed(outputMismatch(job));
 
-    assertThat(sessions.terminalFailure(reg(streamSessionId))).isPresent();
-    assertThat(sessions.terminalFailure(restart)).isEmpty();
+    assertThat(sessions.terminalFailure(reg(streamSessionId), VARIANT)).isPresent();
+    assertThat(sessions.terminalFailure(restart, VARIANT)).isEmpty();
   }
 
   // The worker of the restart runs a job attempt of the same stream session and variant.

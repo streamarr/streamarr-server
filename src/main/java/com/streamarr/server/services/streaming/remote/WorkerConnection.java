@@ -94,7 +94,7 @@ final class WorkerConnection extends JobAttemptRoute implements WorkerCapacityMe
     var job = streamSessionJob.job();
     var dispatch = match(job.getDecision(), pinnedEncoder);
     if (dispatch.isEmpty()
-        || jobAttempts.terminalFailure(registration).isPresent()
+        || jobAttempts.terminalFailure(registration, job.getVariant().getVariantLabel()).isPresent()
         || !canAccessSource(job)) {
       return new JobDispatch.Refused(StartRefusal.INCOMPATIBLE);
     }

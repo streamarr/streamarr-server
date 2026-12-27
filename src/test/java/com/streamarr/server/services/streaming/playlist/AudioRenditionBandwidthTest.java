@@ -50,6 +50,7 @@ import java.util.OptionalInt;
 import java.util.OptionalLong;
 import java.util.Set;
 import java.util.regex.Pattern;
+import java.util.stream.IntStream;
 import java.util.stream.Stream;
 import lombok.Builder;
 import lombok.NonNull;
@@ -285,6 +286,65 @@ class AudioRenditionBandwidthTest {
     var fullHd = bandwidthsOf(session);
 
     assertThat(fullHd.peak()).isGreaterThanOrEqualTo(5_000_000L + 7_500_000L);
+  }
+
+  // Beside a copy, every rendition and every encoded lower variant lists the copy's segments. A
+  // segment counts its own keyframe interval and each one beside it, because an audio frame can
+  // cross its edge: (bytes + 16 × packets + 64) × 8 ÷ seconds.
+  @ParameterizedTest(name = "{0}")
+  @MethodSource("copiesWhoseSegmentsDifferFromTheTargetDuration")
+  @DisplayName(
+      "Should add a copied rendition's peak over the copy's segments when it sits beside a FLAC"
+          + " encode")
+  void shouldAddACopiedRenditionsPeakOverTheCopysSegmentsWhenItSitsBesideAFlacEncode(
+      CopySegments copy) {
+    var probe = withUnmeasuredAacTrack(copy.source().probe());
+    var session =
+        StreamSessionFixture.copyLadderSessionBuilder()
+            .mediaProbe(probe)
+            .transcodeDecision(
+                withRenditions(
+                        StreamSessionFixture.copyLadderSessionBuilder()
+                            .build()
+                            .getTranscodeDecision(),
+                        new AudioRendition(1, copy("flac", 2, 1_000_000L)),
+                        new AudioRendition(2, STEREO_16_BIT_FLAC))
+                    .toBuilder()
+                    .videoSource(probe.videoPlaybackFacts())
+                    .build())
+            .build();
+
+    var audioPeaks = audioPeaksOfTheEncodedVariants(session);
+
+    assertThat(audioPeaks).hasSameSizeAs(session.getVariants()).containsOnly(copy.audioPeak());
+  }
+
+  static Stream<CopySegments> copiesWhoseSegmentsDifferFromTheTargetDuration() {
+    return Stream.of(
+        // The second segment, 7,000,000 bytes in 10 s. A 6 s segment would count at least the
+        // 5,000,000 bytes of its keyframe interval, 6,666,667 b/s.
+        CopySegments.builder()
+            .scenario("the copy's 10 s segments outlast the target duration")
+            .source(
+                flacSource()
+                    .duration(Duration.ofSeconds(30))
+                    .keyframeMillis(List.of(0L, 10_000L, 20_000L))
+                    .audioBytes(List.of(1_000_000L, 5_000_000L, 1_000_000L))
+                    .build())
+            .audioPeak(5_603_892L)
+            .build(),
+        // The last segment, 2,100,000 bytes in 4 s. A 6 s segment would count them at 2,800,000
+        // b/s, which is less than the 4,000,000 b/s that the last segment really holds.
+        CopySegments.builder()
+            .scenario("the copy's last segment holds 4 s")
+            .source(
+                flacSource()
+                    .duration(Duration.ofSeconds(18))
+                    .keyframeMillis(List.of(0L, 7_000L, 14_000L))
+                    .audioBytes(List.of(100_000L, 100_000L, 2_000_000L))
+                    .build())
+            .audioPeak(4_206_528L)
+            .build());
   }
 
   // The 10 Mb/s container holds the 5 Mb/s copied video and the copied FLAC track, whose bitrate
@@ -778,8 +838,24 @@ class AudioRenditionBandwidthTest {
         .toList();
   }
 
+  // The copy's entry comes first. An encoded variant's video peaks 20 percent above its bitrate.
+  private List<Long> audioPeaksOfTheEncodedVariants(StreamSession copy) {
+    var encoded = everyBandwidths(multivariantPlaylist(copy)).stream().skip(1).toList();
+    return IntStream.range(0, encoded.size())
+        .mapToObj(index ->
+            encoded.get(index).peak() - copy.getVariants().get(index).videoBitrate() * 120 / 100)
+        .toList();
+  }
+
   private static List<Long> averageBandwidths(String playlist) {
     return everyBandwidths(playlist).stream().map(Bandwidths::average).toList();
+  }
+
+  private static StreamMeasurementFixture.CopySource.CopySourceBuilder flacSource() {
+    return StreamMeasurementFixture.CopySource.builder()
+        .videoBytes(repeat(3, 1_000_000L))
+        .audioCodec("flac")
+        .audioPackets(repeat(3, 100L));
   }
 
   private static StreamMeasurementFixture.CopySource.CopySourceBuilder copySource() {
@@ -900,6 +976,18 @@ class AudioRenditionBandwidthTest {
   }
 
   private record Bandwidths(long peak, long average) {}
+
+  @Builder
+  record CopySegments(
+      @NonNull String scenario,
+      @NonNull StreamMeasurementFixture.CopySource source,
+      long audioPeak) {
+
+    @Override
+    public String toString() {
+      return scenario;
+    }
+  }
 
   @Builder
   record FlacBesideCopy(

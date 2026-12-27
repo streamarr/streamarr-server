@@ -65,6 +65,7 @@ import java.util.UUID;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Function;
 import java.util.stream.IntStream;
+import org.springframework.context.ApplicationEventPublisher;
 
 /**
  * Playback on workers that a test drives without a socket. Segments last 6 s, and every stream
@@ -96,6 +97,8 @@ final class FakeWorkerPlayback {
           new RemoteTranscodeExecutor(listener.sessions(), SOURCE_NAMESPACE_ID, Path.of("/media")));
   private final StreamingProperties properties;
   private final BegunWaits begunWaits = new BegunWaits();
+  private final AtomicReference<ApplicationEventPublisher> playbackSessions =
+      new AtomicReference<>(_ -> {});
   private final AtomicReference<Optional<BoundedTask.Action>> beforeAConfirmedStartIsHandled =
       new AtomicReference<>(Optional.empty());
   private final StreamingRigFixture.StreamingRig rig;
@@ -128,6 +131,7 @@ final class FakeWorkerPlayback {
             .properties(properties)
             .runtimeRegistry(streamSessions)
             .heldRequests(listener.sessions().heldSegmentRequests())
+            .eventPublisher(event -> playbackSessions.get().publishEvent(event))
             .clock(clock)
             .nanoClock(this::readAsAWaitBegins)
             .build();
@@ -161,6 +165,11 @@ final class FakeWorkerPlayback {
         // No test of these workers needs the other events.
       }
     }
+  }
+
+  /** Hands what segment delivery finds to the playback sessions, on its own thread. */
+  void announceTo(ApplicationEventPublisher playbackSessions) {
+    this.playbackSessions.set(playbackSessions);
   }
 
   MutableClock clock() {

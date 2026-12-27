@@ -80,11 +80,12 @@ class ProbeTimeoutRaceTest {
         var report = primary.pauseMismatch(Pause.CLASSIFYING)) {
       report.awaitDrain();
       assertThat(wake.await(Duration.ZERO)).isFalse();
-      assertThat(sessions.terminalFailure(reg(stream))).isEmpty();
+      assertThat(sessions.terminalFailure(reg(stream), LABEL)).isEmpty();
       report.finish();
       assertThat(unknownReports()).isZero();
       assertThat(wake.await(Duration.ZERO)).isTrue();
-      assertThat(sessions.terminalFailure(reg(stream))).contains(TranscodeFailure.OUTPUT_MISMATCH);
+      assertThat(sessions.terminalFailure(reg(stream), LABEL))
+          .contains(TranscodeFailure.OUTPUT_MISMATCH);
       assertThat(events.getEventsOfType(VideoCopyOutputMismatchEvent.class))
           .containsExactly(
               new VideoCopyOutputMismatchEvent(
@@ -106,7 +107,7 @@ class ProbeTimeoutRaceTest {
         assertThat(next.await(Duration.ZERO)).isFalse();
       }
 
-      assertThat(sessions.terminalFailure(reg(stream))).isEmpty();
+      assertThat(sessions.terminalFailure(reg(stream), LABEL)).isEmpty();
       assertThat(events.getEventsOfType(VideoCopyOutputMismatchEvent.class)).isEmpty();
       assertThat(sessions.dispatch(registered(copy()), Optional.empty())).isPresent();
     }

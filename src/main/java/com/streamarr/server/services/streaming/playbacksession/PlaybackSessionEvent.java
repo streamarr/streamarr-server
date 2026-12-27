@@ -56,11 +56,13 @@ sealed interface PlaybackSessionEvent {
   }
 
   /**
-   * The client reported that its player could not play the format of {@code streamSessionId}. A
-   * stream session that the playback session never started changes nothing.
+   * The client reported that its player could not play the format of {@code streamSessionId}, whose
+   * {@code playedVariant} the server names when it knows one. A stream session that the playback
+   * session never started changes nothing.
    */
   record FormatErrorReported(
       @NonNull UUID streamSessionId,
+      @NonNull Optional<String> playedVariant,
       @NonNull PlaybackFormatFailure reason,
       @NonNull StreamSessionRegistration next)
       implements PlaybackSessionEvent {}
@@ -77,10 +79,13 @@ sealed interface PlaybackSessionEvent {
 
   /**
    * The viewer asked for another track. {@code shown} is what readers get for the current format
-   * attempt then, which the refusal of a switch that names another stream session tells.
+   * attempt then, which the refusal of a switch that names another stream session tells. The
+   * streaming service tells whether an encoded lower variant runs beside its copy.
    */
   record TrackSwitchRequested(
-      @NonNull TrackSwitchRequest request, @NonNull PlaybackFormatAttempt shown)
+      @NonNull TrackSwitchRequest request,
+      @NonNull PlaybackFormatAttempt shown,
+      boolean lowerVariantRuns)
       implements PlaybackSessionEvent {}
 
   /** The call of the switch ended, also when it threw before it read an answer. */

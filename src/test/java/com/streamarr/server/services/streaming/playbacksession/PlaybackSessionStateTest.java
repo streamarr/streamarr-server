@@ -19,6 +19,7 @@ import com.streamarr.server.domain.streaming.MediaProbe;
 import com.streamarr.server.domain.streaming.RenditionName;
 import com.streamarr.server.domain.streaming.SessionAudioDelivery;
 import com.streamarr.server.domain.streaming.ShortCopy;
+import com.streamarr.server.domain.streaming.StreamSession;
 import com.streamarr.server.domain.streaming.StreamSessionFacts;
 import com.streamarr.server.domain.streaming.StreamSessionRegistration;
 import com.streamarr.server.domain.streaming.StreamSessionSubtitles;
@@ -781,13 +782,14 @@ class PlaybackSessionStateTest {
   private static PlaybackSessionEvent aClientReportOn(
       StreamSessionRegistration registration, StreamSessionRegistration next) {
     return new PlaybackSessionEvent.FormatErrorReported(
-        registration.streamSessionId(), PlaybackFormatFailure.DECODE_ERROR, next);
+        registration.streamSessionId(), Optional.empty(), PlaybackFormatFailure.DECODE_ERROR, next);
   }
 
   private static WorkerReportedFailure aReportOf(
       StreamSessionFailure failure, StreamSessionFacts failed, StreamSessionRegistration next) {
     var reported =
         ReportedStreamSession.builder()
+            .failedVariant(StreamSession.defaultVariant())
             .streamSession(Optional.of(failed))
             .endedNormally(false)
             .build();
@@ -821,7 +823,7 @@ class PlaybackSessionStateTest {
   }
 
   private static TrackSwitchRequested asking(TrackSwitchRequest request) {
-    return new TrackSwitchRequested(request, SHOWN);
+    return new TrackSwitchRequested(request, SHOWN, false);
   }
 
   private static StreamSessionRegistration newRegistration() {
@@ -937,10 +939,7 @@ class PlaybackSessionStateTest {
   }
 
   private static RetiredStreamSession aRetiredCopy() {
-    return RetiredStreamSession.builder()
-        .output(new FailedFormatAttempt.Copy())
-        .playing(AUTO)
-        .build();
+    return RetiredStreamSession.builder().streamSession(aCopy(PLAYING)).playing(AUTO).build();
   }
 
   private static OpenTrackSwitches aSwitchBeside(StreamSessionRegistration replaced) {

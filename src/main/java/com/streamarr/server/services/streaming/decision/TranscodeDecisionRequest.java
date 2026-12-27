@@ -46,6 +46,8 @@ public record TranscodeDecisionRequest(
     @NonNull Optional<Duration> fixedMediaEnd,
     @NonNull Optional<Duration> foundMediaEnd,
     @NonNull Set<Integer> streamsEndingEarly,
+    // A lower variant beside its copy failed, so the copy is listed alone (ADR 0086).
+    boolean withoutLowerVariants,
     boolean audioRenditionsDeliverable,
     @NonNull Optional<AudioRendition> chosenRendition,
     @NonNull Optional<StreamInfo> selectedSubtitle)
@@ -77,10 +79,11 @@ public record TranscodeDecisionRequest(
 
   /**
    * Whether an encode of {@code codecFamily} runs on a software encoder of it: every encode of a
-   * software continuation, and every encode of a family whose hardware encoder failed (ADR 0100).
+   * software continuation's family, and of a family whose hardware encoder failed (ADR 0100).
    */
   public boolean encodesInSoftware(@NonNull String codecFamily) {
-    return softwareContinuation.isPresent()
+    return softwareContinuation.map(SoftwareContinuation::codecFamily).stream()
+            .anyMatch(codecFamily::equals)
         || excludedHardwareEncodeCodecFamilies.contains(codecFamily);
   }
 
@@ -170,6 +173,7 @@ public record TranscodeDecisionRequest(
           fixedMediaEnd,
           foundMediaEnd,
           streamsEndingEarly,
+          withoutLowerVariants,
           audioRenditionsDeliverable,
           chosenRendition,
           selectedSubtitle);

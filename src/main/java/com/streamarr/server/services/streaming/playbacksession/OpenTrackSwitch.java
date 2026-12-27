@@ -22,6 +22,8 @@ record OpenTrackSwitch(
     @NonNull StreamSessionRegistration replaced,
     @NonNull PlannedStreamSession planned,
     @NonNull Stage stage,
+    // Its first stream session started, and the planned one continues that one.
+    boolean continued,
     // Its stream session started without the track, although it plays.
     boolean trackMissing,
     boolean answered) {
@@ -38,7 +40,9 @@ record OpenTrackSwitch(
       @NonNull Optional<StreamSessionFailure> heldBackFailure,
       @NonNull StreamSessionStatus streamSessionStatus,
       // Its stream session's encode continues in software once the switch completes (ADR 0100).
-      boolean hardwareEncoderFailed)
+      boolean hardwareEncoderFailed,
+      // The copy alone plays the switch's track once the switch completes (ADR 0086).
+      boolean lowerVariantFailed)
       implements Stage {
 
     static StartingBeside starting() {
@@ -63,6 +67,10 @@ record OpenTrackSwitch(
 
     private StartingBeside withAFailedHardwareEncoder() {
       return toBuilder().hardwareEncoderFailed(true).build();
+    }
+
+    StartingBeside withAFailedLowerVariant() {
+      return toBuilder().lowerVariantFailed(true).build();
     }
 
     private StartingBeside failedByAWorker() {
@@ -190,16 +198,17 @@ record OpenTrackSwitch(
   }
 
   /**
-   * The software continuation of its starting stream session becomes the switch's stream session,
-   * so a failure of the continuation before its first segment returns the earlier choices too.
+   * What continues its starting stream session, in software or as the copy alone, becomes the
+   * switch's stream session, so a failure of that before its first segment returns the earlier
+   * choices too.
    */
-  OpenTrackSwitch afterTheSoftwareContinuationOf(
+  OpenTrackSwitch afterTheContinuationOf(
       StreamSessionRegistration registration, PlannedStreamSession continuation) {
     if (!startsOn(registration)) {
       return this;
     }
 
-    return toBuilder().planned(continuation).build();
+    return toBuilder().planned(continuation).continued(true).build();
   }
 
   /**

@@ -173,7 +173,7 @@ final class JobAttempts {
     return endOnceRecorded(
         attempt,
         () -> {
-          var failure = JobFailure.classify(attempt.job.getDecision(), failed);
+          var failure = JobFailure.classify(attempt.job, failed);
           rememberFailure(attempt, failure);
           return new FailureReport.Released(new ReportedJobAttemptEnd.Released(attempt), failure);
         },
@@ -220,7 +220,11 @@ final class JobAttempts {
     var target = attempt.route.executionTargetId();
     switch (failure) {
       case JobFailure.Terminal terminal ->
-          remember(attempt, known -> known.withTerminal(terminal.reason()));
+          remember(
+              attempt,
+              known ->
+                  known.withTerminal(
+                      attempt.job.getVariant().getVariantLabel(), terminal.reason()));
       case JobFailure.Recovery.HARDWARE_ENCODER_FAILED ->
           markHardwareEncoderFailureIf(attempt, () -> true);
       case JobFailure.Recovery.COPY_CAP_REACHED, JobFailure.Recovery.ENCODE_CAP_REACHED ->
@@ -263,8 +267,9 @@ final class JobAttempts {
     return failures.getOrDefault(registration, KnownFailures.NONE);
   }
 
-  Optional<TranscodeFailure> terminalFailure(StreamSessionRegistration registration) {
-    return knownFailures(registration).terminal();
+  Optional<TranscodeFailure> terminalFailure(
+      StreamSessionRegistration registration, String variantLabel) {
+    return knownFailures(registration).terminal(variantLabel);
   }
 
   boolean hasHardwareEncoderFailed(StreamSessionRegistration registration, String variantLabel) {

@@ -80,6 +80,25 @@ public sealed interface PlannedVideoOutput {
     }
 
     /**
+     * The format of an encode in this copy's range and bit depth, which the lower variants beside
+     * it keep (ADR 0086). Dolby Vision without a compatible base is PQ. Empty when no encode writes
+     * them: SDR has 8 or 10 bits, and PQ or HLG has 10.
+     */
+    public Optional<EncodeFormat> encodeFormatInItsRangeAndBitDepth() {
+      var range = VideoRange.ofCompatibleBase(dynamicRange.compatibleBase());
+      var depth = bitDepth.orElse(0);
+      if (range == VideoRange.SDR && depth == 8) {
+        return Optional.of(EncodeFormat.SDR_8_BIT);
+      }
+
+      if (depth != 10) {
+        return Optional.empty();
+      }
+
+      return Optional.of(new EncodeFormat(range, depth));
+    }
+
+    /**
      * Whether only a worker that checks a copy against its planned output can deliver this copy: a
      * copy whose output is not SDR, or that lists a rewrite. An SDR copy without rewrites passes
      * the source through, so any worker delivers it (ADR 0013).

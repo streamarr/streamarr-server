@@ -1,0 +1,841 @@
+package com.streamarr.server.services.streaming.playbacksession;
+
+import static com.streamarr.server.fixtures.ClientCapabilityDeclarationFixture.av1EntryBuilder;
+import static com.streamarr.server.fixtures.ClientCapabilityDeclarationFixture.defaultDeclarationBuilder;
+import static com.streamarr.server.fixtures.ClientCapabilityDeclarationFixture.h264EntryBuilder;
+import static com.streamarr.server.fixtures.ClientCapabilityDeclarationFixture.hevcEntryBuilder;
+import static com.streamarr.server.fixtures.StreamSessionFixture.defaultProbeBuilder;
+import static com.streamarr.server.services.streaming.playbacksession.LowerVariantPlayback.DOLBY_VISION_LEVEL;
+import static com.streamarr.server.services.streaming.playbacksession.LowerVariantPlayback.EVERY_ENCODE_FEATURE;
+import static com.streamarr.server.services.streaming.playbacksession.LowerVariantPlayback.EVERY_RANGE;
+import static com.streamarr.server.services.streaming.playbacksession.LowerVariantPlayback.av1Nvenc;
+import static com.streamarr.server.services.streaming.playbacksession.LowerVariantPlayback.clientThatPlaysEveryRange;
+import static com.streamarr.server.services.streaming.playbacksession.LowerVariantPlayback.clientWith;
+import static com.streamarr.server.services.streaming.playbacksession.LowerVariantPlayback.dolbyVisionSource;
+import static com.streamarr.server.services.streaming.playbacksession.LowerVariantPlayback.encoder;
+import static com.streamarr.server.services.streaming.playbacksession.LowerVariantPlayback.hevc;
+import static com.streamarr.server.services.streaming.playbacksession.LowerVariantPlayback.hevcFacts;
+import static com.streamarr.server.services.streaming.playbacksession.LowerVariantPlayback.hevcSource;
+import static com.streamarr.server.services.streaming.playbacksession.LowerVariantPlayback.hevcSourceWith;
+import static com.streamarr.server.services.streaming.playbacksession.LowerVariantPlayback.sessionOf;
+import static com.streamarr.server.services.streaming.playbacksession.LowerVariantPlayback.x265;
+import static com.streamarr.server.support.OutcomeTestSupport.accepted;
+import static org.assertj.core.api.Assertions.assertThat;
+
+import com.streamarr.server.domain.streaming.ChromaSubsampling;
+import com.streamarr.server.domain.streaming.ClientCapabilityDeclaration;
+import com.streamarr.server.domain.streaming.CompatibleBase;
+import com.streamarr.server.domain.streaming.DolbyVision;
+import com.streamarr.server.domain.streaming.DolbyVisionConfiguration;
+import com.streamarr.server.domain.streaming.DolbyVisionProfile;
+import com.streamarr.server.domain.streaming.DolbyVisionRpuHeader;
+import com.streamarr.server.domain.streaming.DolbyVisionRpuPlacement;
+import com.streamarr.server.domain.streaming.EncodeCodecProfile;
+import com.streamarr.server.domain.streaming.EncodeFormat;
+import com.streamarr.server.domain.streaming.ExecutionTargetId;
+import com.streamarr.server.domain.streaming.Fraction;
+import com.streamarr.server.domain.streaming.MediaProbe;
+import com.streamarr.server.domain.streaming.PlannedVideoOutput;
+import com.streamarr.server.domain.streaming.Presence;
+import com.streamarr.server.domain.streaming.ProbedCodecFamily;
+import com.streamarr.server.domain.streaming.QualityVariant;
+import com.streamarr.server.domain.streaming.StreamSession;
+import com.streamarr.server.domain.streaming.TranscodeFailure;
+import com.streamarr.server.domain.streaming.VideoCodecProfile;
+import com.streamarr.server.domain.streaming.VideoCodecProfileCapability;
+import com.streamarr.server.domain.streaming.VideoCodecTier;
+import com.streamarr.server.domain.streaming.VideoDynamicRange;
+import com.streamarr.server.domain.streaming.VideoEncodeFeature;
+import com.streamarr.server.domain.streaming.VideoRange;
+import com.streamarr.server.domain.streaming.VideoStreamProperties;
+import com.streamarr.server.domain.streaming.WorkerVerifiedEncoder;
+import com.streamarr.server.fakes.FakeMediaFileContainerInfoRepository;
+import com.streamarr.server.fakes.FakeTranscodeExecutor;
+import com.streamarr.server.fixtures.StreamingRigFixture.StreamingRig;
+import com.streamarr.server.fixtures.VideoPlaybackFactsFixture;
+import com.streamarr.server.services.streaming.WorkerVerifiedCodecFamilies;
+import com.streamarr.server.services.streaming.streamsession.RecoveryResult;
+import java.util.Arrays;
+import java.util.EnumSet;
+import java.util.List;
+import java.util.Optional;
+import java.util.OptionalInt;
+import java.util.Set;
+import java.util.UUID;
+import java.util.regex.Pattern;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
+import lombok.Builder;
+import lombok.NonNull;
+import lombok.Singular;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Tag;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.MethodSource;
+
+/**
+ * The encoded lower variants beside an Auto copy keep the copy's range, bit depth and codec family,
+ * through the real transcode decision, ladder and playlist (ADR 0086). Otherwise the playlist lists
+ * the copy alone, because a bandwidth dip must not move a television between HDR and SDR.
+ */
+@Tag("UnitTest")
+@DisplayName("Lower Variants In The Copy's Range Tests")
+class LowerVariantsInTheCopysRangeTest {
+
+  private static final ExecutionTargetId HDR_WORKER = new ExecutionTargetId("hdr-worker");
+  private static final ExecutionTargetId SDR_WORKER = new ExecutionTargetId("sdr-worker");
+  private static final Pattern VIDEO_RANGE_ATTRIBUTE = Pattern.compile(",VIDEO-RANGE=(\\w+)");
+  private static final Pattern CODECS_ATTRIBUTE = Pattern.compile("CODECS=\"([^\",]+)");
+  private static final String MAIN_10_H265 = "hvc1.2.4.";
+
+  private final LowerVariantPlayback server = new LowerVariantPlayback();
+  private final FakeTranscodeExecutor workers = server.getWorkers();
+  private final FakeMediaFileContainerInfoRepository probes = server.getProbes();
+  private final StreamingRig rig = server.getRig();
+  private final PlaybackSessionService playback = server.getPlayback();
+
+  // Each copy lists 720p, 480p and 360p below its own 1080p picture. Every entry announces one
+  // range and none announces Dolby Vision, so a player reads them as one ladder.
+  @ParameterizedTest(name = "{0}")
+  @MethodSource("copiesWhoseRangeAWorkerEncodes")
+  @DisplayName(
+      "Should encode every lower variant in the copy's range and bit depth when a verified encoder"
+          + " writes that range and the client plays it")
+  void shouldEncodeEveryLowerVariantInTheCopysRangeAndBitDepthWhenAVerifiedEncoderWritesThatRange(
+      CopyLadder ladder) {
+    workers.setTargetEncoders(ExecutionTargetId.LOCAL, List.of(x265(EVERY_ENCODE_FEATURE)));
+    probes.setDefaultProbe(ladder.source());
+
+    var copy = accepted(playback.start(server.startAuto(ladder.client())));
+
+    var entries = server.streamInfEntries(copy);
+    var lowerEntries = entries.subList(1, entries.size());
+    assertThat(sessionOf(copy).getTranscodeDecision().transcodeMode().copiesVideo()).isTrue();
+    assertThat(sessionOf(copy).getVariants())
+        .extracting(QualityVariant::label)
+        .containsExactly("720p", "480p", "360p");
+    assertThat(entries)
+        .hasSize(4)
+        .extracting(LowerVariantsInTheCopysRangeTest::rangeOf)
+        .containsOnly(ladder.range());
+    assertThat(entries).noneMatch(entry -> entry.contains("SUPPLEMENTAL-CODECS"));
+    assertThat(videoCodecOf(entries.getFirst())).startsWith("hvc1.");
+    assertThat(lowerEntries)
+        .hasSize(3)
+        .allSatisfy(entry -> assertThat(videoCodecOf(entry)).startsWith(MAIN_10_H265));
+    assertThat(sessionOf(copy).decisionOf("720p").plannedVideoOutput())
+        .isInstanceOfSatisfying(
+            PlannedVideoOutput.Encode.class,
+            encode -> {
+              assertThat(encode.codecProfile()).contains(EncodeCodecProfile.HEVC_MAIN_10);
+              assertThat(encode.dynamicRange())
+                  .isEqualTo(
+                      VideoPlaybackFactsFixture.rangeWithoutEnhancement(
+                          CompatibleBase.valueOf(ladder.range().name())));
+              assertThat(encode.bitDepth()).isEqualTo(10);
+              assertThat(encode.masteringDisplay().isPresent())
+                  .isEqualTo(ladder.range() == VideoRange.PQ);
+            });
+  }
+
+  static Stream<CopyLadder> copiesWhoseRangeAWorkerEncodes() {
+    return Stream.of(
+        ladder("HDR10").source(hevc(CompatibleBase.PQ)).range(VideoRange.PQ).build(),
+        ladder("HDR10+")
+            .source(
+                hevcSource(
+                    new VideoDynamicRange(
+                        CompatibleBase.PQ, Presence.PRESENT, new DolbyVision.Absent())))
+            .range(VideoRange.PQ)
+            .build(),
+        ladder("HLG").source(hevc(CompatibleBase.HLG)).range(VideoRange.HLG).build(),
+        ladder("10-bit SDR").source(hevc(CompatibleBase.SDR)).range(VideoRange.SDR).build(),
+        ladder("Dolby Vision 8.1, copied without it for a client that declares PQ alone")
+            .source(dolbyVisionSource(DolbyVisionProfile.PROFILE_8_1))
+            .range(VideoRange.PQ)
+            .client(clientThatPlaysNoDolbyVision())
+            .build(),
+        ladder("Dolby Vision 8.2 on a 10-bit SDR base")
+            .source(
+                hevcSource(
+                    new VideoDynamicRange(
+                        CompatibleBase.SDR,
+                        Presence.ABSENT,
+                        new DolbyVision.Present(
+                            Optional.of(
+                                DolbyVisionConfiguration.builder()
+                                    .profile(OptionalInt.of(8))
+                                    .level(OptionalInt.of(DOLBY_VISION_LEVEL))
+                                    .baseLayerCompatibilityId(OptionalInt.of(2))
+                                    .baseLayer(true)
+                                    .rpu(true)
+                                    .build()),
+                            Presence.PRESENT))))
+            .range(VideoRange.SDR)
+            .build());
+  }
+
+  // No encode writes Dolby Vision (ADR 0013), so a lower variant would take a television out of
+  // its Dolby Vision mode. The encoder and the client here list lower variants beside an HDR10
+  // copy.
+  @ParameterizedTest(name = "{0}")
+  @MethodSource("copiesThatThePlaylistDescribesAsDolbyVision")
+  @DisplayName("Should list the copy alone when the playlist describes the copy as Dolby Vision")
+  void shouldListTheCopyAloneWhenThePlaylistDescribesTheCopyAsDolbyVision(
+      DolbyVisionCopy dolbyVision) {
+    workers.setTargetEncoders(ExecutionTargetId.LOCAL, List.of(x265(EVERY_ENCODE_FEATURE)));
+    probes.setDefaultProbe(dolbyVision.source());
+
+    var copy = accepted(playback.start(server.startAuto(clientThatPlaysEveryRange())));
+
+    assertThatTheCopyPlaysAlone(copy);
+    assertThat(server.streamInfEntries(copy))
+        .singleElement()
+        .satisfies(entry -> {
+          assertThat(videoCodecOf(entry)).startsWith(dolbyVision.sampleEntry() + ".");
+          assertThat(supplementalCodecsOf(entry)).isEqualTo(dolbyVision.supplementalCodecs());
+          assertThat(rangeOf(entry)).isEqualTo(dolbyVision.range());
+        });
+  }
+
+  static Stream<DolbyVisionCopy> copiesThatThePlaylistDescribesAsDolbyVision() {
+    return Stream.of(
+        dolbyVisionCopy("Dolby Vision 8.1")
+            .source(dolbyVisionSource(DolbyVisionProfile.PROFILE_8_1))
+            .range(VideoRange.PQ)
+            .supplementalCodecs(Optional.of("dvh1.08.06/db1p"))
+            .build(),
+        dolbyVisionCopy("Dolby Vision 8.4")
+            .source(dolbyVisionSource(DolbyVisionProfile.PROFILE_8_4))
+            .range(VideoRange.HLG)
+            .supplementalCodecs(Optional.of("dvh1.08.06/db4h"))
+            .build(),
+        dolbyVisionCopy("single-track Dolby Vision 7, converted to 8.1")
+            .source(singleTrackProfile7Source())
+            .range(VideoRange.PQ)
+            .supplementalCodecs(Optional.of("dvh1.08.06/db1p"))
+            .build(),
+        dolbyVisionCopy("Dolby Vision 5 in its own sample entry")
+            .source(dolbyVisionSource(DolbyVisionProfile.PROFILE_5))
+            .range(VideoRange.PQ)
+            .sampleEntry("dvh1")
+            .build());
+  }
+
+  // #58: H.265 Main 10 holds only 10 bits, so a lower variant in it beside an HDR10 copy is a PQ
+  // encode, and its playlist entry names Main 10 and PQ as its job writes them.
+  @Test
+  @DisplayName(
+      "Should pair H.265 Main 10 with a 10-bit PQ encode in every lower variant when the lower"
+          + " variants beside an HDR10 copy encode H.265")
+  void shouldPairH265Main10WithATenBitPqEncodeInEveryLowerVariantWhenTheyEncodeH265() {
+    workers.setTargetEncoders(
+        ExecutionTargetId.LOCAL, List.of(x265(EVERY_ENCODE_FEATURE), encoder("h264", "libx264")));
+    probes.setDefaultProbe(hevc(CompatibleBase.PQ));
+
+    var copy =
+        accepted(
+            playback.start(
+                server.startAuto(
+                    clientWith(
+                        hevcEntryBuilder().compatibleBases(EVERY_RANGE).build(),
+                        h264EntryBuilder().build()))));
+
+    var session = sessionOf(copy);
+    assertThat(session.getVariants())
+        .isNotEmpty()
+        .allSatisfy(variant -> {
+          var decision = session.decisionOf(variant.label());
+          assertThat(decision.encodeCodecProfile()).contains(EncodeCodecProfile.HEVC_MAIN_10);
+          assertThat(decision.videoEncodeFormat()).isEqualTo(EncodeFormat.hdr(VideoRange.PQ));
+        });
+    var entries = server.streamInfEntries(copy);
+    assertThat(entries)
+        .extracting(LowerVariantsInTheCopysRangeTest::rangeOf)
+        .containsOnly(VideoRange.PQ);
+    assertThat(entries.subList(1, entries.size()))
+        .isNotEmpty()
+        .allSatisfy(entry -> assertThat(videoCodecOf(entry)).startsWith(MAIN_10_H265));
+  }
+
+  // ADR 0049: an output fits one capability entry. Each lower variant is sized by an entry that
+  // plays the lower variants' own range and bit depth, so a client whose entry for the copy's codec
+  // family plays PQ alone still gets PQ lower variants.
+  @Test
+  @DisplayName(
+      "Should fit every lower variant to the capability entry that plays the copy's range when no"
+          + " entry of the copy's codec family plays SDR")
+  void shouldFitEveryLowerVariantToTheEntryThatPlaysTheCopysRangeWhenNoEntryOfItsFamilyPlaysSdr() {
+    workers.setTargetEncoders(ExecutionTargetId.LOCAL, List.of(x265(EVERY_ENCODE_FEATURE)));
+    probes.setDefaultProbe(hevc(CompatibleBase.PQ));
+
+    var copy =
+        accepted(
+            playback.start(
+                server.startAuto(
+                    clientWith(
+                        hevcEntryBuilder().compatibleBases(List.of(CompatibleBase.PQ)).build()))));
+
+    var session = sessionOf(copy);
+    assertThat(session.getVariants())
+        .extracting(QualityVariant::label)
+        .containsExactly("720p", "480p", "360p");
+    assertThat(session.decisionOf("720p").videoEncodeFormat())
+        .isEqualTo(EncodeFormat.hdr(VideoRange.PQ));
+    assertThat(server.streamInfEntries(copy))
+        .hasSize(4)
+        .extracting(LowerVariantsInTheCopysRangeTest::rangeOf)
+        .containsOnly(VideoRange.PQ);
+  }
+
+  @Test
+  @DisplayName(
+      "Should plan the copy's PQ range with the source's static metadata in a lower variant's job"
+          + " when the player first requests one of its segments")
+  void shouldPlanTheCopysPqRangeInALowerVariantsJobWhenThePlayerFirstRequestsOneOfItsSegments() {
+    workers.setTargetEncoders(ExecutionTargetId.LOCAL, List.of(x265(EVERY_ENCODE_FEATURE)));
+    probes.setDefaultProbe(
+        hevcSourceWith(
+            hevcFacts()
+                .dynamicRange(VideoPlaybackFactsFixture.rangeWithoutEnhancement(CompatibleBase.PQ))
+                .masteringDisplay(Optional.of(VideoPlaybackFactsFixture.MASTERING_DISPLAY))
+                .contentLightLevel(Optional.of(VideoPlaybackFactsFixture.CONTENT_LIGHT_LEVEL))
+                .build()));
+    var copy = accepted(playback.start(server.startAuto(clientThatPlaysEveryRange())));
+    var registration = sessionOf(copy).getRegistration();
+
+    rig.lifecycle().prepareRequestedVariant(registration, "480p", "480p/segment0.m4s");
+
+    assertThat(workers.getStartedRequests())
+        .hasSize(2)
+        .last()
+        .satisfies(lower -> {
+          assertThat(lower.variantLabel()).isEqualTo("480p");
+          assertThat(lower.transcodeDecision().plannedVideoOutput())
+              .isEqualTo(
+                  PlannedVideoOutput.Encode.builder()
+                      .codecProfile(Optional.of(EncodeCodecProfile.HEVC_MAIN_10))
+                      .dynamicRange(
+                          VideoPlaybackFactsFixture.rangeWithoutEnhancement(CompatibleBase.PQ))
+                      .bitDepth(10)
+                      .chromaSubsampling(ChromaSubsampling.CHROMA_420)
+                      .masteringDisplay(Optional.of(VideoPlaybackFactsFixture.MASTERING_DISPLAY))
+                      .contentLightLevel(Optional.of(VideoPlaybackFactsFixture.CONTENT_LIGHT_LEVEL))
+                      .build());
+        });
+  }
+
+  // The web player moves only between variants of one codec family and one range, so the lower
+  // variants take the copy's codec family even when the codec preference puts another family
+  // first: here a worker encodes AV1 in hardware, and the client plays AV1 in every range.
+  @ParameterizedTest(name = "{0}")
+  @MethodSource("copiesBesideAPreferredAv1Encoder")
+  @DisplayName(
+      "Should encode every lower variant in the copy's codec family when the codec preference puts"
+          + " another codec family first")
+  void shouldEncodeEveryLowerVariantInTheCopysCodecFamilyWhenThePreferencePutsAnotherFamilyFirst(
+      CopyFamily copyFamily) {
+    workerVerifies(av1Nvenc(), x265(EVERY_ENCODE_FEATURE), encoder("h264", "libx264"));
+    probes.setDefaultProbe(copyFamily.source());
+
+    var copy = accepted(playback.start(server.startAuto(clientThatPlaysEveryRange())));
+
+    var session = sessionOf(copy);
+    var entries = server.streamInfEntries(copy);
+    assertThat(session.getTranscodeDecision().transcodeMode().copiesVideo()).isTrue();
+    assertThat(session.getVariants())
+        .extracting(QualityVariant::label)
+        .containsExactly("720p", "480p", "360p");
+    assertThat(session.getVariants())
+        .allSatisfy(variant ->
+            assertThat(session.decisionOf(variant.label()).encodeCodecProfile())
+                .contains(copyFamily.lowerVariantProfile()));
+    assertThat(entries)
+        .hasSize(4)
+        .allSatisfy(
+            entry -> assertThat(videoCodecOf(entry)).startsWith(copyFamily.sampleEntry() + "."));
+    assertThat(entries)
+        .extracting(LowerVariantsInTheCopysRangeTest::rangeOf)
+        .containsOnly(copyFamily.range());
+  }
+
+  static Stream<CopyFamily> copiesBesideAPreferredAv1Encoder() {
+    return Stream.of(
+        copyFamily("an H.265 HDR10 copy")
+            .source(hevc(CompatibleBase.PQ))
+            .lowerVariantProfile(EncodeCodecProfile.HEVC_MAIN_10)
+            .sampleEntry("hvc1")
+            .range(VideoRange.PQ)
+            .build(),
+        copyFamily("an H.264 SDR copy")
+            .source(defaultProbeBuilder().audioChannels(OptionalInt.of(2)).build())
+            .lowerVariantProfile(EncodeCodecProfile.H264_HIGH)
+            .sampleEntry("avc1")
+            .range(VideoRange.SDR)
+            .build());
+  }
+
+  // The fallback is no lower variants, never ones in another codec family or in SDR: the copy
+  // plays alone, as it does in a fixed quality. The hardware AV1 encoder here writes every range,
+  // and the client plays AV1 in every range.
+  @ParameterizedTest(name = "{0}")
+  @MethodSource("copiesWhoseCodecFamilyNoVerifiedEncoderWritesInTheirRange")
+  @DisplayName(
+      "Should list the copy alone when no verified encoder writes the copy's codec family in the"
+          + " copy's range and bit depth")
+  void shouldListTheCopyAloneWhenNoVerifiedEncoderWritesItsCodecFamilyInItsRangeAndBitDepth(
+      CopyAlone copyAlone) {
+    workerVerifies(copyAlone.encoders().toArray(WorkerVerifiedEncoder[]::new));
+    probes.setDefaultProbe(copyAlone.source());
+
+    var copy = accepted(playback.start(server.startAuto(copyAlone.client())));
+
+    assertThatTheCopyPlaysAlone(copy);
+  }
+
+  static Stream<CopyAlone> copiesWhoseCodecFamilyNoVerifiedEncoderWritesInTheirRange() {
+    return Stream.of(
+        copyAlone("an H.265 HDR10 copy beside AV1 and H.264 encoders")
+            .source(hevc(CompatibleBase.PQ))
+            .encoder(av1Nvenc())
+            .encoder(encoder("h264", "libx264"))
+            .build(),
+        copyAlone("an H.265 HDR10 copy beside an H.265 encoder without PQ")
+            .source(hevc(CompatibleBase.PQ))
+            .encoder(av1Nvenc())
+            .encoder(x265(without(VideoEncodeFeature.PQ)))
+            .build(),
+        copyAlone("an H.265 HLG copy beside an H.265 encoder without HLG")
+            .source(hevc(CompatibleBase.HLG))
+            .encoder(av1Nvenc())
+            .encoder(x265(without(VideoEncodeFeature.HLG)))
+            .build(),
+        copyAlone("a 10-bit SDR H.265 copy beside an H.265 encoder without 10 bits")
+            .source(hevc(CompatibleBase.SDR))
+            .encoder(av1Nvenc())
+            .encoder(x265(without(VideoEncodeFeature.TEN_BIT)))
+            .build(),
+        copyAlone("Dolby Vision 8.1, copied without it, beside an H.265 encoder without PQ")
+            .source(dolbyVisionSource(DolbyVisionProfile.PROFILE_8_1))
+            .client(clientThatPlaysNoDolbyVision())
+            .encoder(av1Nvenc())
+            .encoder(x265(without(VideoEncodeFeature.PQ)))
+            .build(),
+        copyAlone("an H.264 SDR copy beside AV1 and H.265 encoders")
+            .source(defaultProbeBuilder().audioChannels(OptionalInt.of(2)).build())
+            .encoder(av1Nvenc())
+            .encoder(x265(EVERY_ENCODE_FEATURE))
+            .build());
+  }
+
+  // An encode forces H.264 High (ADR 0013), which an entry that lists H.264 Main alone refuses,
+  // while it accepts the Main copy. The client plays AV1, which the worker encodes in hardware.
+  @Test
+  @DisplayName(
+      "Should list the copy alone when no capability entry accepts an encode in the copy's codec"
+          + " family")
+  void shouldListTheCopyAloneWhenNoCapabilityEntryAcceptsAnEncodeInTheCopysCodecFamily() {
+    workerVerifies(av1Nvenc(), x265(EVERY_ENCODE_FEATURE), encoder("h264", "libx264"));
+    probes.setDefaultProbe(
+        defaultProbeBuilder()
+            .audioChannels(OptionalInt.of(2))
+            .videoPlaybackFacts(
+                Optional.of(
+                    VideoPlaybackFactsFixture.sdrH264FactsBuilder()
+                        .streamIndex(0)
+                        .frameRateRule(
+                            VideoPlaybackFactsFixture.declaredRateRule(new Fraction(24, 1)))
+                        .codecString(Optional.of("avc1.4d4028"))
+                        .videoProperties(
+                            Optional.of(
+                                VideoPlaybackFactsFixture.h264HighPropertiesBuilder()
+                                    .codecProfile(Optional.of(VideoCodecProfile.H264_MAIN))
+                                    .build()))
+                        .build()))
+            .build());
+    var mainAlone =
+        h264EntryBuilder()
+            .codecProfiles(
+                List.of(
+                    VideoCodecProfileCapability.builder()
+                        .profile(VideoCodecProfile.H264_MAIN)
+                        .maxLevel(52)
+                        .build()))
+            .build();
+
+    var copy =
+        accepted(
+            playback.start(
+                server.startAuto(
+                    defaultDeclarationBuilder()
+                        .video(
+                            List.of(
+                                mainAlone, av1EntryBuilder().compatibleBases(EVERY_RANGE).build()))
+                        .build())));
+
+    assertThatTheCopyPlaysAlone(copy);
+  }
+
+  // ADR 0009: a stream session without a copy encodes its whole ladder in the codec family that
+  // the codec preference puts first. The client here declares no H.264 entry, so the H.264 source
+  // is not copied.
+  @Test
+  @DisplayName(
+      "Should encode the whole ladder in the preferred codec family when the stream session copies"
+          + " no video")
+  void shouldEncodeTheWholeLadderInThePreferredCodecFamilyWhenTheStreamSessionCopiesNoVideo() {
+    workerVerifies(av1Nvenc(), x265(EVERY_ENCODE_FEATURE), encoder("h264", "libx264"));
+    probes.setDefaultProbe(defaultProbeBuilder().audioChannels(OptionalInt.of(2)).build());
+
+    var encode =
+        accepted(
+            playback.start(
+                server.startAuto(
+                    defaultDeclarationBuilder()
+                        .video(
+                            List.of(
+                                hevcEntryBuilder().compatibleBases(EVERY_RANGE).build(),
+                                av1EntryBuilder().compatibleBases(EVERY_RANGE).build()))
+                        .build())));
+
+    var session = sessionOf(encode);
+    assertThat(session.getTranscodeDecision().transcodeMode().copiesVideo()).isFalse();
+    assertThat(session.getTranscodeDecision().encodeCodecProfile())
+        .contains(EncodeCodecProfile.AV1_MAIN);
+    assertThat(server.streamInfEntries(encode))
+        .isNotEmpty()
+        .allSatisfy(entry -> assertThat(videoCodecOf(entry)).startsWith("av01."));
+  }
+
+  // The fallback is no lower variants, never SDR ones: the copy plays alone, as it does in a fixed
+  // quality.
+  @ParameterizedTest(name = "{0}")
+  @MethodSource("copiesWhoseRangeNoVerifiedEncoderWrites")
+  @DisplayName(
+      "Should list the copy alone when no verified encoder lists the encode features that the"
+          + " copy's range and bit depth need")
+  void shouldListTheCopyAloneWhenNoVerifiedEncoderListsTheEncodeFeaturesThatItsRangeNeeds(
+      CopyAlone copyAlone) {
+    workers.setTargetEncoders(ExecutionTargetId.LOCAL, copyAlone.encoders());
+    probes.setDefaultProbe(copyAlone.source());
+
+    var copy = accepted(playback.start(server.startAuto(copyAlone.client())));
+
+    assertThatTheCopyPlaysAlone(copy);
+  }
+
+  static Stream<CopyAlone> copiesWhoseRangeNoVerifiedEncoderWrites() {
+    return Stream.of(
+        copyAlone("HDR10 beside encoders that list no encode feature")
+            .source(hevc(CompatibleBase.PQ))
+            .encoder(x265(Set.of()))
+            .encoder(encoder("h264", "libx264"))
+            .build());
+  }
+
+  // ADR 0050: a lower variant encodes only once the player requests it, so a busy worker's verified
+  // encoder counts when the server lists it. Its job then runs only where an encoder lists the
+  // features, and no SDR encode on a free worker replaces it.
+  @Test
+  @DisplayName(
+      "Should list a busy worker's PQ lower variants and start one only on that worker when the"
+          + " free worker's encoder writes 8-bit SDR alone")
+  void shouldStartABusyWorkersPqLowerVariantOnlyOnThatWorkerWhenTheFreeWorkerWritesSdrAlone() {
+    workers.setExecutionTargets(List.of(SDR_WORKER, HDR_WORKER));
+    workers.setTargetEncoders(SDR_WORKER, List.of(encoder("h264", "libx264")));
+    workers.setTargetEncoders(HDR_WORKER, List.of(x265(EVERY_ENCODE_FEATURE)));
+    workers.limitJobSlots(HDR_WORKER, 0);
+    probes.setDefaultProbe(hevc(CompatibleBase.PQ));
+    var copy = accepted(playback.start(server.startAuto(clientThatPlaysEveryRange())));
+    var registration = sessionOf(copy).getRegistration();
+
+    rig.lifecycle().prepareRequestedVariant(registration, "720p", "720p/segment0.m4s");
+    var startedWhileBusy = workers.getStartedRequests().size();
+    var runningWhileBusy = workers.isRunning(registration, "720p");
+    workers.limitJobSlots(HDR_WORKER, 1);
+    rig.lifecycle().prepareRequestedVariant(registration, "720p", "720p/segment0.m4s");
+
+    assertThat(server.streamInfEntries(copy))
+        .hasSize(4)
+        .extracting(LowerVariantsInTheCopysRangeTest::rangeOf)
+        .containsOnly(VideoRange.PQ);
+    assertThat(startedWhileBusy).isEqualTo(1);
+    assertThat(runningWhileBusy).isFalse();
+    assertThat(workers.runningExecutionTarget(registration, "720p")).contains(HDR_WORKER);
+    assertThat(workers.getStartedRequests().getLast().transcodeDecision().videoEncodeFormat())
+        .isEqualTo(EncodeFormat.hdr(VideoRange.PQ));
+  }
+
+  // Recovery reads the failure that each variant's own decision repeats, so a lower variant's
+  // failure ends only that variant's recovery.
+  @Test
+  @DisplayName(
+      "Should end recovery for a lower variant and keep recovering the copy when only the lower"
+          + " variant's job attempts fail for good")
+  void shouldEndRecoveryForALowerVariantAndKeepTheCopysWhenOnlyTheLowerVariantFailsForGood() {
+    var copy =
+        server.startAnHdr10CopyBesideLowerVariants(server.startAuto(clientThatPlaysEveryRange()));
+    var registration = sessionOf(copy).getRegistration();
+    var lowerVariantRequest =
+        rig.lifecycle().prepareRequestedVariant(registration, "720p", "720p/segment0.m4s");
+    workers.failTerminally(registration, "720p", TranscodeFailure.OUTPUT_MISMATCH);
+
+    var lowerVariantRecovery = rig.lifecycle().recoverResolved(lowerVariantRequest).result();
+    var copyRequest =
+        rig.lifecycle()
+            .prepareRequestedVariant(registration, StreamSession.defaultVariant(), "segment0.m4s");
+
+    assertThat(lowerVariantRecovery).isEqualTo(RecoveryResult.FAILED_TERMINALLY);
+    assertThat(rig.lifecycle().recoverResolved(copyRequest).result())
+        .isEqualTo(RecoveryResult.WAITING);
+  }
+
+  private void assertThatTheCopyPlaysAlone(PlaybackSessionSnapshot copy) {
+    var session = sessionOf(copy);
+    assertThat(session.getTranscodeDecision().transcodeMode().copiesVideo()).isTrue();
+    assertThat(session.getVariants()).isEmpty();
+    assertThat(server.streamInfEntries(copy)).hasSize(1);
+  }
+
+  // ADR 0050 for an AV1 copy: a hardware AV1 encoder that writes every range runs beside H.265 and
+  // H.264 encoders, and the client plays AV1 in every range at 10 bits.
+  @ParameterizedTest(name = "{0}")
+  @MethodSource("av1Copies")
+  @DisplayName(
+      "Should encode every lower variant of an AV1 copy in AV1 in the copy's range and bit depth"
+          + " when a verified AV1 encoder writes them")
+  void shouldEncodeEveryLowerVariantOfAnAv1CopyInAv1WhenAVerifiedAv1EncoderWritesItsFormat(
+      Av1Copy av1Copy) {
+    workerVerifies(av1Nvenc(), x265(EVERY_ENCODE_FEATURE), encoder("h264", "libx264"));
+    probes.setDefaultProbe(av1Copy.source());
+
+    var copy = accepted(playback.start(server.startAuto(clientThatPlaysEveryRange())));
+
+    var session = sessionOf(copy);
+    assertThat(session.getTranscodeDecision().transcodeMode().copiesVideo()).isTrue();
+    assertThat(session.getVariants())
+        .extracting(QualityVariant::label)
+        .containsExactly("720p", "480p", "360p");
+    assertThat(session.getVariants())
+        .allSatisfy(variant -> {
+          var decision = session.decisionOf(variant.label());
+          assertThat(decision.encodeCodecProfile()).contains(EncodeCodecProfile.AV1_MAIN);
+          assertThat(decision.videoEncodeFormat()).isEqualTo(av1Copy.format());
+        });
+    assertThat(server.streamInfEntries(copy))
+        .hasSize(4)
+        .allSatisfy(entry -> {
+          assertThat(videoCodecOf(entry)).startsWith("av01.");
+          assertThat(rangeOf(entry)).isEqualTo(av1Copy.format().range());
+        });
+  }
+
+  static Stream<Av1Copy> av1Copies() {
+    return Stream.of(
+        new Av1Copy(
+            "an 8-bit SDR AV1 copy", av1Source(CompatibleBase.SDR, 8), EncodeFormat.SDR_8_BIT),
+        new Av1Copy(
+            "a 10-bit SDR AV1 copy", av1Source(CompatibleBase.SDR, 10), EncodeFormat.SDR_10_BIT),
+        new Av1Copy(
+            "an HDR10 AV1 copy",
+            av1Source(CompatibleBase.PQ, 10),
+            EncodeFormat.hdr(VideoRange.PQ)));
+  }
+
+  /** An AV1 copy with the format that its lower variants keep. */
+  private record Av1Copy(
+      @NonNull String name, @NonNull MediaProbe source, @NonNull EncodeFormat format) {
+
+    @Override
+    public String toString() {
+      return name;
+    }
+  }
+
+  /** A copy that lists lower variants on this client, with the range that its entries announce. */
+  @Builder(builderMethodName = "copyLadderBuilder")
+  private record CopyLadder(
+      @NonNull String name,
+      @NonNull MediaProbe source,
+      @NonNull VideoRange range,
+      @NonNull ClientCapabilityDeclaration client) {
+
+    @Override
+    public String toString() {
+      return name;
+    }
+  }
+
+  private static CopyLadder.CopyLadderBuilder ladder(String name) {
+    return CopyLadder.copyLadderBuilder().name(name).client(clientThatPlaysEveryRange());
+  }
+
+  /** A copy with the encode that its lower variants run and what each playlist entry announces. */
+  @Builder(builderMethodName = "copyFamilyBuilder")
+  private record CopyFamily(
+      @NonNull String name,
+      @NonNull MediaProbe source,
+      @NonNull EncodeCodecProfile lowerVariantProfile,
+      @NonNull String sampleEntry,
+      @NonNull VideoRange range) {
+
+    @Override
+    public String toString() {
+      return name;
+    }
+  }
+
+  private static CopyFamily.CopyFamilyBuilder copyFamily(String name) {
+    return CopyFamily.copyFamilyBuilder().name(name);
+  }
+
+  /** A copy that keeps its Dolby Vision, with what its playlist entry announces. */
+  @Builder(builderMethodName = "dolbyVisionCopyBuilder")
+  private record DolbyVisionCopy(
+      @NonNull String name,
+      @NonNull MediaProbe source,
+      @NonNull VideoRange range,
+      @NonNull String sampleEntry,
+      @NonNull Optional<String> supplementalCodecs) {
+
+    @Override
+    public String toString() {
+      return name;
+    }
+  }
+
+  private static DolbyVisionCopy.DolbyVisionCopyBuilder dolbyVisionCopy(String name) {
+    return DolbyVisionCopy.dolbyVisionCopyBuilder()
+        .name(name)
+        .sampleEntry("hvc1")
+        .supplementalCodecs(Optional.empty());
+  }
+
+  /** A copy that lists no lower variants beside these encoders and on this client. */
+  @Builder(builderMethodName = "copyAloneBuilder")
+  private record CopyAlone(
+      @NonNull String name,
+      @NonNull MediaProbe source,
+      @Singular List<WorkerVerifiedEncoder> encoders,
+      @NonNull ClientCapabilityDeclaration client) {
+
+    @Override
+    public String toString() {
+      return name;
+    }
+  }
+
+  private static CopyAlone.CopyAloneBuilder copyAlone(String name) {
+    return CopyAlone.copyAloneBuilder().name(name).client(clientThatPlaysEveryRange());
+  }
+
+  // An entry without VIDEO-RANGE announces SDR (RFC 8216).
+  private static VideoRange rangeOf(String streamInf) {
+    var matcher = VIDEO_RANGE_ATTRIBUTE.matcher(streamInf);
+    if (!matcher.find()) {
+      return VideoRange.SDR;
+    }
+
+    return VideoRange.valueOf(matcher.group(1));
+  }
+
+  private static String videoCodecOf(String streamInf) {
+    var matcher = CODECS_ATTRIBUTE.matcher(streamInf);
+    assertThat(matcher.find()).as("CODECS in %s", streamInf).isTrue();
+    return matcher.group(1);
+  }
+
+  private static Optional<String> supplementalCodecsOf(String streamInf) {
+    var matcher = Pattern.compile("SUPPLEMENTAL-CODECS=\"([^\"]+)\"").matcher(streamInf);
+    if (!matcher.find()) {
+      return Optional.empty();
+    }
+
+    return Optional.of(matcher.group(1));
+  }
+
+  // The same client without a Dolby Vision profile, so it gets a Dolby Vision source's copy with
+  // the Dolby Vision stripped.
+  private static ClientCapabilityDeclaration clientThatPlaysNoDolbyVision() {
+    return clientWith(
+        hevcEntryBuilder().compatibleBases(EVERY_RANGE).hdr10Plus(true).build(),
+        av1EntryBuilder().compatibleBases(EVERY_RANGE).build());
+  }
+
+  private static Set<VideoEncodeFeature> without(VideoEncodeFeature feature) {
+    var features = EnumSet.allOf(VideoEncodeFeature.class);
+    features.remove(feature);
+    return features;
+  }
+
+  // Lists these verified encoders on the one connected worker, which encodes no other codec family.
+  private void workerVerifies(WorkerVerifiedEncoder... encoders) {
+    var families =
+        Arrays.stream(encoders)
+            .map(encoder -> encoder.backend().codecFamily())
+            .collect(Collectors.toUnmodifiableSet());
+    workers.setEncodableVideoCodecFamilies(families);
+    workers.setVerifiedVideoCodecFamiliesByWorker(
+        List.of(
+            WorkerVerifiedCodecFamilies.builder()
+                .workerId(UUID.randomUUID())
+                .codecFamilies(families)
+                .build()));
+    workers.setTargetEncoders(ExecutionTargetId.LOCAL, List.of(encoders));
+  }
+
+  // A single-track profile 7 source: its record names profile 7 with an enhancement layer at level
+  // 6, and its RPUs ride in the one video stream, each at the end of its own picture's sample.
+  private static MediaProbe singleTrackProfile7Source() {
+    return hevcSource(
+        new VideoDynamicRange(
+            CompatibleBase.PQ,
+            Presence.ABSENT,
+            new DolbyVision.Present(
+                Optional.of(
+                    DolbyVisionConfiguration.builder()
+                        .profile(OptionalInt.of(7))
+                        .level(OptionalInt.of(DOLBY_VISION_LEVEL))
+                        .baseLayerCompatibilityId(OptionalInt.of(6))
+                        .baseLayer(true)
+                        .enhancementLayer(true)
+                        .rpu(true)
+                        .build()),
+                Presence.PRESENT,
+                Optional.of(
+                    DolbyVisionRpuHeader.builder()
+                        .vdrRpuProfile(1)
+                        .enhancementLayerSpatialResamplingFilter(true)
+                        .vdrBitDepth(12)
+                        .build()),
+                DolbyVisionRpuPlacement.AFTER_OWN_PICTURE)));
+  }
+
+  // AV1 Main at 24 fps in the compatible base, with neither HDR10+ nor Dolby Vision.
+  private static MediaProbe av1Source(CompatibleBase base, int bitDepth) {
+    return defaultProbeBuilder()
+        .audioChannels(OptionalInt.of(2))
+        .containerFormat(Optional.of("matroska,webm"))
+        .videoCodec("av1")
+        .videoPlaybackFacts(
+            Optional.of(
+                VideoPlaybackFactsFixture.sdrH264FactsBuilder()
+                    .streamIndex(0)
+                    .frameRateRule(VideoPlaybackFactsFixture.declaredRateRule(new Fraction(24, 1)))
+                    .codecFamily(Optional.of(ProbedCodecFamily.AV1))
+                    .bitDepth(OptionalInt.of(bitDepth))
+                    .codecString(Optional.of("av01.0.08M.%02d".formatted(bitDepth)))
+                    .dynamicRange(VideoPlaybackFactsFixture.rangeWithoutEnhancement(base))
+                    .videoProperties(
+                        Optional.of(
+                            VideoStreamProperties.builder()
+                                .codecProfile(Optional.of(VideoCodecProfile.AV1_MAIN))
+                                .codecLevel(OptionalInt.of(40))
+                                .codecTier(Optional.of(VideoCodecTier.MAIN))
+                                .firstFramesRead(true)
+                                .build()))
+                    .build()))
+        .build();
+  }
+}

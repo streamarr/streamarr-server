@@ -1,6 +1,7 @@
 package com.streamarr.server.services.streaming.remote;
 
 import com.streamarr.server.domain.streaming.ExecutionTargetId;
+import com.streamarr.server.domain.streaming.StreamSession;
 import com.streamarr.server.domain.streaming.TranscodeFailure;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -19,7 +20,10 @@ import lombok.NonNull;
  */
 @Builder(toBuilder = true, access = AccessLevel.PRIVATE)
 record KnownFailures(
-    @NonNull Optional<TranscodeFailure> terminal,
+    // The failure that every replacement attempt would repeat. The default variant, such as a copy,
+    // and the ladder, such as the copy's lower variants, run separate decisions (ADR 0050).
+    @NonNull Optional<TranscodeFailure> terminalOfTheDefaultVariant,
+    @NonNull Optional<TranscodeFailure> terminalOfTheLadder,
     // The labels of the variants whose hardware encoder failed (ADR 0044).
     @NonNull Set<String> failedHardwareVariants,
     // The worker that refused a start as full, by job attempt, until recovery takes it.
@@ -29,7 +33,8 @@ record KnownFailures(
 
   static final KnownFailures NONE =
       builder()
-          .terminal(Optional.empty())
+          .terminalOfTheDefaultVariant(Optional.empty())
+          .terminalOfTheLadder(Optional.empty())
           .failedHardwareVariants(Set.of())
           .startsRefusedAsFull(Map.of())
           .stopsToMakeRoom(Map.of())
@@ -41,8 +46,16 @@ record KnownFailures(
     stopsToMakeRoom = Map.copyOf(stopsToMakeRoom);
   }
 
-  KnownFailures withTerminal(TranscodeFailure reason) {
-    return toBuilder().terminal(Optional.of(reason)).build();
+  KnownFailures withTerminal(String variantLabel, TranscodeFailure reason) {
+    return StreamSession.defaultVariant().equals(variantLabel)
+        ? toBuilder().terminalOfTheDefaultVariant(Optional.of(reason)).build()
+        : toBuilder().terminalOfTheLadder(Optional.of(reason)).build();
+  }
+
+  Optional<TranscodeFailure> terminal(String variantLabel) {
+    return StreamSession.defaultVariant().equals(variantLabel)
+        ? terminalOfTheDefaultVariant
+        : terminalOfTheLadder;
   }
 
   KnownFailures withFailedHardwareEncoderOf(String variantLabel) {
