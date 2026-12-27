@@ -8,6 +8,7 @@ import com.streamarr.server.domain.auth.ProfileKind;
 import com.streamarr.server.domain.auth.ProfilePolicyTarget;
 import com.streamarr.server.graphql.Ids;
 import com.streamarr.server.graphql.cursor.ConnectionArguments;
+import com.streamarr.server.graphql.cursor.ManagerListCursors;
 import com.streamarr.server.graphql.cursor.PositionCursorCodec;
 import com.streamarr.server.graphql.cursor.RelayConnectionAdapter;
 import com.streamarr.server.graphql.dto.HouseholdProfile;
@@ -15,6 +16,7 @@ import com.streamarr.server.graphql.dto.ManagedProfile;
 import com.streamarr.server.graphql.dto.ProfileLockPreview;
 import com.streamarr.server.graphql.dto.ProfileManagerDetails;
 import com.streamarr.server.services.authorization.AuthorizationService;
+import com.streamarr.server.services.identity.ManagerListOrder;
 import com.streamarr.server.services.identity.ProfileLockPreviewService;
 import com.streamarr.server.services.identity.ProfileManagementQueryService;
 import com.streamarr.server.services.pagination.ListIdentity;
@@ -61,11 +63,12 @@ public class ProfileManagementResolver {
   public Connection<ProfileManagerDetails> profileManagers(
       @InputArgument String profileId, DataFetchingEnvironment dfe) {
     var profile = Ids.parseUuid(profileId);
-    var list = new ListIdentity("profile-managers", profile);
+    var list = ManagerListCursors.managersOf(profile);
     var page =
         profileManagementQueryService.profileManagers(
             authorizationService.currentIdentity(), profile, pageRequest(list, dfe));
-    return relayConnectionAdapter.toConnection(page, list, ProfileManagerDetails::from);
+    return relayConnectionAdapter.toKeyedConnection(
+        page.map(ProfileManagerDetails::from), list, ManagerListOrder.MANAGERS);
   }
 
   @DgsQuery

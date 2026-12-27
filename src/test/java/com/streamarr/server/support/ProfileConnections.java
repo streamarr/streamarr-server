@@ -1,5 +1,6 @@
 package com.streamarr.server.support;
 
+import com.streamarr.server.domain.auth.AccountInvitation;
 import com.streamarr.server.domain.auth.HouseholdRole;
 import com.streamarr.server.domain.auth.Profile;
 import com.streamarr.server.repositories.auth.AccountInvitationRepository;
@@ -8,6 +9,7 @@ import com.streamarr.server.services.auth.AccountInvitationService;
 import com.streamarr.server.services.auth.AccountInvitationService.AcceptInvitationCommand;
 import com.streamarr.server.services.identity.CredentialIssuanceService;
 import com.streamarr.server.services.identity.CredentialIssuanceService.IssueInvitationForProfileCommand;
+import com.streamarr.server.services.identity.CredentialIssuanceService.IssuedInvitation;
 import com.streamarr.server.support.AuthTestSupport.TestIdentity;
 import java.util.List;
 import java.util.UUID;
@@ -45,24 +47,34 @@ public final class ProfileConnections {
     return connect(profile, serverAdmin, List.of());
   }
 
+  /**
+   * The ServerAdmin issues an Account invitation for the Profile, which waits for its recipient.
+   */
+  public AccountInvitation invite(Profile profile, TestIdentity serverAdmin) {
+    return issue(profile, serverAdmin, List.of()).invitation();
+  }
+
+  private IssuedInvitation issue(
+      Profile profile, TestIdentity serverAdmin, List<UUID> householdIdsToRequestAgain) {
+    return credentialIssuance
+        .issueAccountInvitationForProfile(
+            auth.identityOf(serverAdmin),
+            IssueInvitationForProfileCommand.builder()
+                .recipientEmail(recipientEmail)
+                .householdRole(HouseholdRole.MEMBER)
+                .profileId(profile.getId())
+                .householdIdsToRequestAgain(householdIdsToRequestAgain)
+                .build())
+        .fold(
+            invitation -> invitation,
+            rejection -> {
+              throw new IllegalStateException("The invitation was refused: " + rejection);
+            });
+  }
+
   private UUID connect(
       Profile profile, TestIdentity serverAdmin, List<UUID> householdIdsToRequestAgain) {
-    var issued =
-        credentialIssuance
-            .issueAccountInvitationForProfile(
-                auth.identityOf(serverAdmin),
-                IssueInvitationForProfileCommand.builder()
-                    .recipientEmail(recipientEmail)
-                    .householdRole(HouseholdRole.MEMBER)
-                    .profileId(profile.getId())
-                    .householdIdsToRequestAgain(householdIdsToRequestAgain)
-                    .build())
-            .fold(
-                invitation -> invitation,
-                rejection -> {
-                  throw new IllegalStateException("The invitation was refused: " + rejection);
-                });
-
+    var issued = issue(profile, serverAdmin, householdIdsToRequestAgain);
     return accountInvitations
         .accept(
             AcceptInvitationCommand.builder()

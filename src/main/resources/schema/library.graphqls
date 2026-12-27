@@ -252,7 +252,10 @@ does not know what a client shows, so this can also name an item that was never 
 RemovedLibraryItem, RemovedLibrary and RemovedProfileShare say that the server deleted something.
 """
 type RemovedFromList {
-    "The id of the item, which its edge in the list carries as node.id."
+    """
+    The id of the item, which its edge in the list carries as node.id. A Profile's manager has no id
+    apart from its Account's, so for a ProfileManagerEdge this is node.accountId.
+    """
     nodeId: ID!
 }
 

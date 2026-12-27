@@ -78,6 +78,7 @@ class ProfileShareEventBridgeIT extends AbstractIntegrationTest {
   @Autowired private ProfileHouseholdShareRepository shares;
   @Autowired private LibraryItemScopeRepository itemScopes;
   @Autowired private SubscriptionBroadcaster<ProfileShareChangedEvent> shareChanges;
+  @Autowired private ProfileManagersEventListener managerChanges;
   @Autowired private ApplicationEventPublisher events;
   @Autowired private MeterRegistry meterRegistry;
   @Autowired private TransactionTemplate transactions;
@@ -119,6 +120,7 @@ class ProfileShareEventBridgeIT extends AbstractIntegrationTest {
             .watchStates(new WatchStateEventListener(unusedWatchStateChanges()))
             .libraryItemChanges(new LibraryItemChangeListener(itemScopes, _ -> {}))
             .shareChanges(new ProfileShareEventListener(otherShareChanges))
+            .managerChanges(managerChanges)
             .build();
     otherNats.start();
     otherProcess = natsServer.connect();

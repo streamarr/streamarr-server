@@ -434,6 +434,31 @@ class ProfileManagerEndpointsIT extends AbstractIntegrationTest {
 
   @Test
   @DisplayName(
+      "Should give each received invitation an ascending order key when the Account lists them")
+  void shouldGiveEachReceivedInvitationAnAscendingOrderKeyWhenTheAccountListsThem()
+      throws Exception {
+    persistPendingInvitations(3);
+
+    var page =
+        graphql(
+                authTestSupport.accountBearer(recipient),
+                "query { pendingManagerInvitations(first: 3) { edges { orderKey } } }")
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.errors").doesNotExist())
+            .andReturn()
+            .getResponse()
+            .getContentAsString();
+
+    assertThat(
+            objectMapper.readTree(page).at("/data/pendingManagerInvitations/edges").valueStream())
+        .extracting(edge -> edge.path("orderKey").asString())
+        .hasSize(3)
+        .doesNotHaveDuplicates()
+        .isSorted();
+  }
+
+  @Test
+  @DisplayName(
       "Should default backward pagination to one hundred when only a before cursor is provided")
   void shouldDefaultBackwardPaginationToOneHundredWhenOnlyBeforeCursorIsProvided()
       throws Exception {

@@ -10,12 +10,12 @@ import com.streamarr.server.repositories.auth.AccountInvitationRepository;
 import com.streamarr.server.repositories.auth.AuthSessionRepository;
 import com.streamarr.server.repositories.auth.HouseholdRepository;
 import com.streamarr.server.repositories.auth.ProfileHouseholdShareRepository;
-import com.streamarr.server.repositories.auth.ProfileManagerRepository;
 import com.streamarr.server.repositories.auth.ProfileRepository;
 import com.streamarr.server.repositories.auth.SecurityAuditEventRepository;
 import com.streamarr.server.repositories.auth.UserAccountRepository;
 import com.streamarr.server.services.auth.AuthenticatedIdentity;
 import com.streamarr.server.services.auth.ProfileManagerInvitationLifecycle;
+import com.streamarr.server.services.auth.ProfileManagerLifecycle;
 import com.streamarr.server.services.auth.ProfileShareLifecycle;
 import com.streamarr.server.services.authorization.AuthorizationService;
 import com.streamarr.server.services.authorization.Intent;
@@ -44,7 +44,7 @@ public class ProfileLifecycleService {
   private final ProfileRepository profileRepository;
   private final UserAccountRepository userAccountRepository;
   private final HouseholdRepository householdRepository;
-  private final ProfileManagerRepository profileManagerRepository;
+  private final ProfileManagerLifecycle managerLifecycle;
   private final ProfileManagerInvitationLifecycle managerInvitationLifecycle;
   private final AccountInvitationRepository accountInvitationRepository;
   private final ProfileHouseholdShareRepository shareRepository;
@@ -95,7 +95,7 @@ public class ProfileLifecycleService {
     return mutationTransactions.write(
         () -> {
           lockUnlinkedProfileForTransfer(command.profileId());
-          profileManagerRepository.tryGrantDirectManagement(
+          managerLifecycle.tryGrantDirectManagement(
               command.localManagerAccountId(), command.profileId());
           if (!profileRepository.tryRehome(
               command.profileId(), sourceHouseholdId, command.destinationHouseholdId())) {
@@ -227,9 +227,8 @@ public class ProfileLifecycleService {
 
   private void invalidateProfileBoundArtifacts(UUID profileId, String reason, Instant now) {
     accountInvitationRepository.invalidatePendingByProfileId(profileId, reason, now);
-    managerInvitationLifecycle.invalidatePendingByProfileId(profileId, reason, now);
-    // Read after any wait above, so a share request whose time ran out meanwhile is stored as
-    // expired.
+    // Read after any wait above, so what ran out meanwhile is stored as expired.
+    managerInvitationLifecycle.invalidatePendingByProfileId(profileId, reason, clock.instant());
     shareLifecycle.invalidatePendingByProfileId(profileId, reason, clock.instant());
   }
 

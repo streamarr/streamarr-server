@@ -258,7 +258,7 @@ When `NATS_URL` names a NATS server, bridges publish these events after they com
 * `streamarr.library.events`: library additions, removals and status changes, library item changes for every Profile, and library item counts (`LibraryEventBridge`).
 * `streamarr.notification.events`: a change to an Account's Notifications, with a `Passport` that names the Account (`NotificationEventBridge`).
 * `streamarr.probe.events`: the end of a probe attempt, which wakes the playback requests and scans that wait for that media file's probe (`ProbeEventBridge`).
-* `streamarr.profile.events`: a Profile's watch-state change, with a `Passport` that names the Account and Profile, and a change to a Profile's share into a Household (`ProfileEventBridge`).
+* `streamarr.profile.events`: a Profile's watch-state change and a change to who manages a Profile, each with a `Passport` that names the Account and Profile, a change to a Profile's share into a Household, and a change to the invitations that wait to manage a Profile (`ProfileEventBridge`).
 * `streamarr.subtitle.events`: a finished subtitle extraction, which the `SubtitleExtractionAnnouncer` tells the media file's playback sessions about (`SubtitleEventBridge`).
 
 The message carries the identifiers of the change and the publishing server instance's random identifier.
