@@ -6,6 +6,7 @@ import com.streamarr.server.services.streaming.RuntimeStreamSessionRegistry;
 import com.streamarr.server.services.streaming.SegmentStore;
 import com.streamarr.server.services.streaming.delivery.HeldSegmentRequests;
 import com.streamarr.server.services.streaming.remote.ProbeReportLimits;
+import com.streamarr.server.services.streaming.remote.WorkerSessionDirectMemory;
 import com.streamarr.server.services.streaming.remote.WorkerSessionKeepalive;
 import com.streamarr.server.services.streaming.remote.WorkerSessionServer;
 import com.streamarr.server.services.streaming.remote.WorkerSessionServerConfiguration;
@@ -55,6 +56,11 @@ public class WorkerSessionConfiguration {
   @Bean(destroyMethod = "")
   public WorkerSessionServer workerSessionServer(WorkerSessionServerConfiguration configuration) {
     return new WorkerSessionServer(configuration);
+  }
+
+  @Bean
+  public WorkerSessionDirectMemory workerSessionDirectMemory() {
+    return new WorkerSessionDirectMemory();
   }
 
   @Bean(initMethod = "start", destroyMethod = "close")
