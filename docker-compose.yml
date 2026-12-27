@@ -10,8 +10,9 @@ services:
       interval: 2s
       timeout: 3s
       retries: 30
+    # Only programs on this host need the database port, so it listens on the host's loopback only.
     ports:
-      - "5432:5432"
+      - "127.0.0.1:5432:5432"
     environment:
       POSTGRES_USER: ${POSTGRES_USER}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
