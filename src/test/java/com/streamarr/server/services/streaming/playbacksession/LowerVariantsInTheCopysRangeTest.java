@@ -9,6 +9,7 @@ import static com.streamarr.server.services.streaming.playbacksession.LowerVaria
 import static com.streamarr.server.services.streaming.playbacksession.LowerVariantPlayback.EVERY_ENCODE_FEATURE;
 import static com.streamarr.server.services.streaming.playbacksession.LowerVariantPlayback.EVERY_RANGE;
 import static com.streamarr.server.services.streaming.playbacksession.LowerVariantPlayback.av1Nvenc;
+import static com.streamarr.server.services.streaming.playbacksession.LowerVariantPlayback.av1Source;
 import static com.streamarr.server.services.streaming.playbacksession.LowerVariantPlayback.clientThatPlaysEveryRange;
 import static com.streamarr.server.services.streaming.playbacksession.LowerVariantPlayback.clientWith;
 import static com.streamarr.server.services.streaming.playbacksession.LowerVariantPlayback.dolbyVisionSource;
@@ -37,17 +38,14 @@ import com.streamarr.server.domain.streaming.Fraction;
 import com.streamarr.server.domain.streaming.MediaProbe;
 import com.streamarr.server.domain.streaming.PlannedVideoOutput;
 import com.streamarr.server.domain.streaming.Presence;
-import com.streamarr.server.domain.streaming.ProbedCodecFamily;
 import com.streamarr.server.domain.streaming.QualityVariant;
 import com.streamarr.server.domain.streaming.StreamSession;
 import com.streamarr.server.domain.streaming.TranscodeFailure;
 import com.streamarr.server.domain.streaming.VideoCodecProfile;
 import com.streamarr.server.domain.streaming.VideoCodecProfileCapability;
-import com.streamarr.server.domain.streaming.VideoCodecTier;
 import com.streamarr.server.domain.streaming.VideoDynamicRange;
 import com.streamarr.server.domain.streaming.VideoEncodeFeature;
 import com.streamarr.server.domain.streaming.VideoRange;
-import com.streamarr.server.domain.streaming.VideoStreamProperties;
 import com.streamarr.server.domain.streaming.WorkerVerifiedEncoder;
 import com.streamarr.server.fakes.FakeMediaFileContainerInfoRepository;
 import com.streamarr.server.fakes.FakeTranscodeExecutor;
@@ -810,32 +808,5 @@ class LowerVariantsInTheCopysRangeTest {
                         .vdrBitDepth(12)
                         .build()),
                 DolbyVisionRpuPlacement.AFTER_OWN_PICTURE)));
-  }
-
-  // AV1 Main at 24 fps in the compatible base, with neither HDR10+ nor Dolby Vision.
-  private static MediaProbe av1Source(CompatibleBase base, int bitDepth) {
-    return defaultProbeBuilder()
-        .audioChannels(OptionalInt.of(2))
-        .containerFormat(Optional.of("matroska,webm"))
-        .videoCodec("av1")
-        .videoPlaybackFacts(
-            Optional.of(
-                VideoPlaybackFactsFixture.sdrH264FactsBuilder()
-                    .streamIndex(0)
-                    .frameRateRule(VideoPlaybackFactsFixture.declaredRateRule(new Fraction(24, 1)))
-                    .codecFamily(Optional.of(ProbedCodecFamily.AV1))
-                    .bitDepth(OptionalInt.of(bitDepth))
-                    .codecString(Optional.of("av01.0.08M.%02d".formatted(bitDepth)))
-                    .dynamicRange(VideoPlaybackFactsFixture.rangeWithoutEnhancement(base))
-                    .videoProperties(
-                        Optional.of(
-                            VideoStreamProperties.builder()
-                                .codecProfile(Optional.of(VideoCodecProfile.AV1_MAIN))
-                                .codecLevel(OptionalInt.of(40))
-                                .codecTier(Optional.of(VideoCodecTier.MAIN))
-                                .firstFramesRead(true)
-                                .build()))
-                    .build()))
-        .build();
   }
 }
