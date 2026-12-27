@@ -10,6 +10,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import com.google.protobuf.Message;
 import com.streamarr.instances.v1.ActiveStreamsSnapshotProto.ActiveStreamsSnapshot;
 import com.streamarr.server.domain.streaming.NetworkRoute;
+import com.streamarr.server.domain.streaming.PlaybackState;
 import com.streamarr.server.domain.streaming.StreamSession;
 import com.streamarr.server.domain.streaming.TranscodeStatus;
 import com.streamarr.server.domain.streaming.UploadBudgetUse;
@@ -134,6 +135,22 @@ class SuspendedStreamUploadBudgetUseTest {
     server.playbackChanges().clear();
 
     server.requestMissingSegment(session);
+
+    assertThat(server.uploadBudgetUseOf(session)).isEqualTo(UploadBudgetUse.SUSPENDED);
+    assertThat(announced()).isEmpty();
+  }
+
+  @Test
+  @DisplayName(
+      "Should still count nothing when the player of a suspended HLS stream session reports that it"
+          + " plays")
+  void shouldStillCountNothingWhenThePlayerOfASuspendedHlsStreamSessionReportsThatItPlays() {
+    turnTheBudgetOn();
+    var session = server.play5MegabitCopy();
+    server.suspend(session);
+    server.playbackChanges().clear();
+
+    server.report(session, PlaybackState.PLAYING);
 
     assertThat(server.uploadBudgetUseOf(session)).isEqualTo(UploadBudgetUse.SUSPENDED);
     assertThat(announced()).isEmpty();

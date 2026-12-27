@@ -326,7 +326,8 @@ class HlsVariantSwitchSmokeTest {
                     new DirectPlaySourceService(
                         new RemoteTranscodeProperties(
                             workerFixture.sourceNamespaceId(), sourceRoot.toString()),
-                        directPlayMetrics),
+                        directPlayMetrics,
+                        rig.lifecycle()),
                     directPlayMetrics,
                     new SubtitleSegments(subtitleDocuments, properties),
                     new SubtitleLayerFiles(subtitleDocuments),

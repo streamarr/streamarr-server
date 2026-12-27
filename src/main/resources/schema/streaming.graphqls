@@ -52,7 +52,11 @@ enum UploadBudgetUse {
     LOCAL_NETWORK_ATTESTED
     "No ServerAdmin has set an internet upload speed, so no stream session counts."
     BUDGET_OFF
-    "The stream session is suspended and sends nothing."
+    """
+    The stream session is suspended: its player sent no request and no timeline report for longer than the
+    stream session timeout. An HLS stream session counts again when its player requests a segment, and a
+    direct play when its player requests the source or reports that it plays.
+    """
     SUSPENDED
 }
 
