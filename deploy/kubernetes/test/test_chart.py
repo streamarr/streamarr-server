@@ -514,6 +514,14 @@ class ServerTests(unittest.TestCase):
         self.assertIn("postgresql.url", result.stderr)
 
 
+class ServerJvmOptionsTests(unittest.TestCase):
+    def test_server_jvm_options_from_values_reach_the_server(self):
+        for settings, options in (((), None), (("--set", "server.javaToolOptions=-XX:MaxDirectMemorySize=512M"),
+                                               "-XX:MaxDirectMemorySize=512M")):
+            with self.subTest(options=options):
+                self.assertEqual(render(*settings).values(SERVER).get("JAVA_TOOL_OPTIONS"), options)
+
+
 class ConnectionBudgetTests(unittest.TestCase):
     def test_chart_names_each_count_that_is_not_a_positive_integer(self):
         # Helm or Kubernetes reads a number from several of these, and not always the same one.

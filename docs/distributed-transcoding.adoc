@@ -158,6 +158,7 @@ These metrics report the same facts:
 * `streamarr.streaming.playback_slots` and `streamarr.streaming.playback_slots_in_use` report each worker's playback slots and the job attempts that encode the video in them. They carry the `worker` tag.
 * `streamarr.streaming.production_speed` reports the media seconds that a worker produced per second of production time, for each media segment it uploads. It carries the `worker` tag.
 * `streamarr.streaming.worker_sessions_lock_wait` times how long a thread waited for the lock around all worker sessions. The server takes this lock to choose a worker and start a job attempt there, to stop a job attempt, to send a probe, and to answer the `transcoding` health group and the active-streams view. A thread that starts or stops a job attempt holds the lock while it sends the command to the worker, so a worker that reads its commands slowly makes other threads wait. A stop does not wait for the segment that the worker uploads. A long wait delays the playback starts, seeks and variant switches of all viewers, and also probes. A segment request that only waits for a running job attempt does not take this lock.
+* `streamarr.streaming.worker_sessions_direct_memory_used` and `streamarr.streaming.worker_sessions_direct_memory_limit` report the direct memory that the workers' connections hold and its limit, in bytes. <<_the_servers_direct_memory>> describes the limit.
 * `streamarr.streaming.capacity_refusals` counts the stream sessions refused for lack of capacity. Its `cause` tag is `no_connected_worker`, `no_free_worker_slot`, `no_encoder_with_free_slot`, or `no_software_encoder_after_hardware_failure`. The last cause counts the stream sessions that must encode a codec family on a software encoder, because its hardware encoder failed earlier in the playback session, when no connected worker has a software encoder of that codec family and the failed hardware encoder writes what the client plays.
 * `streamarr.streaming.unserved_segments` counts the media segments that the server stored for a stream session and removed without answering a viewer's request with them: worker output that no viewer used. Its `cause` tag is `session_ended`, `disk_pressure_eviction`, `session_start_failed`, or `server_shutdown`: why the server removed the segments.
 * `streamarr.streaming.missing_encoder` is `1` while a connected worker has no worker-verified encoder for a codec family that the server encodes, and `0` otherwise. It carries the `worker` tag and a `codec_family` tag of `h264`, `hevc` or `av1`. A worker's series leave when it disconnects. See <<_workers_missing_an_encoder>>.
@@ -1215,6 +1216,9 @@ These values configure the chart:
 |`server.connectionPoolSize`
 |The database connections in each server instance's pool, passed to the server as `HIKARI_MAXIMUM_POOL_SIZE`. Default: `30`.
 
+|`server.javaToolOptions`
+|JVM options for the server, passed as `JAVA_TOOL_OPTIONS`. They win over the image's options. Default: none. See <<_the_servers_direct_memory>>.
+
 |`worker.image`, `worker.replicas`
 |The worker image and the number of workers. The image defaults to the `worker-image.env` pin, and two workers run.
 
@@ -1332,6 +1336,25 @@ A CPU request changed in place takes effect when the container restarts.
 
 To encode on NVIDIA GPUs in worker pods, see <<_kubernetes_gpus>>.
 To run the worker with a read-only root filesystem, see <<_read_only_root_filesystems>>.
+
+[#_the_servers_direct_memory]
+== The server's direct memory
+
+Workers upload media segments to the server through network buffers outside the Java heap.
+The JVM calls this direct memory and limits it.
+When the server reaches the limit, it drops the worker whose upload needed the memory, and the worker's job attempts end.
+The server image sets the limit to 256 MB.
+In a measurement with two workers, 24 viewers who started within two seconds used 92 MB.
+
+The JVM uses the memory only when uploads need it, but the image takes the whole limit from the maximum heap.
+The demand grows with the number of workers that connect to one server instance.
+To change the limit, set `-XX:MaxDirectMemorySize`, for example to `512M`:
+
+* With Docker Compose, set `STREAMARR_SERVER_JAVA_TOOL_OPTIONS=-XX:MaxDirectMemorySize=512M` in `.env`.
+* With the Helm chart, set `server.javaToolOptions` to `-XX:MaxDirectMemorySize=512M`.
+* With any other container, set `JAVA_TOOL_OPTIONS=-XX:MaxDirectMemorySize=512M` on the server.
+
+Compare `streamarr.streaming.worker_sessions_direct_memory_used` with `streamarr.streaming.worker_sessions_direct_memory_limit` to see how much is left.
 
 == Stopping the server
 

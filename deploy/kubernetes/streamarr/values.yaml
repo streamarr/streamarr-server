@@ -3,6 +3,8 @@ server:
   replicas: 2
   # The PostgreSQL connections in each server pod's pool. An idle pod keeps all of them open.
   connectionPoolSize: 30
+  # JVM options that win over the image's, for example -XX:MaxDirectMemorySize=512M for many workers.
+  javaToolOptions: ""
 
 worker:
   # Matches worker-image.env.

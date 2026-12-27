@@ -107,6 +107,8 @@ services:
       AUTH_TOKEN_SIGNING_KEY:
       AUTH_TOKEN_VERIFICATION_KEYS:
       NATS_URL: nats://nats:4222
+      # Empty keeps the image's JVM options. Options set here win over the image's.
+      JAVA_TOOL_OPTIONS: ${STREAMARR_SERVER_JAVA_TOOL_OPTIONS:-}
     volumes:
       - ${STREAMARR_MEDIA_PATH:-/srv/media}:/media:ro
       - ${STREAMARR_DATA_PATH:+${STREAMARR_DATA_PATH}/}artwork:/data/artwork

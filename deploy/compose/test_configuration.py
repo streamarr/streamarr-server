@@ -13,12 +13,12 @@ import tempfile
 import unittest
 
 
-def config(*files, release=None):
+def config(*files, release=None, **settings):
     output = subprocess.check_output(
         ["docker", "compose", "-f", "docker-compose.yml", "--env-file", ".env.example",
          *(["--env-file", release] if release else []),
          *[item for path in files for item in ("-f", path)], "config", "--format", "json"],
-        env={"PATH": os.environ["PATH"], "HOME": os.environ["HOME"]}, timeout=15,
+        env={"PATH": os.environ["PATH"], "HOME": os.environ["HOME"], **settings}, timeout=15,
     )
     return json.loads(output)["services"]
 
@@ -307,6 +307,12 @@ class ComposeConfigurationTests(unittest.TestCase):
         postgres = services["streamarr-server"]["depends_on"]["postgres"]
         self.assertEqual(postgres["condition"], "service_healthy")
         self.assertTrue(services["postgres"]["healthcheck"].get("start_period"), "allow slow first initialization")
+
+    def test_server_jvm_options_come_from_the_operator_and_never_reach_the_worker(self):
+        services = config(STREAMARR_SERVER_JAVA_TOOL_OPTIONS="-XX:MaxDirectMemorySize=512M")
+        self.assertEqual(services["streamarr-server"]["environment"].get("JAVA_TOOL_OPTIONS"),
+                         "-XX:MaxDirectMemorySize=512M")
+        self.assertNotIn("JAVA_TOOL_OPTIONS", services["transcode-worker"]["environment"])
 
     def test_default_stack_publishes_https_and_keeps_the_server_private(self):
         services = config()
